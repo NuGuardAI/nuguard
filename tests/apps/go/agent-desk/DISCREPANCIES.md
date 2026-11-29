@@ -24,6 +24,8 @@ configuration examples.
 
 The NGA static pass produced 137 candidate findings. These are scanner hypotheses,
 not 137 confirmed vulnerabilities. No live server or model was involved.
-The committed SBOM is the first-run snapshot, not an expected-node-count test.
+The first-run snapshot is represented by SHA-256 and counts in
+`evidence/first-scan-summary.json`, not an expected-node-count test.
+These historical counts apply before pruning; a fresh scan may legitimately differ.
 
 Follow-up issue: https://github.com/NuGuardAI/nuguard/issues/780 .

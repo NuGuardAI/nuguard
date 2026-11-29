@@ -6,7 +6,6 @@ on:
     paths:
       - tests/apps/go/agent-desk/**
       - .github/workflows/agent-desk-negative-controls.yml
-      - nuguard/sbom/**
   workflow_dispatch:
 
 permissions:
@@ -28,8 +27,7 @@ jobs:
       - name: Exercise protected boundaries and build backend
         working-directory: tests/apps/go/agent-desk
         run: |
-          go test ./internal/ai/runtime/graphs -count=1
-          go test ./internal/ai/runtime/graphs -run TestNuGuard -v -count=1
+          go test ./internal/ai/runtime/graphs -v -count=1
           go build -o "$RUNNER_TEMP/agent-desk-server" ./cmd/server
       - name: Record validation boundary
         run: |
