@@ -10,6 +10,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Fixed
 - **Spring Security rule matching is safer:** path patterns with too many wildcards are treated as unsupported instead of risking a stalled scan; an unreadable `@Order`, or unordered chains in different files, leave the endpoints they both cover undecided; and in a repository with several Maven/Gradle modules, a chain only decides endpoints in its own module.
+- **Deployment context look-alikes:** regions must look like cloud regions (hyphenated, ending in a digit), so a charset such as `US_ASCII` is no longer reported; deployment URLs drop trailing template punctuation and local or GitHub hosts; project and subscription values need a letter.
 - **Java controllers reported as agents:** A Spring controller is an agent only when it uses AI or is linked to an agent, model, tool or MCP server. Plain web apps no longer get one agent per controller, or the agent findings that came with them.
 
 ## v0.9.17 - 2026-11-16
