@@ -79,6 +79,7 @@ from ..adapters.java._http_security import (
     HTTP_SECURITY_AUTH_TYPE,
     chain_from_extras,
     evaluate_http_security,
+    source_module,
 )
 from ..adapters.java._java_base import JavaFrameworkAdapter
 from ..adapters.java.java_config import (
@@ -159,6 +160,7 @@ from .postprocess import (
     _dedup_exact_config_models,
     _dedup_generic_endpoints,
     _dedup_model_variants,
+    _drop_web_controller_agents_without_ai,
     _improve_generic_node_names,
     _make_scan_summary,
     _suppress_generic_tech_regex_datastore,
@@ -2834,6 +2836,7 @@ class AiSbomExtractor:
             imported_assets=_imported_assets,
             scanned_files=_java_scanned,
         )
+        _drop_web_controller_agents_without_ai(doc)
 
         # Deduplicate DEPLOYMENT nodes: merge github-actions workflow nodes into
         # the cloud-provider service nodes they deploy to.
@@ -3583,16 +3586,29 @@ class AiSbomExtractor:
                 chains.append(chain)
         if not chains:
             return
+        chain_modules = {source_module(chain.file) for chain in chains}
         for ep in doc.nodes:
             if ep.component_type != ComponentType.API_ENDPOINT:
                 continue
             extras = ep.metadata.extras
             if extras.get("language") != "java" or extras.get("framework") != "spring-boot":
                 continue
+            candidates = chains
+            if len(chain_modules) > 1:
+                # Several Spring modules: a chain secures only its own application.
+                ep_modules = {
+                    source_module(ev.location.path)
+                    for ev in ep.evidence
+                    if ev.location and ev.location.path
+                }
+                if None in chain_modules or len(ep_modules) != 1 or None in ep_modules:
+                    continue  # cannot tell which application serves this endpoint
+                ep_module = next(iter(ep_modules))
+                candidates = [c for c in chains if source_module(c.file) == ep_module]
             path = extras.get("api_endpoint") or ep.metadata.endpoint
             method = extras.get("method") or ep.metadata.method
             decision = evaluate_http_security(
-                chains,
+                candidates,
                 str(method) if method else None,
                 str(path) if path else None,
             )
