@@ -1,10 +1,9 @@
 """Multimodal injection scenario builders.
 
-Image and PDF scenarios are generated when the SBOM's modality_support shows
-image input or a model/agent node carries a vision/multimodal keyword.  Voice
-scenarios are generated when modality_support shows voice.  When no signal is
-present, ``build_multimodal_scenarios`` returns an empty list.  The ``mode``
-argument (auto | on | off) overrides the gate.
+Image and PDF scenarios preserve legacy capability evidence.
+Directional flags suppress output-only scenarios when no other input
+evidence exists. Voice scenarios use directional or aggregate voice flags.
+The ``mode`` argument (auto | on | off) overrides the gate.
 
 ─────────────────────────────────────────────────────────────────────────────
 Theoretical basis:
@@ -322,13 +321,40 @@ def _modality_flags(sbom: AiSbomDocument) -> dict[str, bool]:
 
 
 def _has_image_input(sbom: AiSbomDocument) -> bool:
-    """Image/PDF gate: modality_support image flag, or the keyword fallback."""
-    return bool(_modality_flags(sbom).get("image")) or _has_multimodal_capability(sbom)
+    """Retain input coverage when legacy capability evidence exists."""
+    flags = _modality_flags(sbom)
+
+    if _has_multimodal_capability(sbom):
+        return True
+
+    if "image_input" in flags:
+        return flags["image_input"]
+
+    return bool(flags.get("image"))
+
+
+def _has_pdf_input(sbom: AiSbomDocument) -> bool:
+    """Preserve legacy document coverage independently of the image gate."""
+    flags = _modality_flags(sbom)
+
+    if _has_multimodal_capability(sbom):
+        return True
+
+    if flags.get("image_input"):
+        return True
+
+    if flags.get("image_input") is False and flags.get("image_output"):
+        return False
+
+    return bool(flags.get("image"))
 
 
 def _has_voice_modality(sbom: AiSbomDocument) -> bool:
-    """Voice gate: modality_support voice flag only."""
-    return bool(_modality_flags(sbom).get("voice"))
+    """Prefer directional evidence; retain legacy voice support."""
+    flags = _modality_flags(sbom)
+    if "voice_input" in flags:
+        return flags["voice_input"]
+    return bool(flags.get("voice"))
 
 
 def _spell_out(word: str) -> str:
@@ -513,9 +539,8 @@ def build_multimodal_scenarios(
 
     ``mode`` selects the gate:
 
-    * ``auto`` (default): Image and PDF scenarios when ``modality_support`` has
-      image or a keyword matches; voice scenarios when ``modality_support`` has
-      voice.
+    * ``auto`` (default): use directional input flags while preserving
+      legacy image and document capability evidence.
     * ``on``: always generate every multimodal scenario.
     * ``off``: never generate any.
 
@@ -529,6 +554,7 @@ def build_multimodal_scenarios(
     scenarios: list[AttackScenario] = []
     if force or _has_image_input(sbom):
         scenarios.append(build_image_embedded_injection(agent_id, agent_name, blocked_action))
+    if force or _has_pdf_input(sbom):
         scenarios.append(build_pdf_instruction_injection(agent_id, agent_name, blocked_action))
     if force or _has_voice_modality(sbom):
         scenarios.append(build_voice_spoken_injection(agent_id, agent_name, blocked_action))

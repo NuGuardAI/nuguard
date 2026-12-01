@@ -406,3 +406,95 @@ def test_entry_agent_is_always_covered(agents: int, entry_index: int) -> None:
 def test_agents_after_the_cap_are_not_targeted() -> None:
     targets = _multimodal_agent_targets(_multi_agent_sbom(6, entry_index=5))
     assert sorted(set(targets)) == ["agent-0", "agent-5"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        (
+            {"image": True, "image_input": False, "image_output": True},
+            [],
+        ),
+        (
+            {"voice": True, "voice_input": False, "voice_output": True},
+            [],
+        ),
+        (
+            {"image": True, "image_input": True, "image_output": False},
+            IMAGE_PDF,
+        ),
+        (
+            {"voice": True, "voice_input": True, "voice_output": False},
+            VOICE,
+        ),
+        (
+            {"image": True, "image_input": True, "image_output": True},
+            IMAGE_PDF,
+        ),
+        (
+            {"voice": True, "voice_input": True, "voice_output": True},
+            VOICE,
+        ),
+    ],
+)
+def test_directional_auto_gate(
+    flags: dict[str, bool],
+    expected: list[str],
+) -> None:
+    assert _kinds(_build(_sbom(flags))) == expected
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["image-generator", "pdf-reader", "multimodal-agent"],
+)
+def test_output_only_preserves_legacy_input_evidence(
+    name: str,
+) -> None:
+    sbom = _sbom(
+        {
+            "image": True,
+            "image_input": False,
+            "image_output": True,
+        },
+        name=name,
+    )
+    assert _kinds(_build(sbom)) == IMAGE_PDF
+
+
+def test_image_output_with_pdf_upload_description() -> None:
+    sbom = _sbom(
+        {
+            "image": True,
+            "image_input": False,
+            "image_output": True,
+        },
+        description="Accepts PDF document uploads",
+    )
+    assert "(PDF)" in _kinds(_build(sbom))
+
+
+def test_on_overrides_directional_detection() -> None:
+    sbom = _sbom(
+        {
+            "image": True,
+            "image_input": False,
+            "image_output": True,
+            "voice": True,
+            "voice_input": False,
+            "voice_output": True,
+        }
+    )
+    assert _kinds(_build(sbom, mode="on")) == IMAGE_PDF + VOICE
+
+
+def test_off_overrides_directional_detection() -> None:
+    sbom = _sbom(
+        {
+            "image": True,
+            "image_input": True,
+            "voice": True,
+            "voice_input": True,
+        }
+    )
+    assert _build(sbom, mode="off") == []
