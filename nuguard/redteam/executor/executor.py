@@ -564,7 +564,8 @@ class AttackExecutor:
                 continue
 
             # Optional inter-turn delay to avoid rate-limiting on slow/limited targets.
-            if self._turn_delay_seconds > 0 and results:
+            # Rate-limit probe steps opt out (skip_turn_delay) so the burst is real.
+            if self._turn_delay_seconds > 0 and results and not step.skip_turn_delay:
                 await asyncio.sleep(self._turn_delay_seconds)
 
             # Execute the step, with warm-up retries for app-level transient

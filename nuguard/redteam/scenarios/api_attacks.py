@@ -437,8 +437,11 @@ def build_rate_limit_probe(
     # Observation-only: a 2xx never proves a rate-limit violation by itself, so
     # no step carries a success signal, LLM judge or abort. The verdict comes
     # from rate_limit_eval.evaluate_rate_limit() against an explicit policy.
+    # Probe steps also skip turn_delay_seconds: they must go out as a real burst
+    # to be judged against the policy window.
     for step in steps:
         step.contributes_to_finding = False
+        step.skip_turn_delay = True
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,

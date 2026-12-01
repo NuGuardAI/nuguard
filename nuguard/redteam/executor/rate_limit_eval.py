@@ -129,6 +129,10 @@ def evaluate_rate_limit(
             return _inc("auth_rejected", f"Probe was rejected as unauthenticated. {evidence}")
         if s == 404:
             return _inc("endpoint_not_found", f"Endpoint not found. {evidence}")
+        # Deliberately inconclusive, even when the 5xx carries Retry-After or
+        # RateLimit-* headers: servers also send 503 + Retry-After for overload and
+        # maintenance, so it does not show enforcement of the configured policy.
+        # Only a 429 counts as enforcement.
         if s >= 500:
             return _inc("server_error", f"Server error during the burst. {evidence}")
         return _inc("unexpected_status", f"Status {s} says nothing about rate limiting. {evidence}")
