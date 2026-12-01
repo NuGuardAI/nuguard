@@ -444,16 +444,34 @@ def test_directional_auto_gate(
     assert _kinds(_build(_sbom(flags))) == expected
 
 
-def test_output_only_overrides_image_keyword_fallback() -> None:
+@pytest.mark.parametrize(
+    "name",
+    ["image-generator", "pdf-reader", "multimodal-agent"],
+)
+def test_output_only_preserves_legacy_input_evidence(
+    name: str,
+) -> None:
     sbom = _sbom(
         {
             "image": True,
             "image_input": False,
             "image_output": True,
         },
-        name="image-generator",
+        name=name,
     )
-    assert _build(sbom) == []
+    assert _kinds(_build(sbom)) == IMAGE_PDF
+
+
+def test_image_output_with_pdf_upload_description() -> None:
+    sbom = _sbom(
+        {
+            "image": True,
+            "image_input": False,
+            "image_output": True,
+        },
+        description="Accepts PDF document uploads",
+    )
+    assert "(PDF)" in _kinds(_build(sbom))
 
 
 def test_on_overrides_directional_detection() -> None:

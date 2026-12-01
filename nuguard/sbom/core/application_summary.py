@@ -90,28 +90,37 @@ _VIDEO_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Directional evidence requires recognizable API or SDK usage.
 _MODALITY_DIRECTION_PATTERNS = {
     "voice_input": re.compile(
-        r"\b(?:input_audio|audio\.transcriptions|"
-        r"speechrecognizer|speech_recognition|"
-        r"webkitSpeechRecognition|SpeechRecognition|"
-        r"gpt-4o-transcribe|whisper|vosk|stt)\b",
+        r"\b(?:audio\.transcriptions\.create\s*\(|"
+        r"(?:SpeechRecognizer|webkitSpeechRecognition|SpeechRecognition)\s*\(|"
+        r"(?:whisper|vosk)\.load_model\s*\(|"
+        r"speech_recognition\.Recognizer\s*\(|"
+        r"(?:import|from)\s+(?:speech_recognition|whisper|vosk)\b)"
+        r"|['\"]type['\"]\s*:\s*['\"]input_audio['\"]",
         re.IGNORECASE,
     ),
     "voice_output": re.compile(
-        r"\b(?:output_audio|audio\.speech|"
-        r"speechsynthesizer|speechSynthesis|"
-        r"pyttsx3?|gtts|tts)\b",
+        r"\b(?:audio\.speech\.create\s*\(|"
+        r"SpeechSynthesizer\s*\(|speechSynthesis\.speak\s*\(|"
+        r"pyttsx3?\.init\s*\(|gTTS\s*\(|"
+        r"(?:import|from)\s+(?:pyttsx3?|gtts)\b)"
+        r"|['\"]type['\"]\s*:\s*['\"]output_audio['\"]",
         re.IGNORECASE,
     ),
     "image_input": re.compile(
-        r"\b(?:input_image|image_url|"
-        r"images\.edit|pytesseract|easyocr|ocr)\b",
+        r"\b(?:images\.edit\s*\(|"
+        r"pytesseract\.image_to_string\s*\(|"
+        r"easyocr\.Reader\s*\(|"
+        r"(?:import|from)\s+(?:pytesseract|easyocr)\b)"
+        r"|(?:\btype\b|['\"]type['\"])\s*:\s*"
+        r"['\"](?:input_image|image_url)['\"]",
         re.IGNORECASE,
     ),
     "image_output": re.compile(
-        r"\b(?:output_image|images\.generate|"
-        r"images\.edit|image_generation)\b",
+        r"\bimages\.(?:generate|edit)\s*\("
+        r"|(?:\btype\b|['\"]type['\"])\s*:\s*['\"]output_image['\"]",
         re.IGNORECASE,
     ),
 }
@@ -563,11 +572,30 @@ def _infer_modality_directions(
 
     for node in nodes:
         extras = node.metadata.extras
-        collect(str(extras.get("modality") or ""))
         capabilities = extras.get("capabilities") or []
+        values = [extras.get("modality")]
         if isinstance(capabilities, list):
-            for capability in capabilities:
-                collect(str(capability))
+            values.extend(capabilities)
+
+        metadata_directions = {
+            "stt": "voice_input",
+            "speech_recognition": "voice_input",
+            "tts": "voice_output",
+            "speech_synthesis": "voice_output",
+            "ocr": "image_input",
+            "image_generation": "image_output",
+        }
+
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            normalized = value.strip().lower()
+            if normalized in _MODALITY_DIRECTION_PATTERNS:
+                detected.add(normalized)
+            elif normalized in metadata_directions:
+                detected.add(metadata_directions[normalized])
+            else:
+                collect(value)
 
     directions: dict[str, bool] = {}
     for modality in ("voice", "image"):

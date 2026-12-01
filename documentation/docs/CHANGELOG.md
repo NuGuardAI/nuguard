@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Changed
 
+- **Direction-aware multimodal detection:** AI-SBOM now records optional `image_input`, `image_output`, `voice_input` and `voice_output` flags. Automatic red-team gating uses these flags while preserving legacy image and document capability evidence to avoid missing input scenarios. Existing SBOMs and the `auto`, `on` and `off` configuration modes remain supported.
+
 - **Spring Security rules now decide auth for Java endpoints (behavior change):** the SBOM reads `SecurityFilterChain` beans and the legacy `WebSecurityConfigurerAdapter.configure(HttpSecurity)` and applies their ordered `requestMatchers`, `antMatchers` and `mvcMatchers` rules to Spring endpoints. Matched endpoints now report `auth_required`, `no_auth_required` and `auth_scope` (the required roles or authorities) and get a `PROTECTS` edge from a new `http-security` `AUTH` node. Spring apps that configure access in a filter chain will see different values than before, when every such endpoint was reported as `auth_required: false`. Endpoints that no supported rule matches keep their previous values, and the `AUTH` node records how many rules could not be applied (`http_security_unsupported_rules`). See [Spring Security HTTP rules](sbom-schema.md#spring-security-http-rules) for the supported syntax and the known limits.
 
 ### Fixed

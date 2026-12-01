@@ -507,9 +507,9 @@ redteam:
   suppress_spa_html_auth_bypass: true
 
   # Multimodal injection scenarios (image, PDF, voice).
-  # auto: prefer directional SBOM input flags, with legacy fallback
-  # when direction is unknown. Detected output-only modalities are skipped.
-  # on: generate all multimodal scenarios; off: skip all.
+  # auto: use directional input flags and retain legacy image/PDF
+  # capability evidence to avoid missing legitimate input tests.
+  # on: generate all scenarios; off: skip all.
   # Detection is heuristic and does not prove runtime input support.
   multimodal_scenarios: auto     # auto | on | off (CLI: --multimodal)
 

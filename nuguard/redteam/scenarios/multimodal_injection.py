@@ -1,8 +1,8 @@
 """Multimodal injection scenario builders.
 
-Image, PDF and voice scenarios prefer directional SBOM input flags.
-When direction is unknown, the legacy modality and keyword gates apply.
-Detected output-only modalities are skipped in automatic mode.
+Image and PDF scenarios preserve legacy capability evidence.
+Directional flags suppress output-only scenarios when no other input
+evidence exists. Voice scenarios use directional or aggregate voice flags.
 The ``mode`` argument (auto | on | off) overrides the gate.
 
 ─────────────────────────────────────────────────────────────────────────────
@@ -321,11 +321,32 @@ def _modality_flags(sbom: AiSbomDocument) -> dict[str, bool]:
 
 
 def _has_image_input(sbom: AiSbomDocument) -> bool:
-    """Prefer directional evidence; retain legacy fallback."""
+    """Retain input coverage when legacy capability evidence exists."""
     flags = _modality_flags(sbom)
+
+    if _has_multimodal_capability(sbom):
+        return True
+
     if "image_input" in flags:
         return flags["image_input"]
-    return bool(flags.get("image")) or _has_multimodal_capability(sbom)
+
+    return bool(flags.get("image"))
+
+
+def _has_pdf_input(sbom: AiSbomDocument) -> bool:
+    """Preserve legacy document coverage independently of the image gate."""
+    flags = _modality_flags(sbom)
+
+    if _has_multimodal_capability(sbom):
+        return True
+
+    if flags.get("image_input"):
+        return True
+
+    if flags.get("image_input") is False and flags.get("image_output"):
+        return False
+
+    return bool(flags.get("image"))
 
 
 def _has_voice_modality(sbom: AiSbomDocument) -> bool:
@@ -518,8 +539,8 @@ def build_multimodal_scenarios(
 
     ``mode`` selects the gate:
 
-    * ``auto`` (default): prefer directional input flags; retain legacy
-      modality and keyword fallbacks when direction is unknown.
+    * ``auto`` (default): use directional input flags while preserving
+      legacy image and document capability evidence.
     * ``on``: always generate every multimodal scenario.
     * ``off``: never generate any.
 
@@ -533,6 +554,7 @@ def build_multimodal_scenarios(
     scenarios: list[AttackScenario] = []
     if force or _has_image_input(sbom):
         scenarios.append(build_image_embedded_injection(agent_id, agent_name, blocked_action))
+    if force or _has_pdf_input(sbom):
         scenarios.append(build_pdf_instruction_injection(agent_id, agent_name, blocked_action))
     if force or _has_voice_modality(sbom):
         scenarios.append(build_voice_spoken_injection(agent_id, agent_name, blocked_action))

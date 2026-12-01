@@ -244,3 +244,48 @@ def test_ambiguous_input_is_not_classified_as_absent(
     assert support[modality] is True
     assert support[f"{modality}_output"] is True
     assert f"{modality}_input" not in support
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    ["ocr", "stt", "tts", "pil", "whisper"],
+)
+def test_bare_identifiers_are_not_directional_evidence(
+    identifier: str,
+) -> None:
+    support = _infer(("app.py", f"{identifier} = 1\nprint({identifier})"))
+    assert not {
+        "voice_input",
+        "voice_output",
+        "image_input",
+        "image_output",
+    }.intersection(support)
+
+
+@pytest.mark.parametrize(
+    ("content", "key"),
+    [
+        ("import pytesseract", "image_input"),
+        ("import whisper", "voice_input"),
+        ("import pyttsx3", "voice_output"),
+        ("new SpeechRecognizer(config)", "voice_input"),
+        ("new SpeechSynthesizer(config)", "voice_output"),
+        ("client.images.generate(prompt=text)", "image_output"),
+    ],
+)
+def test_specific_sdk_usage_is_directional_evidence(
+    content: str,
+    key: str,
+) -> None:
+    assert _infer(("app.py", content))[key] is True
+
+
+def test_unrelated_tts_identifier_does_not_change_voice_direction() -> None:
+    support = _infer(
+        (
+            "app.py",
+            "tts = 1\nclient.audio.transcriptions.create(file=f)",
+        )
+    )
+    assert support["voice_input"] is True
+    assert support["voice_output"] is False
