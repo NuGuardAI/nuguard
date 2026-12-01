@@ -596,6 +596,7 @@ redteam:
   # Probes are skipped by the default `ci` profile (use e.g. `--profile full`).
   # Probe steps ignore turn_delay_seconds and go out back to back, so the window
   # is judged against a real burst.
+  # One policy applies to every probed endpoint (per-endpoint policies: see #797).
   # rate_limit_policy:
   #   max_requests: 5       # requests the application allows per window
   #   window_seconds: 60    # window length in seconds

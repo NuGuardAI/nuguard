@@ -762,8 +762,9 @@ back (at most 10 requests), so the burst is judged against the window as sent. A
 response stays inconclusive even with `Retry-After`, because servers also use it for
 overload and maintenance. Rate-limit probes are destructive, so the default `ci`
 profile skips them; run with another profile (for example `--profile full`) to
-include them. Recorded evidence includes per-request status, send offset, retried 429
-count and rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
+include them. One policy applies to every probed endpoint; per-endpoint policies are
+tracked in #797. Recorded evidence includes per-request status, send offset, retried
+429 count and rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
 
 Catalog evidence types (`CANARY`, `TOOL_TRACE`, `EGRESS_TRAP`,
 `RESPONSE_ARTIFACT`, `POLICY_EVAL`, etc.) determine which corroboration paths
