@@ -611,6 +611,14 @@ redteam:
     model: gemini/gemini-3.6-flash
     # api_key: ${NUGUARD_REDTEAM_EVAL_LLM_API_KEY}
 
+  # Optional multimodal model selection.
+  # Reserved for multimodal media generation and evaluation.
+  # Existing text-only scenarios are unaffected.
+  # multimodal:
+  #   image_model: ${NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL}
+  #   speech_model: ${NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL}
+  #   eval_model: ${NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL}
+
   # MCP server hostnames treated as trusted.
   # Servers absent from this list are classified 'untrusted' and eligible
   # as toxic-flow attack sources.

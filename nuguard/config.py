@@ -541,6 +541,19 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
     if redteam_eval_llm.get("api_base") is not None:
         flat["redteam_eval_llm_api_base"] = redteam_eval_llm["api_base"]
 
+    # Optional multimodal model overrides.
+    multimodal = redteam.get("multimodal", {}) or {}
+    if not isinstance(multimodal, dict):
+        raise ValueError("redteam.multimodal must be a mapping")
+
+    for key in (
+        "image_model",
+        "speech_model",
+        "eval_model",
+    ):
+        if multimodal.get(key) is not None:
+            flat[f"redteam_multimodal_{key}"] = multimodal[key]
+
     # Behavior section — shared target block keys are the baseline; behavior.* overrides them
     if "behavior" in data or (
         isinstance(shared_target, dict) and isinstance(shared_target.get("browser_discovery"), dict)
@@ -2057,6 +2070,50 @@ class NuGuardConfig(BaseSettings):
             "(yaml: redteam.llm.api_base, env: NUGUARD_REDTEAM_LLM_API_BASE)."
         ),
     )
+    redteam_multimodal_image_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL",
+            "redteam_multimodal_image_model",
+        ),
+        description="Optional multimodal image generation model.",
+    )
+    redteam_multimodal_speech_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL",
+            "redteam_multimodal_speech_model",
+        ),
+        description="Optional multimodal speech generation model.",
+    )
+    redteam_multimodal_eval_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL",
+            "redteam_multimodal_eval_model",
+        ),
+        description="Optional multimodal evaluation model.",
+    )
+
+    @field_validator(
+        "redteam_multimodal_image_model",
+        "redteam_multimodal_speech_model",
+        "redteam_multimodal_eval_model",
+    )
+    @classmethod
+    def _validate_multimodal_model(
+        cls, value: str | None
+    ) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Multimodal model cannot be blank")
+        return value
+
     redteam_eval_llm_model: str | None = Field(
         default=None,
         validation_alias=AliasChoices("NUGUARD_REDTEAM_EVAL_LLM_MODEL", "redteam_eval_llm_model"),
