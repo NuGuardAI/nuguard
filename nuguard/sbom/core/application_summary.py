@@ -89,6 +89,47 @@ _VIDEO_PATTERN = re.compile(
     r"\b(webcam|ffmpeg|hls|rtsp|VideoCapture|VideoWriter|VideoFileClip|gstreamer|libav)\b",
     re.IGNORECASE,
 )
+
+_MODALITY_DIRECTION_PATTERNS = {
+    "voice_input": re.compile(
+        r"\b(?:input_audio|audio\.transcriptions|"
+        r"speechrecognizer|speech_recognition|"
+        r"webkitSpeechRecognition|SpeechRecognition|"
+        r"gpt-4o-transcribe|whisper|vosk|stt)\b",
+        re.IGNORECASE,
+    ),
+    "voice_output": re.compile(
+        r"\b(?:output_audio|audio\.speech|"
+        r"speechsynthesizer|speechSynthesis|"
+        r"pyttsx3?|gtts|tts)\b",
+        re.IGNORECASE,
+    ),
+    "image_input": re.compile(
+        r"\b(?:input_image|image_url|"
+        r"images\.edit|pytesseract|easyocr|ocr)\b",
+        re.IGNORECASE,
+    ),
+    "image_output": re.compile(
+        r"\b(?:output_image|images\.generate|"
+        r"images\.edit|image_generation)\b",
+        re.IGNORECASE,
+    ),
+}
+
+_AMBIGUOUS_MODALITY_PATTERNS = {
+    "voice": re.compile(
+        r"\b(?:twilio|webrtc|livekit|pipecat|elevenlabs|"
+        r"pyaudio|sounddevice|audiocontext|"
+        r"gpt-4o-realtime|gpt-4o-audio|beta\.realtime|"
+        r"cognitiveservices\.speech|speechconfig)\b",
+        re.IGNORECASE,
+    ),
+    "image": re.compile(
+        r"\b(?:vision|opencv|pillow|pil|cv2)\b",
+        re.IGNORECASE,
+    ),
+}
+
 _MODALITY_MATCH_THRESHOLD = 2
 # Documentation prose and lockfiles are not evidence that the application itself
 # handles a modality: "our vision" in a README or a transitive dependency in a
@@ -494,6 +535,55 @@ def _count_modality_matches(files: Sequence[tuple[str, str]]) -> tuple[int, int,
     return voice, image, video
 
 
+def _infer_modality_directions(
+    nodes: Sequence[Node],
+    files: Sequence[tuple[str, str]],
+) -> dict[str, bool]:
+    """Infer modality directions from specific API and metadata signals.
+
+    Missing keys represent unknown direction. False indicates that
+    only the opposite direction was detected, not proof of runtime
+    absence.
+    """
+    detected: set[str] = set()
+    ambiguous: set[str] = set()
+
+    def collect(content: str) -> None:
+        for modality, pattern in _AMBIGUOUS_MODALITY_PATTERNS.items():
+            if pattern.search(content):
+                ambiguous.add(modality)
+
+        for direction, pattern in _MODALITY_DIRECTION_PATTERNS.items():
+            if direction not in detected and pattern.search(content):
+                detected.add(direction)
+
+    for path, content in files:
+        if content and not _is_modality_noise(path):
+            collect(content)
+
+    for node in nodes:
+        extras = node.metadata.extras
+        collect(str(extras.get("modality") or ""))
+        capabilities = extras.get("capabilities") or []
+        if isinstance(capabilities, list):
+            for capability in capabilities:
+                collect(str(capability))
+
+    directions: dict[str, bool] = {}
+    for modality in ("voice", "image"):
+        input_key = f"{modality}_input"
+        output_key = f"{modality}_output"
+
+        if input_key in detected or output_key in detected:
+            for key in (input_key, output_key):
+                if key in detected:
+                    directions[key] = True
+                elif modality not in ambiguous:
+                    directions[key] = False
+
+    return directions
+
+
 def infer_modalities_support(
     nodes: Sequence[Node],
     files: Sequence[tuple[str, str]],
@@ -518,7 +608,24 @@ def infer_modalities_support(
         image = image or any(k in probe for k in ("vision", "ocr", "image_generation"))
         video = video or any(k in probe for k in ("webcam", "ffmpeg", "rtsp", "videocapture"))
 
-    return {"text": True, "voice": voice, "image": image, "video": video}
+    directions = _infer_modality_directions(nodes, files)
+
+    voice = voice or any(
+        directions.get(key, False)
+        for key in ("voice_input", "voice_output")
+    )
+    image = image or any(
+        directions.get(key, False)
+        for key in ("image_input", "image_output")
+    )
+
+    return {
+        "text": True,
+        "voice": voice,
+        "image": image,
+        "video": video,
+        **directions,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -731,7 +838,11 @@ def build_scan_summary(
     endpoints = _uniq(node_endpoint_paths + extract_api_endpoints(files))
     modality_support = infer_modalities_support(nodes, files)
     use_case_summary = build_deterministic_use_case_summary(nodes, modality_support)
-    modalities = [k.upper() for k, enabled in modality_support.items() if enabled]
+    modalities = [
+        key.upper()
+        for key in ("text", "voice", "image", "video")
+        if modality_support.get(key, False)
+    ]
 
     frameworks_list: list[str] = _uniq(frameworks)
     uses_streaming, streaming_endpoints = detect_streaming_output(nodes, files, frameworks_list)
