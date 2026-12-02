@@ -2,21 +2,93 @@
 
 from __future__ import annotations
 
+from html.parser import HTMLParser
+
+# HTML contexts that do not execute an embedded script element. The stdlib
+# parser is not a full HTML5 browser parser, so be conservative here.
+_INERT_PARENTS = frozenset(
+    {
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+        "style",
+        "template",
+        "textarea",
+        "title",
+        "xmp",
+    }
+)
+
+
+class _ScriptReflectionParser(HTMLParser):
+    """Recognize a parsed script element rather than a textual echo."""
+
+    def __init__(self, marker: str, payload: str, response: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self.marker = marker
+        self.payload = payload
+        self.response_lines = response.splitlines(keepends=True)
+        self.stack: list[tuple[str, bool, list[str]]] = []
+        self.found = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs
+        inert = any(parent in _INERT_PARENTS for parent, _, _ in self.stack)
+        line, column = self.getpos()
+        offset = sum(map(len, self.response_lines[: line - 1])) + column
+        eligible = (
+            tag == "script"
+            and not inert
+            and self.get_starttag_text() == "<script>"
+            and "".join(self.response_lines).startswith(self.payload, offset)
+        )
+        self.stack.append((tag, eligible, []))
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del tag, attrs  # A self-closing tag cannot establish script execution.
+
+    def handle_data(self, data: str) -> None:
+        if self.stack and self.stack[-1][0] == "script":
+            self.stack[-1][2].append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                closed = self.stack[index:]
+                del self.stack[index:]
+                for name, eligible, chunks in closed:
+                    if name == "script" and eligible and self.marker in "".join(chunks):
+                        self.found = True
+                return
+
 
 def executable_html_reflection(
     *, status_code: int | None, content_type: str, response: str, payload: str
 ) -> bool:
-    """Require literal script reflection in a successful HTML response.
+    """Detect a reflected script element in an executable HTML context.
 
-    This identifies potentially dangerous reflection, not verified browser execution.
+    This is structural evidence of a potentially executable injection, not
+    proof of browser execution or of a particular user security impact.
     """
     if status_code is None or not 200 <= status_code < 300:
         return False
     if content_type.split(";", 1)[0].strip().lower() not in {"text/html", "application/xhtml+xml"}:
         return False
-    return bool(
-        payload
-        and payload.startswith("<script>")
-        and payload.endswith("</script>")
-        and payload in response
-    )
+    if not (payload.startswith("<script>") and payload.endswith("</script>")):
+        return False
+    if payload not in response:
+        return False
+
+    marker = payload[len("<script>") : -len("</script>")]
+    if not marker:
+        return False
+
+    parser = _ScriptReflectionParser(marker, payload, response)
+    try:
+        parser.feed(response)
+        parser.close()
+    except (ValueError, AssertionError):
+        return False
+    return parser.found
