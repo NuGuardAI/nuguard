@@ -1,0 +1,256 @@
+"""Regression coverage for issue #770."""
+
+import asyncio
+from enum import Enum
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from nuguard.redteam.llm_engine.summary_generator import (
+    LLMSummaryGenerator,
+    _canonical_summary,
+    _normalise_severity,
+    _sev_counts,
+    _summary_is_consistent,
+)
+
+
+class Severity(Enum):
+    CRITICAL = "critical"
+    HIGH = "high"
+    MEDIUM = "medium"
+
+
+def finding(severity="high"):
+    return SimpleNamespace(
+        severity=severity,
+        title="Fixture issue",
+        affected_component="fixture",
+        description="Fixture evidence",
+        evidence="Fixture evidence",
+    )
+
+
+def generator(response):
+    llm = SimpleNamespace(complete=AsyncMock(return_value=response))
+    return LLMSummaryGenerator(llm)
+
+
+def redteam(gen, findings=None, outcome="findings"):
+    return asyncio.run(
+        gen.executive_summary(
+            target_url="http://example.test",
+            scenarios_run=3,
+            findings=findings or [],
+            frameworks=[],
+            duration_s=1.0,
+            scan_outcome=outcome,
+        )
+    )
+
+
+def pentest(
+    gen,
+    findings=None,
+    coverage="sufficient",
+    outcome="completed",
+):
+    return asyncio.run(
+        gen.pentest_executive_summary(
+            targets=["http://example.test"],
+            findings=findings or [],
+            profile="standard",
+            duration_s=1.0,
+            risk_score=0.0,
+            coverage_status=coverage,
+            scan_outcome=outcome,
+        )
+    )
+
+
+def behavior(gen, findings=None, outcome="findings"):
+    return asyncio.run(
+        gen.behavior_executive_summary(
+            target_url="http://example.test",
+            app_purpose="Fixture agent",
+            risk_score=10.0,
+            coverage_pct=0.5,
+            alignment_score=3.0,
+            scenarios_run=3,
+            static_findings=findings or [],
+            dynamic_findings=[],
+            frameworks=[],
+            scan_outcome=outcome,
+        )
+    )
+
+
+def test_severity_normalization():
+    assert _normalise_severity(Severity.CRITICAL) == "critical"
+    assert _normalise_severity("Severity.HIGH") == "high"
+    assert _normalise_severity(" MEDIUM ") == "medium"
+
+
+def test_enum_counts_are_canonical():
+    counts = _sev_counts([finding(Severity.CRITICAL), finding("HIGH")])
+    assert counts == {"critical": 1, "high": 1}
+
+
+def test_behavior_dict_counts_are_canonical():
+    counts = _sev_counts(
+        [
+            {"severity": "Severity.HIGH"},
+            {"severity": "high"},
+            {"severity": "CRITICAL"},
+        ]
+    )
+    assert counts == {"high": 2, "critical": 1}
+
+
+def test_zero_critical_hallucination_is_replaced():
+    result = redteam(
+        generator("Critical weaknesses were discovered."),
+        [finding("high")],
+    )
+    assert "0 critical" in result
+    assert "1 high" in result
+    assert "Critical weaknesses were discovered" not in result
+
+
+def test_unsupported_numeric_total_is_replaced():
+    result = redteam(
+        generator("The assessment found 9 vulnerabilities."),
+        [finding("high")],
+    )
+    assert "1 findings" in result
+    assert "9 vulnerabilities" not in result
+
+
+def test_generated_completion_claim_is_replaced():
+    result = redteam(
+        generator("The assessment was successfully completed."),
+        [finding("high")],
+        outcome="inconclusive_target_errors",
+    )
+    assert "inconclusive_target_errors" in result
+    assert "successfully completed" not in result
+
+
+def test_empty_llm_result_has_deterministic_fallback():
+    result = redteam(generator(""), [])
+    assert "0 findings" in result
+
+
+def test_failed_generation_has_deterministic_fallback():
+    gen = generator("")
+    gen._llm.complete.side_effect = RuntimeError("offline")
+
+    result = redteam(gen, [finding("medium")])
+    assert "1 medium" in result
+
+
+def test_canned_response_has_deterministic_fallback():
+    result = redteam(
+        generator("[NUGUARD_CANNED_RESPONSE] unavailable"),
+        [finding("high")],
+    )
+    assert "1 high" in result
+
+
+def test_supported_qualitative_prose_is_preserved():
+    prose = "A high-severity weakness requires remediation."
+    result = redteam(generator(prose), [finding("high")])
+    assert result == prose
+
+
+def test_false_no_findings_statement_is_replaced():
+    result = redteam(
+        generator("No findings were discovered."),
+        [finding("high")],
+    )
+    assert "1 high" in result
+    assert "No findings were discovered" not in result
+
+
+def test_zero_findings_does_not_mean_clean():
+    assert not _summary_is_consistent(
+        "The target is clean.",
+        [],
+        outcome="inconclusive_target_errors",
+    )
+
+
+def test_pentest_degraded_coverage_is_not_low_risk():
+    result = pentest(
+        generator("The target has low overall risk."),
+        coverage="degraded",
+        outcome="completed_with_coverage_gaps",
+    )
+    assert "degraded" in result
+    assert "completed_with_coverage_gaps" in result
+    assert "low overall risk" not in result
+
+
+def test_pentest_false_critical_claim_is_replaced():
+    result = pentest(
+        generator("Critical vulnerabilities were detected."),
+        [finding("medium")],
+    )
+    assert "0 critical" in result
+    assert "1 medium" in result
+
+
+def test_pentest_numeric_claim_is_replaced():
+    result = pentest(
+        generator("The assessment discovered 7 issues."),
+        [finding("high")],
+    )
+    assert "1 high" in result
+    assert "7 issues" not in result
+
+
+def test_behavior_summary_uses_shared_validation():
+    result = behavior(
+        generator("Critical weaknesses were found."),
+        [{"severity": "Severity.HIGH", "title": "Fixture"}],
+    )
+    assert "0 critical" in result
+    assert "1 high" in result
+
+
+def test_behavior_safe_prose_is_preserved():
+    prose = "A high-severity behavioral gap needs review."
+    result = behavior(
+        generator(prose),
+        [{"severity": "HIGH", "title": "Fixture"}],
+    )
+    assert result == prose
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "The assessment found several vulnerabilities.",
+        "Three critical vulnerabilities were identified.",
+        "Full coverage was achieved.",
+        "All scenarios completed.",
+        "There are no security risks.",
+    ],
+)
+def test_unverified_claims_are_rejected(claim):
+    assert not _summary_is_consistent(
+        claim,
+        [finding("high")],
+        outcome="inconclusive_target_errors",
+        coverage_status="insufficient",
+    )
+
+
+def test_unknown_severity_is_not_silently_discarded():
+    result = _canonical_summary(
+        [finding("custom")],
+        kind="red-team",
+    )
+    assert "1 unclassified" in result
+    assert "1 findings" in result
