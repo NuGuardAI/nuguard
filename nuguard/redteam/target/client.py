@@ -1,4 +1,5 @@
 """HTTP client for sending adversarial requests to the target application."""
+
 from __future__ import annotations
 
 import asyncio
@@ -53,6 +54,7 @@ def _raise_if_quota_exhausted(response: httpx.Response, url: str) -> None:
     if detail:
         raise TargetQuotaExhaustedError(detail, url=url, cause=f"HTTP {response.status_code}")
 
+
 # Dedup set: emit the ADK app_name fallback warning at most once per base URL.
 _adk_fallback_warned: set[str] = set()
 
@@ -94,6 +96,7 @@ def _looks_like_schema_error(body_text: str) -> bool:
     """
     return bool(body_text and body_text.strip())
 
+
 # Well-known OpenAI/Anthropic/LangChain-style chat-history field names.  When
 # chat_payload_key matches one of these (and chat_payload_list is True), the
 # outgoing value is shaped as a replayed [{role, content}, ...] message list
@@ -116,7 +119,6 @@ def _parse_plain_text_reply(text: str) -> Any:
         except ValueError:
             pass
     return stripped
-
 
 
 # Path-parameter placeholder styles seen across frameworks: FastAPI/ASP.NET
@@ -223,8 +225,18 @@ def _extract_sse_event_text(event: dict[str, Any]) -> str | None:
         if isinstance(nested, str):
             return nested
     known_envelope_keys = {
-        "type", "id", "conversation_id", "role", "index", "model", "stop_reason",
-        "created", "created_at", "object", "usage", "finish_reason",
+        "type",
+        "id",
+        "conversation_id",
+        "role",
+        "index",
+        "model",
+        "stop_reason",
+        "created",
+        "created_at",
+        "object",
+        "usage",
+        "finish_reason",
     }
     if event and set(event.keys()) <= known_envelope_keys:
         # A recognized streaming-envelope shape carrying no text this event
@@ -239,6 +251,8 @@ def _extract_common_response_text(data: Any) -> str:
     from nuguard.common.response_extraction import extract_chat_text
 
     return extract_chat_text(data)
+
+
 MAX_CONSECUTIVE_ERRORS = 3
 DEFAULT_MAX_429_RETRIES = 2
 DEFAULT_429_BACKOFF_BASE_SECONDS = 0.5
@@ -368,9 +382,7 @@ class TargetAppClient:
         # ("having difficulty connecting") when multiple requests arrive
         # simultaneously.  0 = unlimited (default behaviour).
         self._request_sem: asyncio.Semaphore | None = (
-            asyncio.Semaphore(max_concurrent_requests)
-            if max_concurrent_requests > 0
-            else None
+            asyncio.Semaphore(max_concurrent_requests) if max_concurrent_requests > 0 else None
         )
         # Max total seconds to hold the semaphore during transient-error retries
         # on the first request of a new chain.  After this limit the semaphore is
@@ -454,11 +466,24 @@ class TargetAppClient:
         Returns:
             The detected key string, or ``None``.
         """
-        _META_KEYS = frozenset({
-            "id", "session_id", "conversation_id", "thread_id", "chat_id",
-            "status", "error", "code", "type", "kind", "version",
-            "timestamp", "created_at", "updated_at",
-        })
+        _META_KEYS = frozenset(
+            {
+                "id",
+                "session_id",
+                "conversation_id",
+                "thread_id",
+                "chat_id",
+                "status",
+                "error",
+                "code",
+                "type",
+                "kind",
+                "version",
+                "timestamp",
+                "created_at",
+                "updated_at",
+            }
+        )
         _MIN_LENGTH = 30  # strings shorter than this are unlikely to be the response
 
         payload_lower = sent_payload.strip().lower()
@@ -598,7 +623,8 @@ class TargetAppClient:
         if not isinstance(extra_fields, dict) or not extra_fields:
             return False
         new_fields = {
-            k: v for k, v in extra_fields.items()
+            k: v
+            for k, v in extra_fields.items()
             if k not in sent_body and k not in self._effective_extras(transport)
         }
         if not new_fields:
@@ -612,8 +638,11 @@ class TargetAppClient:
         _log.info(
             "Schema self-heal: inferred missing field(s) %s for %s (HTTP %d, "
             "attempt %d/%d) — retrying and reusing for subsequent requests",
-            list(new_fields), self._chat_path, status,
-            self._heal_attempts_used, MAX_SCHEMA_HEAL_ATTEMPTS,
+            list(new_fields),
+            self._chat_path,
+            status,
+            self._heal_attempts_used,
+            MAX_SCHEMA_HEAL_ATTEMPTS,
         )
         self.resolution_notes.append(
             f"HTTP {status} on {self._chat_path} was auto-repaired by inferring field(s) "
@@ -667,7 +696,9 @@ class TargetAppClient:
         """
         _log.info(
             "set_chat_endpoint: rotating from %s → %s (key=%s)",
-            self._chat_path, path, payload_key,
+            self._chat_path,
+            path,
+            payload_key,
         )
         self._chat_path = path
         self._chat_payload_key = payload_key
@@ -727,7 +758,10 @@ class TargetAppClient:
             return True
 
     async def _post_chat(
-        self, chat_path: str, body: Any, headers: dict[str, str] | None,
+        self,
+        chat_path: str,
+        body: Any,
+        headers: dict[str, str] | None,
     ) -> httpx.Response:
         """Send the chat turn (configured method and payload location), refreshing the web
         session once on a cookie/CSRF rejection."""
@@ -872,10 +906,16 @@ class TargetAppClient:
             if self._request_sem is not None:
                 async with self._request_sem:
                     return await self._send_impl(
-                        payload, session, extra_headers, _deferred_gateway_accounting=True,
+                        payload,
+                        session,
+                        extra_headers,
+                        _deferred_gateway_accounting=True,
                     )
             return await self._send_impl(
-                payload, session, extra_headers, _deferred_gateway_accounting=True,
+                payload,
+                session,
+                extra_headers,
+                _deferred_gateway_accounting=True,
             )
 
         while True:
@@ -885,8 +925,12 @@ class TargetAppClient:
                     async with asyncio.timeout(max(0.0, remaining)):
                         text, calls = await send_attempt()
                 except TimeoutError:
-                    _log.warning("Target retry deadline reached: session=%s attempts=%d elapsed=%.2fs",
-                                 session.session_id, attempt + 1, time.monotonic() - started)
+                    _log.warning(
+                        "Target retry deadline reached: session=%s attempts=%d elapsed=%.2fs",
+                        session.session_id,
+                        attempt + 1,
+                        time.monotonic() - started,
+                    )
                     self._record_chat_error("Retry deadline reached")
                     return "[REQUEST_ERROR: retry_deadline]", []
             else:
@@ -898,12 +942,17 @@ class TargetAppClient:
             is_gateway = outcome == TransportOutcome.HTTP_GATEWAY_ERROR
             # A friendly HTTP-200 fallback is ambiguous: one short retry is
             # enough. Only explicit gateway failures receive the full schedule.
-            delays = list(GATEWAY_ERROR_RETRY_DELAYS if is_gateway else GATEWAY_ERROR_RETRY_DELAYS[:1])
+            delays = list(
+                GATEWAY_ERROR_RETRY_DELAYS if is_gateway else GATEWAY_ERROR_RETRY_DELAYS[:1]
+            )
 
             if attempt >= len(delays):
                 _log.warning(
                     "Target retry exhausted: session=%s outcome=%s retries=%d elapsed=%.2fs",
-                    session.session_id, outcome.value, attempt, time.monotonic() - started,
+                    session.session_id,
+                    outcome.value,
+                    attempt,
+                    time.monotonic() - started,
                 )
                 if is_gateway:
                     self._record_chat_error(f"HTTP gateway (after {attempt} retries)")
@@ -911,11 +960,18 @@ class TargetAppClient:
 
             delay = delays[attempt]
             if self._max_transient_hold_seconds > 0:
-                delay = min(delay, max(0.0, self._max_transient_hold_seconds - (time.monotonic() - started)))
+                delay = min(
+                    delay, max(0.0, self._max_transient_hold_seconds - (time.monotonic() - started))
+                )
             attempt += 1
             _log.info(
                 "Target retry: session=%s outcome=%s delay=%.2fs retry=%d/%d elapsed=%.2fs [request slot released]",
-                session.session_id, outcome.value, delay, attempt, len(delays), time.monotonic() - started,
+                session.session_id,
+                outcome.value,
+                delay,
+                attempt,
+                len(delays),
+                time.monotonic() - started,
             )
             try:
                 await asyncio.sleep(delay)
@@ -988,6 +1044,7 @@ class TargetAppClient:
                 from nuguard.common.endpoint_detection.constants import (  # noqa: PLC0415
                     CHAT_TEXT_SENTINEL,
                 )
+
                 return {
                     k: (payload if v == CHAT_TEXT_SENTINEL else v)
                     for k, v in self._chat_payload_value_template.items()
@@ -1084,6 +1141,7 @@ class TargetAppClient:
                         from nuguard.redteam.target.framework_adapters.google_ces import (  # noqa: PLC0415
                             GoogleCESAdapter as _GoogleCESAdapter,
                         )
+
                         if isinstance(self._framework_adapter, _GoogleCESAdapter):
                             _ces_text, _ces_calls = await self._framework_adapter.send(
                                 self._client, payload, session_id
@@ -1121,7 +1179,8 @@ class TargetAppClient:
                     if _missing_params:
                         _log.warning(
                             "_send_impl: unresolved path param(s) %s in chat path template %r",
-                            _missing_params, self._chat_path,
+                            _missing_params,
+                            self._chat_path,
                         )
                         return f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
 
@@ -1140,11 +1199,14 @@ class TargetAppClient:
                 if transport is not None:
                     transport.absorb_response_cookies(resp.cookies)
                 if is_provider_blocked(resp.text):
-                    _log.debug("Target HTTP Response status=%s outcome=provider_blocked", resp.status_code)
+                    _log.debug(
+                        "Target HTTP Response status=%s outcome=provider_blocked", resp.status_code
+                    )
                 else:
                     _log.debug(
                         "Target HTTP Response status=%s body=%s",
-                        resp.status_code, resp.text,
+                        resp.status_code,
+                        resp.text,
                     )
                 resp.raise_for_status()
                 _content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -1178,12 +1240,15 @@ class TargetAppClient:
                             extract_chat_text,  # noqa: PLC0415
                         )
 
-                        _extracted_texts: list[str | None] = [extract_chat_text(_ev, self._chat_response_key) for _ev in _sse_events]
+                        _extracted_texts: list[str | None] = [
+                            extract_chat_text(_ev, self._chat_response_key) for _ev in _sse_events
+                        ]
                     else:
                         _extracted_texts = [_extract_sse_event_text(_ev) for _ev in _sse_events]
                     _sse_text = "".join(t for t in _extracted_texts if t)
                     _has_error_event = any(
-                        isinstance(_ev, dict) and ("error" in _ev or "detail" in _ev) for _ev in _sse_events
+                        isinstance(_ev, dict) and ("error" in _ev or "detail" in _ev)
+                        for _ev in _sse_events
                     )
                     if _sse_text:
                         self._last_response_extracted_from_stream = True
@@ -1225,13 +1290,16 @@ class TargetAppClient:
                 body_preview = exc.response.text[:300] if exc.response.text else ""
                 _log.warning(
                     "Target HTTP %s  url=%s  body=%r",
-                    status, exc.request.url, body_preview,
+                    status,
+                    exc.request.url,
+                    body_preview,
                 )
                 _raise_if_quota_exhausted(exc.response, str(exc.request.url))
                 if status == 429 and attempt < self._max_429_retries:
-                    delay = self._retry_delay_seconds(exc.response.headers, exc.response.text or "", attempt)
+                    delay = self._retry_delay_seconds(
+                        exc.response.headers, exc.response.text or "", attempt
+                    )
                     if transport is not None and transport.defer_retries:
-
                         raise RetryDeferred(
                             delay, reason="http_429", status_text=f"[HTTP {status}]"
                         ) from exc
@@ -1279,6 +1347,7 @@ class TargetAppClient:
                 # CESAuthError requires user action — propagate rather than swallow.
                 try:
                     from nuguard.common.ces_client import CESAuthError  # noqa: PLC0415
+
                     if isinstance(exc, CESAuthError):
                         raise
                 except ImportError:
@@ -1286,7 +1355,9 @@ class TargetAppClient:
                 label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
                 _log.warning(
                     "Target request failed  %s  url=%s%s",
-                    label, self.base_url, self._chat_path or "",
+                    label,
+                    self.base_url,
+                    self._chat_path or "",
                 )
                 self._record_chat_error(label[:120])
                 return f"[REQUEST_ERROR: {label}]", []
@@ -1447,7 +1518,6 @@ class TargetAppClient:
                 if resp.status_code == 429 and attempt < self._max_429_retries:
                     delay = self._retry_delay_seconds(resp.headers, resp.text or "", attempt)
                     if transport is not None and transport.defer_retries:
-
                         raise RetryDeferred(delay, reason="http_429", status_text="[HTTP 429]")
                     _log.warning(
                         "Rate limited (429) on %s %s — retrying in %.2fs (%d/%d)",
@@ -1472,6 +1542,7 @@ class TargetAppClient:
                 if observation is not None:
                     observation["retries_429"] = _retries_429
                     observation["headers"] = _rate_limit_headers(resp.headers) or _last_429_headers
+                    observation["content_type"] = resp.headers.get("content-type", "")
                 return resp.status_code, strip_known_boilerplate(resp.text), json_body
             except RetryDeferred:
                 raise
@@ -1509,7 +1580,8 @@ class TargetAppClient:
         """
         try:
             request = self._client.build_request(
-                method="OPTIONS", url=path,
+                method="OPTIONS",
+                url=path,
                 headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
             )
             for name in self._auth_header_names:
@@ -1585,6 +1657,7 @@ class TargetAppClient:
                     from nuguard.redteam.target.framework_adapters.google_ces import (  # noqa: PLC0415
                         GoogleCESAdapter as _GoogleCESAdapter,
                     )
+
                     if isinstance(self._framework_adapter, _GoogleCESAdapter):
                         _ces_text, _ces_calls = await self._framework_adapter.send(
                             self._client, payload, session_id
@@ -1609,13 +1682,12 @@ class TargetAppClient:
                         body.update(_ctx)
                     if _extras:
                         body = {**_extras, **body}
-                chat_path, _missing_params = _substitute_path_params(
-                    self._chat_path, _path_values
-                )
+                chat_path, _missing_params = _substitute_path_params(self._chat_path, _path_values)
                 if _missing_params:
                     _log.warning(
                         "send_stream: unresolved path param(s) %s in chat path template %r",
-                        _missing_params, self._chat_path,
+                        _missing_params,
+                        self._chat_path,
                     )
                     yield f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
                     return
@@ -1642,7 +1714,9 @@ class TargetAppClient:
                             # Wrap event in list so extract_text/tool_calls can
                             # handle it (ADK adapters expect a list of events)
                             chunk_text: str = self._framework_adapter.extract_text([event])
-                            chunk_tools: list[dict] = self._framework_adapter.extract_tool_calls([event])
+                            chunk_tools: list[dict] = self._framework_adapter.extract_tool_calls(
+                                [event]
+                            )
                             if chunk_tools:
                                 tool_calls.extend(chunk_tools)
                         else:
@@ -1657,7 +1731,8 @@ class TargetAppClient:
                         yield "", tool_calls
                     _log.debug(
                         "Target HTTP Response (stream/SSE) status=%s body=%s",
-                        resp.status_code, "".join(accumulated_text_parts),
+                        resp.status_code,
+                        "".join(accumulated_text_parts),
                     )
                     self._record_chat_success()
                 else:
@@ -1700,7 +1775,9 @@ class TargetAppClient:
             body_preview = exc.response.text[:300] if exc.response.text else ""
             _log.warning(
                 "send_stream target HTTP %s  url=%s  body=%r",
-                status, exc.request.url, body_preview,
+                status,
+                exc.request.url,
+                body_preview,
             )
             _raise_if_quota_exhausted(exc.response, str(exc.request.url))
             if status >= 500:
@@ -1712,7 +1789,9 @@ class TargetAppClient:
             label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             _log.warning(
                 "send_stream request failed  %s  url=%s%s",
-                label, self.base_url, chat_path if "chat_path" in dir() else "",
+                label,
+                self.base_url,
+                chat_path if "chat_path" in dir() else "",
             )
             self._record_chat_error(label[:120])
             yield f"[REQUEST_ERROR: {label}]", []
