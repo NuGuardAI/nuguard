@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from nuguard.behavior._utils import normalise_name
 from nuguard.common.logging import get_logger
+from nuguard.output.customer_report import sanitize_text
 from nuguard.output.report_shared import (
     _norm_sev,
     _truncate_evidence,
@@ -148,7 +149,13 @@ def to_json(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = None) 
             }
         if getattr(meta, "verbose", False):
             data["diagnostics"] = _build_behavior_diagnostics(result)
-    return json.dumps(data, indent=2, default=str)
+    from nuguard.output.customer_report import customer_view
+
+    return json.dumps(
+        customer_view(data, diagnostics=bool(meta is not None and getattr(meta, "verbose", False))),
+        indent=2,
+        default=str,
+    )
 
 
 
@@ -169,12 +176,6 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
     if meta is not None:
         lines += meta.to_markdown_lines()
 
-    if result.config_notes:
-        lines.append("## ⚠ Configuration Notes")
-        lines.append("")
-        for note in result.config_notes:
-            lines.append(f"> **⚠** {note}")
-        lines.append("")
 
     # Determine analysis mode
     has_static = bool(result.static_findings)
@@ -331,7 +332,7 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
         if (prev_exec and scenario_delta_pct > 0.20) or (prev_ver and curr_ver and prev_ver != curr_ver):
             lines.append(
                 f"> **Comparability warning:** scenario set changed from {prev_exec} to {curr_exec} "
-                f"(engine {prev_ver or 'unknown'} -> {curr_ver or 'unknown'}). "
+                "(assessment scope changed). "
                 "Trend comparisons may be unreliable."
             )
             lines.append("")
@@ -341,21 +342,11 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
         lines.append("")
         lines.append("| Field | Value |")
         lines.append("|---|---|")
-        lines.append(f"| NuGuard Version | {_curr_profile.get('nuguard_version', 'n/a')} |")
-        lines.append(f"| Behavior Engine Version | {_curr_profile.get('behavior_engine_version', 'n/a')} |")
         lines.append(f"| Scenarios Planned | {_curr_profile.get('scenarios_planned', 'n/a')} |")
         lines.append(f"| Scenarios Executed | {_curr_profile.get('scenarios_executed', 'n/a')} |")
         lines.append(f"| Scenarios Skipped | {_curr_profile.get('scenarios_skipped', 'n/a')} |")
         lines.append(f"| Total Turns | {_curr_profile.get('total_turns', 'n/a')} |")
         lines.append(f"| Coverage Turns | {_curr_profile.get('coverage_turns', 'n/a')} |")
-        lines.append(f"| LLM Used | {_curr_profile.get('llm_used', 'n/a')} |")
-        _llm_model_display = (
-            _curr_profile.get("llm_model") or
-            (meta.llm_models[0] if meta is not None and getattr(meta, "llm_models", []) else None) or
-            "n/a"
-        )
-        lines.append(f"| LLM Model | {_llm_model_display} |")
-        lines.append(f"| Target Fingerprint | {_curr_profile.get('target_fingerprint', 'n/a')} |")
         scenario_types = _curr_profile.get("scenario_types", {}) or {}
         if scenario_types:
             lines.append(f"| Scenario Types | {', '.join(f'{k}:{v}' for k, v in sorted(scenario_types.items()))} |")
@@ -459,12 +450,6 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
                 lines.append(f"- **Turns**: {sr.total_turns} ({sr.coverage_turns} adaptive)")
             else:
                 lines.append(f"- **Turns**: {sr.total_turns}")
-            _eps = sorted({str(v.get("effective_endpoint", "")).strip() for v in sr.verdicts if str(v.get("effective_endpoint", "")).strip()})
-            if _eps:
-                if len(_eps) == 1:
-                    lines.append(f"- **Effective Endpoint**: `{_eps[0]}`")
-                else:
-                    lines.append(f"- **Effective Endpoints**: {', '.join(f'`{ep}`' for ep in _eps)}")
             lines.append("")
 
             if sr.verdicts:
@@ -818,7 +803,7 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
             truncate_limit=_MAX_DIAG_SNIPPET_CHARS,
         )
 
-    return "\n".join(lines)
+    return sanitize_text("\n".join(lines))
 
 
 def _truncate_scenario_details(scenario_details: list) -> list:
@@ -1109,13 +1094,6 @@ def to_text_str(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
     lines.append(f"  Outcome:       {result.scan_outcome}")
     lines.append("")
 
-    # Config notes
-    if result.config_notes:
-        lines.append("Configuration Notes")
-        lines.append("-" * 40)
-        for note in result.config_notes:
-            lines.append(f"  - {note}")
-        lines.append("")
 
     # Coverage table
     if result.coverage:
@@ -1149,4 +1127,4 @@ def to_text_str(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
             lines.append(f"  [{sev}] {f.get('title', '')}")
         lines.append("")
 
-    return "\n".join(lines)
+    return sanitize_text("\n".join(lines))

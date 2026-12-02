@@ -139,7 +139,12 @@ async def render_redteam_report(
         )
 
     if request.include_scenario_details:
-        scenario_details = [asdict(item) for item in extract_redteam_scenario_details(run_result.scenario_records)]
+        from nuguard.output.customer_report import customer_view
+
+        scenario_details = customer_view(
+            [asdict(item) for item in extract_redteam_scenario_details(run_result.scenario_records)],
+            diagnostics=True,
+        )
 
     return RedteamReportRenderResult(
         run_id=request.run_id,
@@ -179,6 +184,11 @@ async def render_behavior_report(
             json_summary = run_result.model_dump(mode="json")
         turn_records = [turn.model_dump(mode="json") for turn in run_result.turn_records]
 
+    from nuguard.output.customer_report import customer_view
+
+    if json_summary is not None:
+        json_summary = customer_view(json_summary)
+    turn_records = customer_view(turn_records, diagnostics=True)
     turn_report = list(turn_records) if request.turn_report_alias and request.include_turn_report else []
     if not request.include_turn_report:
         turn_records = []

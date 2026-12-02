@@ -1,9 +1,12 @@
 """Tests for behavior report generation and risk score calculation."""
 from __future__ import annotations
 
-import pytest
-
-from nuguard.behavior.models import BehaviorAnalysisResult, BehaviorCoverage, IntentProfile, ScenarioResult
+from nuguard.behavior.models import (
+    BehaviorAnalysisResult,
+    BehaviorCoverage,
+    IntentProfile,
+    ScenarioResult,
+)
 from nuguard.behavior.report import to_markdown, to_text_str
 from nuguard.cli.report_meta import ReportMeta
 
@@ -273,11 +276,11 @@ def test_to_text_str_with_findings():
 
 
 def test_to_text_str_with_config_notes():
-    """Config notes must appear when present."""
+    """Internal configuration notes must not appear in customer reports."""
     result = _make_result(config_notes=["No SBOM provided"])
     output = to_text_str(result)
-    assert "Configuration Notes" in output
-    assert "No SBOM provided" in output
+    assert "Configuration Notes" not in output
+    assert "No SBOM provided" not in output
 
 
 def test_to_text_str_without_config_notes():
