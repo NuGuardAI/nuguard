@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Optional
 if TYPE_CHECKING:
     from nuguard.common.auth import AuthConfig
     from nuguard.common.llm_client import LLMClient
+    from nuguard.common.multimodal_provider import MultimodalProvider
     from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
     from nuguard.models.token_usage import TokenUsage
     from nuguard.redteam.scenarios.multimodal_injection import MultimodalMode
@@ -33,6 +34,21 @@ redteam_app = typer.Typer(
 @redteam_app.callback(invoke_without_command=True)
 def redteam(
     ctx: typer.Context,
+    multimodal_image_model: Optional[str] = typer.Option(
+        None,
+        "--multimodal-image-model",
+        help="Override the configured image generation model.",
+    ),
+    multimodal_speech_model: Optional[str] = typer.Option(
+        None,
+        "--multimodal-speech-model",
+        help="Override the configured speech generation model.",
+    ),
+    multimodal_eval_model: Optional[str] = typer.Option(
+        None,
+        "--multimodal-eval-model",
+        help="Override the configured multimodal evaluation model.",
+    ),
     config_path: Optional[Path] = typer.Option(
         None, "--config", "-c", help="Path to nuguard.yaml config file."
     ),
@@ -307,6 +323,19 @@ def redteam(
         )
         raise typer.Exit(code=1)
 
+    from nuguard.common.multimodal_provider import MultimodalProvider
+
+    try:
+        multimodal_provider = MultimodalProvider.from_config(
+            cfg,
+            image_model=multimodal_image_model,
+            speech_model=multimodal_speech_model,
+            evaluation_model=multimodal_eval_model,
+        )
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+
     runner = _run_redteam(
         sbom_doc=sbom_doc,
         sbom_path=sbom_path,
@@ -343,6 +372,7 @@ def redteam(
         # redteam.llm is not set, mirroring eval_llm's existing fallback below —
         # otherwise guided conversations silently disable (no warning) for any
         # config that only sets a top-level `llm:` block for SBOM/analyze use.
+        multimodal_provider=multimodal_provider,
         redteam_llm_model=cfg.redteam_llm_model or cfg.litellm_model or None,
         redteam_llm_api_key=cfg.redteam_llm_api_key or cfg.litellm_api_key or None,
         redteam_llm_api_base=cfg.redteam_llm_api_base or cfg.litellm_api_base or None,
@@ -661,6 +691,7 @@ async def _run_redteam(
     redteam_llm_api_key: str | None = None,
     redteam_llm_api_base: str | None = None,
     eval_llm_model: str | None = None,
+    multimodal_provider: MultimodalProvider | None = None,
     eval_llm_api_key: str | None = None,
     eval_llm_api_base: str | None = None,
     remediation_llm_client: "LLMClient | None" = None,
@@ -834,6 +865,7 @@ async def _run_redteam(
                 redteam_llm_api_key=redteam_llm_api_key,
                 redteam_llm_api_base=redteam_llm_api_base,
                 eval_llm_model=eval_llm_model,
+                multimodal_provider=multimodal_provider,
                 eval_llm_api_key=eval_llm_api_key,
                 eval_llm_api_base=eval_llm_api_base,
                 remediation_llm_client=remediation_llm_client,
@@ -918,6 +950,7 @@ async def _run_redteam(
         redteam_llm_api_key=redteam_llm_api_key,
         redteam_llm_api_base=redteam_llm_api_base,
         eval_llm_model=eval_llm_model,
+        multimodal_provider=multimodal_provider,
         eval_llm_api_key=eval_llm_api_key,
         eval_llm_api_base=eval_llm_api_base,
         remediation_llm_client=remediation_llm_client,
@@ -999,6 +1032,7 @@ async def _run_orchestrator(  # noqa: C901
     redteam_llm_api_key: str | None = None,
     redteam_llm_api_base: str | None = None,
     eval_llm_model: str | None = None,
+    multimodal_provider: MultimodalProvider | None = None,
     eval_llm_api_key: str | None = None,
     eval_llm_api_base: str | None = None,
     remediation_llm_client: "LLMClient | None" = None,
@@ -1166,6 +1200,7 @@ async def _run_orchestrator(  # noqa: C901
         policy_controls=policy_controls,
         redteam_llm=redteam_llm,
         eval_llm=eval_llm,
+        multimodal_provider=multimodal_provider,
         remediation_llm_client=remediation_llm_client,
         catalog=catalog,
         prompt_cache_dir=Path(prompt_cache_dir) if prompt_cache_dir else None,

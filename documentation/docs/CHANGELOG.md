@@ -4,6 +4,18 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Multimodal infrastructure
+
+- **Media provider configuration:** Adds configurable per-image and
+  aggregate media size limits, a maximum media item count, and strict
+  multimodal evaluation with model capability checks. Provider failures
+  are reported explicitly rather than returning canned text responses.
+- Adds image and speech generation operations and model overrides through
+  `--multimodal-image-model`, `--multimodal-speech-model`, and
+  `--multimodal-eval-model`. Actual media transport and scenario
+  execution remain separate follow-up work.
+
+
 ### Changed
 
 - **Direction-aware multimodal detection:** AI-SBOM now records optional `image_input`, `image_output`, `voice_input` and `voice_output` flags. Automatic red-team gating uses these flags while preserving legacy image and document capability evidence to avoid missing input scenarios. Existing SBOMs and the `auto`, `on` and `off` configuration modes remain supported.
