@@ -125,3 +125,167 @@ def test_extractor_ignores_voice_words_that_only_appear_in_a_readme(tmp_path: Pa
     doc = _extract(tmp_path)
     assert doc.summary is not None
     assert doc.summary.modality_support["voice"] is False
+
+
+@pytest.mark.parametrize(
+    ("content", "modality", "has_input", "has_output"),
+    [
+        (
+            "client.audio.transcriptions.create(file=f)",
+            "voice",
+            True,
+            False,
+        ),
+        (
+            "client.audio.speech.create(input=text)",
+            "voice",
+            False,
+            True,
+        ),
+        (
+            "client.audio.transcriptions.create(file=f)\nclient.audio.speech.create(input=text)",
+            "voice",
+            True,
+            True,
+        ),
+        (
+            "const part = {type: 'input_image'};",
+            "image",
+            True,
+            False,
+        ),
+        (
+            "client.images.generate(prompt=text)",
+            "image",
+            False,
+            True,
+        ),
+        (
+            "client.images.edit(image=f)",
+            "image",
+            True,
+            True,
+        ),
+    ],
+)
+def test_directional_modality_detection(
+    content: str,
+    modality: str,
+    has_input: bool,
+    has_output: bool,
+) -> None:
+    support = _infer(("app.py", content))
+    assert support[modality] is True
+    assert support[f"{modality}_input"] is has_input
+    assert support[f"{modality}_output"] is has_output
+
+
+def test_ambiguous_voice_direction_remains_unknown() -> None:
+    support = _infer(("app.py", "import twilio\nimport webrtc\n"))
+    assert support["voice"] is True
+    assert "voice_input" not in support
+    assert "voice_output" not in support
+
+
+def test_directional_detection_ignores_documentation() -> None:
+    support = _infer(
+        ("README.md", "client.images.generate(prompt=text)"),
+        ("app.py", "print('hello')"),
+    )
+    assert "image_input" not in support
+    assert "image_output" not in support
+
+
+def test_directional_signals_in_late_files() -> None:
+    files = [(f"module{i}.py", "x = 1") for i in range(250)]
+    files.append(("late.py", "client.audio.speech.create(input=text)"))
+    support = infer_modalities_support([], files)
+    assert support["voice_output"] is True
+    assert support["voice_input"] is False
+
+
+def test_extractor_preserves_aggregate_modality_names(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "app.py").write_text(
+        "from openai import OpenAI\nclient = OpenAI()\nclient.images.generate(prompt='example')\n"
+    )
+    doc = _extract(tmp_path)
+    assert doc.summary is not None
+    assert doc.summary.modality_support["image_output"] is True
+    assert doc.summary.modality_support["image_input"] is False
+    assert "IMAGE" in doc.summary.modalities
+    assert "IMAGE_OUTPUT" not in doc.summary.modalities
+
+    restored = AiSbomDocument.model_validate_json(doc.model_dump_json())
+    assert restored.summary is not None
+    assert restored.summary.modality_support == doc.summary.modality_support
+
+
+@pytest.mark.parametrize(
+    ("content", "modality"),
+    [
+        (
+            "import livekit\nclient.audio.speech.create(input=text)",
+            "voice",
+        ),
+        (
+            "import cv2\nclient.images.generate(prompt=text)",
+            "image",
+        ),
+    ],
+)
+def test_ambiguous_input_is_not_classified_as_absent(
+    content: str,
+    modality: str,
+) -> None:
+    support = _infer(("app.py", content))
+
+    assert support[modality] is True
+    assert support[f"{modality}_output"] is True
+    assert f"{modality}_input" not in support
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    ["ocr", "stt", "tts", "pil", "whisper"],
+)
+def test_bare_identifiers_are_not_directional_evidence(
+    identifier: str,
+) -> None:
+    support = _infer(("app.py", f"{identifier} = 1\nprint({identifier})"))
+    assert not {
+        "voice_input",
+        "voice_output",
+        "image_input",
+        "image_output",
+    }.intersection(support)
+
+
+@pytest.mark.parametrize(
+    ("content", "key"),
+    [
+        ("import pytesseract", "image_input"),
+        ("import whisper", "voice_input"),
+        ("import pyttsx3", "voice_output"),
+        ("new SpeechRecognizer(config)", "voice_input"),
+        ("new SpeechSynthesizer(config)", "voice_output"),
+        ("client.images.generate(prompt=text)", "image_output"),
+    ],
+)
+def test_specific_sdk_usage_is_directional_evidence(
+    content: str,
+    key: str,
+) -> None:
+    assert _infer(("app.py", content))[key] is True
+
+
+def test_unrelated_tts_identifier_does_not_change_voice_direction() -> None:
+    support = _infer(
+        (
+            "app.py",
+            "tts = 1\nclient.audio.transcriptions.create(file=f)",
+        )
+    )
+    assert support["voice_input"] is True
+    assert support["voice_output"] is False
