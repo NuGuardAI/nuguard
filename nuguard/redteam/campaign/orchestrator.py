@@ -650,6 +650,7 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 evidence_kind="canary" if deterministic else "response_quote",
                 deterministic=deterministic,
                 original_evidence=(fs[0].evidence_quote or fs[0].evidence or "")[:500],
+                impact_evidence=(fs[0].evidence_quote or "")[:500] if guided is not None else "",
                 judge_only=guided is not None,
                 judge=self._guided_judge(o.scenario) if guided is not None else None,
             )

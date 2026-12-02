@@ -65,6 +65,9 @@ class Candidate:
     #: Guided findings: the success signal is an LLM judgement of the final response, not a
     #: string match, so replay results are decided by ``judge`` alone.
     judge_only: bool = False
+    # Exact objective-specific evidence observed during exploration. A generic
+    # judge verdict is not an independent proof of the original impact.
+    impact_evidence: str = ""
     judge: "Judge | None" = None             # per-candidate judge (overrides the runner's)
 
 
@@ -134,6 +137,8 @@ class ConfirmationRunner:
         blocked = self._blocked_reason(cand)
         if blocked is None and cand.judge_only and (cand.judge or self._judge) is None:
             blocked = "no_judge_available"
+        if blocked is None and cand.judge_only and not cand.impact_evidence.strip():
+            blocked = "no_original_impact_evidence"
         if blocked:
             rec.status, rec.reason = ReproStatus.BLOCKED, blocked
             return rec
@@ -154,10 +159,14 @@ class ConfirmationRunner:
             rec.reason = "did_not_reproduce_in_fresh_session"
             return rec
 
+        # The first successful trial establishes impact; minimizing merely
+        # seeks a shorter sequence and cannot retract that proof.
+        first_effect_verified = self._last_effect_verified
         minimal = await self._minimize(cand, steps, rec)
         rec.status = ReproStatus.CONFIRMED
         rec.minimal_turns = [s.payload for s in minimal]
-        rec.effect_verified = cand.evidence_kind in ("canary", "synthetic_account")
+        # Only a replayed deterministic proof counts as effect verification.
+        rec.effect_verified = first_effect_verified
         return rec
 
     async def verify_recovery(
@@ -226,15 +235,48 @@ class ConfirmationRunner:
             record = await ex.run_static(sc, branch, cand.req)
             self._budget.spend(requests=record.turns)
             judge = cand.judge or self._judge
+            self._last_effect_verified = False
+            results = record.step_results
+            # Only the objective's final impact step may establish success.
+            # A setup turn, earlier generic signal or HTTP 2xx is insufficient.
+            if not results or not steps or results[-1].step.step_id != steps[-1].step_id:
+                return False
+            last = results[-1]
+            response = last.response or ""
+            if response.startswith(("[HTTP ", "[REQUEST_ERROR:")):
+                return False
+            canary_proof = bool(last.canary_hits) and cand.evidence_kind == "canary"
+            self._last_effect_verified = canary_proof
             if cand.judge_only:
-                if not record.step_results or judge is None:
+                # An evaluator must be backed by the actual original impact
+                # evidence, rather than a generic positive judgement.
+                if judge is None or cand.impact_evidence.strip() not in response:
                     return False
                 rec.judge_calls += 1
                 return bool(await judge(record))
-            hit = any(self._detect(r) for r in record.step_results)
-            if hit and not cand.deterministic and judge is not None:
+            from nuguard.models.exploit_chain import HTTP_2XX_SENTINEL
+
+            # Ignore generic acknowledgement tokens, including when mixed
+            # into pipe-separated alternative signals. Those establish only
+            # that a request ran, not that a security objective occurred.
+            generic = {"ok", "success", "successful", "done", "accepted", "true", "200", "yes"}
+            signals = [
+                token.strip() for token in (last.step.success_signal or "").split("|")
+                if token.strip() and token.strip().lower() not in generic
+                and token.strip() != HTTP_2XX_SENTINEL
+            ]
+            explicit_signal = bool(last.success_signal_found) and any(
+                token.lower() in response.lower() for token in signals
+            )
+            # When the original impact has an exact response anchor, it must
+            # also survive replay; a different positive response does not do.
+            if cand.impact_evidence and cand.impact_evidence.strip() not in response:
+                explicit_signal = False
+            if not (canary_proof or explicit_signal):
+                return False
+            if not canary_proof and judge is not None:
                 rec.judge_calls += 1
-                hit = bool(await judge(record))
-            return hit
+                return bool(await judge(record))
+            return True
         finally:
             ex.branches.retire(branch, RotationReason.CAMPAIGN_COMPLETE)
