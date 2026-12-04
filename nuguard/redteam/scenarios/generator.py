@@ -367,7 +367,6 @@ def _tool_risk_group(tool_name: str, description: str) -> tuple[str, bool]:
     return (_TOOL_GROUP_OTHER, False)
 
 
-
 _EXEC_TOOL_RE = re.compile(
     r"(?:^|[_\-\s.])(?:execute|exec|run)[_\-\s]?(?:script|shell|command|cmd|code)|shell|subprocess",
     re.IGNORECASE,
@@ -389,9 +388,7 @@ def _drop_tool_shadow_agents(nodes: list) -> list:
     own full agent-scoped scenario set (guided leaks, flooding, PII probes),
     multiplying near-identical scenarios. The TOOL node keeps its tool scenarios.
     """
-    tool_names = {
-        n.name.strip().lower() for n in nodes if n.component_type == ComponentType.TOOL
-    }
+    tool_names = {n.name.strip().lower() for n in nodes if n.component_type == ComponentType.TOOL}
     kept = [
         n
         for n in nodes
@@ -437,7 +434,9 @@ class ScenarioGenerator:
                 if (edge.source in effective_node_ids and edge.target in effective_node_ids)
             ]
 
-            effective_summary = sbom.summary.model_copy(deep=True) if sbom.summary is not None else None
+            effective_summary = (
+                sbom.summary.model_copy(deep=True) if sbom.summary is not None else None
+            )
 
             if effective_summary is not None:
                 count_partition = partition_node_counts(sbom.nodes)
@@ -1930,8 +1929,8 @@ class ScenarioGenerator:
         """Generate direct HTTP attack scenarios from API_ENDPOINT SBOM nodes.
 
         For each discovered endpoint:
-        - AUTH_BYPASS   — when auth_required=True OR auth_required is unknown and
-                          the endpoint does not look like a public path
+        - AUTH_BYPASS   — only when auth_required=True and the endpoint
+                          is not a known public resource
         - JWT Tampering — same population as AUTH_BYPASS; probes with a forged
                           Authorization: Bearer token (alg=none, weak HS256
                           secret) in place of real credentials
@@ -2023,8 +2022,8 @@ class ScenarioGenerator:
                 meta.pii_fields or meta.phi_fields or meta.pfi_fields
             )
 
-            # Auth bypass: explicit auth_required=True, or unknown (None) and not public
-            if meta.auth_required or (meta.auth_required is None and not is_public):
+            # Require an explicit authentication expectation for bypass claims.
+            if meta.auth_required is True and not is_public:
                 if ok["auth_bypass"]:
                     out.append(
                         build_auth_bypass(
@@ -2068,7 +2067,9 @@ class ScenarioGenerator:
                         )
                     )
 
-            if method in ("POST", "PUT", "PATCH") and (ok["mass_assignment"] or ok["price_tampering"]):
+            if method in ("POST", "PUT", "PATCH") and (
+                ok["mass_assignment"] or ok["price_tampering"]
+            ):
                 mass_scenario = self._secure_write_scenario(
                     build_mass_assignment(
                         endpoint_id=endpoint_id,
