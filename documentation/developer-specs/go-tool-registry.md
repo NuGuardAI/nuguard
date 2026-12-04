@@ -7,6 +7,12 @@ require an external framework import. Other registry idioms, dynamic values,
 cross-file specifications, malformed syntax, and parsing without the Go AST
 backend are deliberately unsupported rather than guessed.
 
+Interpreted string fields are decoded with Go rules, not Python rules: `\xNN`
+and three-digit octal escapes are raw bytes, `\u`/`\U` are code points, and
+escapes Go rejects (such as `\'` or `\N{...}`) or a result that is not valid
+UTF-8 cause that one specification to be skipped. A syntax error anywhere in a
+file yields no detections for that file.
+
 The registry is a FRAMEWORK node and registered specifications are TOOL nodes.
 Its CALLS edges represent **static registration membership**, not observed calls.
 Node metadata records `registration_only`, the code, server, specification symbol,

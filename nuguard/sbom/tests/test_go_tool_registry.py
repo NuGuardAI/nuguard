@@ -76,3 +76,56 @@ def test_merged_agent_desk_fixture_through_extractor() -> None:
         assert tool.metadata.extras["registration_only"] is True
         assert tool.metadata.extras["registrations"][0]["line"] > 0
     assert AiSbomDocument.model_validate_json(doc.model_dump_json()) == doc
+
+
+@pytest.mark.parametrize(
+    ("literal", "expected"),
+    [
+        (r'"café \"desk\""', 'café "desk"'),
+        (r'"caf\xc3\xa9"', "café"),  # Go \xNN escapes are raw UTF-8 bytes.
+        (r'"caf\303\251"', "café"),  # Three-digit octal escapes are raw bytes too.
+        (r'"tab\there"', "tab\there"),
+        ("`raw\\n`", "raw\\n"),
+    ],
+)
+def test_go_string_escapes_decode_as_go_defines_them(literal: str, expected: str) -> None:
+    tools = [
+        d
+        for d in extract(SOURCE.replace('Name: "ticket"', f"Name: {literal}"))
+        if d.component_type == ComponentType.TOOL
+    ]
+    assert [t.display_name for t in tools] == [expected]
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        r'"\xe9"',  # Not valid UTF-8 once decoded as a raw byte.
+        r'"it\'s"',  # \' is valid in Python but invalid in a Go string.
+        r'"\N{BULLET}"',  # Python-only escape.
+    ],
+)
+def test_undecodable_name_skips_only_that_spec(literal: str) -> None:
+    source = SOURCE.replace('Name: "ticket"', f"Name: {literal}").replace(
+        "[]ToolSpec{Ticket, Ticket}", "[]ToolSpec{Ticket, Unregistered}"
+    )
+    tools = [d for d in extract(source) if d.component_type == ComponentType.TOOL]
+    assert [t.display_name for t in tools] == ["unused"]
+
+
+def test_spec_listed_in_two_registries_is_one_tool_with_two_edges() -> None:
+    source = SOURCE.replace(
+        "Registered = []ToolSpec{Ticket, Ticket}",
+        "Registered = []ToolSpec{Ticket}\n    Admin = []ToolSpec{Ticket}",
+    )
+    detections = extract(source)
+    registries = [d for d in detections if d.component_type == ComponentType.FRAMEWORK]
+    tools = [d for d in detections if d.component_type == ComponentType.TOOL]
+    assert [t.display_name for t in tools] == ["ticket"]
+    assert tools[0].metadata["registrations"] == [
+        {"registry": "Registered", "line": 5},
+        {"registry": "Admin", "line": 6},
+    ]
+    assert [r.source_canonical for r in tools[0].relationships] == [
+        r.canonical_name for r in registries
+    ]

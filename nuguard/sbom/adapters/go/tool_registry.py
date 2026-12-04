@@ -7,7 +7,6 @@ a typed slice qualify. Names, comments and unregistered specifications do not.
 
 from __future__ import annotations
 
-import ast
 from typing import Any
 
 from ...core.go_parser import GoParseResult, get_go_parser
@@ -29,12 +28,78 @@ def _string(node: Any, source: bytes) -> str | None:
     if value.type == "raw_string_literal":
         return raw[1:-1]
     if value.type == "interpreted_string_literal":
-        try:
-            decoded = ast.literal_eval(raw)
-            return decoded if isinstance(decoded, str) else None
-        except (ValueError, SyntaxError):
-            return None
+        return _go_unquote(raw[1:-1])
     return None
+
+
+_SIMPLE_ESCAPES = {
+    "a": b"\a",
+    "b": b"\b",
+    "f": b"\f",
+    "n": b"\n",
+    "r": b"\r",
+    "t": b"\t",
+    "v": b"\v",
+    "\\": b"\\",
+    '"': b'"',
+}
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def _go_unquote(body: str) -> str | None:
+    """Decode a Go interpreted string body as the Go spec defines it.
+
+    \\xNN and three-digit octal escapes are raw bytes, \\u/\\U are code points,
+    and anything Go rejects (\\', \\N{...}, surrogates, octal above 255) or a
+    result that is not valid UTF-8 returns None, so only that spec is skipped.
+    """
+    out = bytearray()
+    i, n = 0, len(body)
+    while i < n:
+        char = body[i]
+        if char == "\n" or char == '"':
+            return None
+        if char != "\\":
+            out += char.encode("utf-8")
+            i += 1
+            continue
+        if i + 1 >= n:
+            return None
+        esc = body[i + 1]
+        if esc in _SIMPLE_ESCAPES:
+            out += _SIMPLE_ESCAPES[esc]
+            i += 2
+        elif esc == "x":
+            digits = body[i + 2 : i + 4]
+            if len(digits) != 2 or not set(digits) <= _HEX:
+                return None
+            out.append(int(digits, 16))
+            i += 4
+        elif esc in "01234567":
+            digits = body[i + 1 : i + 4]
+            if len(digits) != 3 or not set(digits) <= set("01234567"):
+                return None
+            value = int(digits, 8)
+            if value > 0xFF:
+                return None
+            out.append(value)
+            i += 4
+        elif esc in "uU":
+            width = 4 if esc == "u" else 8
+            digits = body[i + 2 : i + 2 + width]
+            if len(digits) != width or not set(digits) <= _HEX:
+                return None
+            code = int(digits, 16)
+            if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
+                return None
+            out += chr(code).encode("utf-8")
+            i += 2 + width
+        else:
+            return None
+    try:
+        return out.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 class GoToolRegistryAdapter(GoFrameworkAdapter):
