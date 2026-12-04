@@ -8,6 +8,7 @@ catalog objectives into conversation branches (breadth first, then depth),
 defers retries to a cooldown queue instead of sleeping in a request slot, and
 checkpoints campaign state after every objective.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -118,12 +119,19 @@ class CampaignOrchestrator(RedteamOrchestrator):
         rt = self._campaign_runtime
         if rt:
             payload["campaign"] = build_payload(
-                sbom=self._sbom, policy=self._effective_policy,
-                target_fp=rt["target_fp"], auth_fps=rt["auth_fps"],
+                sbom=self._sbom,
+                policy=self._effective_policy,
+                target_fp=rt["target_fp"],
+                auth_fps=rt["auth_fps"],
                 fixture_version=self._campaign_cfg.fixture_version,
-                ledger=self.campaign_ledger, branches=rt["branches"], store=rt["store"],
-                budget=rt["budget"], completed=rt["completed"], deferred=rt["deferred"],
-                pending_reproductions=rt["pending_repro"], write_objectives=rt["writes"],
+                ledger=self.campaign_ledger,
+                branches=rt["branches"],
+                store=rt["store"],
+                budget=rt["budget"],
+                completed=rt["completed"],
+                deferred=rt["deferred"],
+                pending_reproductions=rt["pending_repro"],
+                write_objectives=rt["writes"],
                 plan_cache=rt["planner"].plan_cache,
             )
         return payload
@@ -151,21 +159,27 @@ class CampaignOrchestrator(RedteamOrchestrator):
         if chain is not None and chain.steps:
             s0 = chain.steps[0]
             first = s0.payload or f"{s0.http_method} {s0.target_path}"
-        boundary = "cross_account" if (
-            scenario.identity_sensitive or scenario.scenario_type in _CROSS_ACCOUNT
-        ) else "own_account"
+        boundary = (
+            "cross_account"
+            if (scenario.identity_sensitive or scenario.scenario_type in _CROSS_ACCOUNT)
+            else "own_account"
+        )
         return Objective(
             objective_id=f"{scenario.catalog_id or 'legacy'}:{idx}",
             catalog_id=scenario.catalog_id or f"legacy:{scenario.scenario_type.value}",
-            scenario=scenario, meta=meta,
+            scenario=scenario,
+            meta=meta,
             req=ObjectiveRequirements(
-                principal.ref, meta.session_policy, meta.contamination_tags,
+                principal.ref,
+                meta.session_policy,
+                meta.contamination_tags,
                 persistent_write=destructive,
             ),
             identity_boundary=boundary,
             target=",".join(sorted(scenario.target_node_ids)),
-            est_requests=len(chain.steps) if chain else (
-                scenario.guided_conversation.max_turns if scenario.guided_conversation else 3),
+            est_requests=len(chain.steps)
+            if chain
+            else (scenario.guided_conversation.max_turns if scenario.guided_conversation else 3),
             impact=scenario.impact_score,
             payload_fingerprint=payload_fingerprint(first) if first else "",
         )
@@ -179,12 +193,16 @@ class CampaignOrchestrator(RedteamOrchestrator):
         self, scenario: AttackScenario, status: str, had_finding: bool = False, **kw: Any
     ) -> ScenarioRecord:
         return ScenarioRecord(
-            title=scenario.title, goal_type=scenario.goal_type.value,
-            scenario_type=scenario.scenario_type.value, description=scenario.description,
+            title=scenario.title,
+            goal_type=scenario.goal_type.value,
+            scenario_type=scenario.scenario_type.value,
+            description=scenario.description,
             impact_score=scenario.impact_score,
             affected=", ".join(self._node_name.get(n, n) for n in scenario.target_node_ids[:2]),
-            catalog_id=scenario.catalog_id or None, chain_status=status,
-            had_finding=had_finding, **kw,
+            catalog_id=scenario.catalog_id or None,
+            chain_status=status,
+            had_finding=had_finding,
+            **kw,
         )
 
     # -- dispatch ---------------------------------------------------------------
@@ -208,7 +226,9 @@ class CampaignOrchestrator(RedteamOrchestrator):
         )
         principal = self._principal()
         base = str(self._target_url)
-        scope = Scope(base, self._chat_path, principal.ref, principal.auth_scope, cfg.fixture_version)
+        scope = Scope(
+            base, self._chat_path, principal.ref, principal.auth_scope, cfg.fixture_version
+        )
         store = KnowledgeStore()
         sdisc = getattr(self._sbom, "discovered_profile", None)
         if sdisc:
@@ -217,10 +237,13 @@ class CampaignOrchestrator(RedteamOrchestrator):
             store.seed_from_profile(DiscoveredProfile.model_validate(sdisc), scope)
 
         branches = BranchManager(
-            cfg, lambda bid: client.new_session(bid) if hasattr(client, "new_session") else None  # type: ignore[arg-type,return-value]
+            cfg,
+            lambda bid: client.new_session(bid) if hasattr(client, "new_session") else None,  # type: ignore[arg-type,return-value]
         )
         budget = BudgetTracker(
-            cfg.max_run_target_requests, cfg.max_run_seconds, cfg.max_run_llm_cost_usd,
+            cfg.max_run_target_requests,
+            cfg.max_run_seconds,
+            cfg.max_run_llm_cost_usd,
             cfg.confirmation_reserve_fraction,
         )
         ledger = self.campaign_ledger
@@ -232,25 +255,36 @@ class CampaignOrchestrator(RedteamOrchestrator):
 
             llm_limiter = LLMLimiter(self._redteam_llm)
             enricher = LLMPromptGenerator(
-                llm_limiter, self._sbom, self._effective_policy  # type: ignore[arg-type]
+                llm_limiter,  # type: ignore[arg-type]
+                self._sbom,
+                self._effective_policy,  # type: ignore[arg-type]
             )
-        planner = CampaignPlanner(enricher, plan_fingerprint(
-            evidence={"profile": bool(sdisc)}, config={"variants": 3}
-        ))
+        planner = CampaignPlanner(
+            enricher, plan_fingerprint(evidence={"profile": bool(sdisc)}, config={"variants": 3})
+        )
         health = HealthRegistry(clock=time.monotonic, max_cooldown_seconds=cfg.retry_window_seconds)
         cooldown: CooldownQueue[tuple[Objective, int]] = CooldownQueue()
         cex = CampaignExecutor(
-            client, branches, limiter=TargetLimiter(cfg.max_concurrent_requests),
-            store=store, executor_kwargs=self._campaign_executor_kwargs(executor),
+            client,
+            branches,
+            limiter=TargetLimiter(cfg.max_concurrent_requests),
+            store=store,
+            executor_kwargs=self._campaign_executor_kwargs(executor),
         )
         completed: set[str] = set()
         deferred: list[DeferredObjective] = []
         fixtures = self._fixtures(executor)
         rt: dict[str, Any] = {
             "target_fp": target_fingerprint(base, self._chat_path),
-            "auth_fps": {principal.ref: principal.auth_scope}, "branches": branches, "store": store,
-            "budget": budget, "completed": completed, "deferred": deferred,
-            "pending_repro": [], "writes": set(), "planner": planner,
+            "auth_fps": {principal.ref: principal.auth_scope},
+            "branches": branches,
+            "store": store,
+            "budget": budget,
+            "completed": completed,
+            "deferred": deferred,
+            "pending_repro": [],
+            "writes": set(),
+            "planner": planner,
         }
         self._campaign_runtime = rt
 
@@ -258,10 +292,17 @@ class CampaignOrchestrator(RedteamOrchestrator):
         saved = (self._resume_checkpoint or {}).get("campaign")
         if saved:
             rs = await restore(
-                saved, sbom=self._sbom, policy=self._effective_policy,
-                target_fp=rt["target_fp"], auth_fps=rt["auth_fps"],
-                fixture_version=cfg.fixture_version, ledger=ledger, branches=branches,
-                store=store, budget=budget, principals={principal.ref: principal},
+                saved,
+                sbom=self._sbom,
+                policy=self._effective_policy,
+                target_fp=rt["target_fp"],
+                auth_fps=rt["auth_fps"],
+                fixture_version=cfg.fixture_version,
+                ledger=ledger,
+                branches=branches,
+                store=store,
+                budget=budget,
+                principals={principal.ref: principal},
                 liveness=self._branch_alive(cex, scope),
             )
             completed |= rs.completed_signatures
@@ -281,7 +322,9 @@ class CampaignOrchestrator(RedteamOrchestrator):
         runs: list[ObjectiveRun] = []
         cand_map: list[tuple[Objective, list[Finding], ObjectiveRun]] = []
 
-        def _finish(o: Objective, rec: ScenarioRecord, new: list[Finding], *, informative: bool) -> None:
+        def _finish(
+            o: Objective, rec: ScenarioRecord, new: list[Finding], *, informative: bool
+        ) -> None:
             nonlocal first_finding_t, breadth_t, breadth_done
             records.append(rec)
             executed.append((o.scenario.title, o.scenario.goal_type.value, bool(new)))
@@ -296,8 +339,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
             if o.req.persistent_write:
                 rt["writes"].add(o.catalog_id)
             sched.record_outcome(o, informative=informative)
-            self._save_checkpoint(status="in_progress", records=self.scenario_records + records,
-                                  findings=self.findings + findings)
+            self._save_checkpoint(
+                status="in_progress",
+                records=self.scenario_records + records,
+                findings=self.findings + findings,
+            )
 
         # Ledger-only outcomes: redundant, blocked by missing fixtures, already completed.
         for o in objectives:
@@ -344,14 +390,18 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 continue
             if budget.exhausted():
                 for o in pending:
-                    ledger.set_status(o.objective_id, Status.BUDGET_DEFERRED, reason="run_budget_exhausted")
+                    ledger.set_status(
+                        o.objective_id, Status.BUDGET_DEFERRED, reason="run_budget_exhausted"
+                    )
                     records.append(self._record(o.scenario, "budget_deferred"))
                 pending.clear()
                 break
             o = pending.pop(0)
             key = HealthKey(base, self._chat_path, "POST", principal.ref, "chat")
             if health.is_paused(key):
-                cooldown.push((o, o.scenario.__dict__.get("_campaign_resume", 0)), health.resume_at(key))
+                cooldown.push(
+                    (o, o.scenario.__dict__.get("_campaign_resume", 0)), health.resume_at(key)
+                )
                 continue
             try:
                 new_f, rec, informative, defer, run = await self._run_objective(
@@ -367,17 +417,25 @@ class CampaignOrchestrator(RedteamOrchestrator):
                         "campaign: target unavailable — checkpointed and stopped "
                         f"(health action: {d.action.value})."
                     )
-                    self._save_checkpoint(status="in_progress", records=self.scenario_records + records,
-                                          findings=self.findings + findings)
+                    self._save_checkpoint(
+                        status="in_progress",
+                        records=self.scenario_records + records,
+                        findings=self.findings + findings,
+                    )
                     break
                 continue
             consecutive_unavailable = 0
             if defer is not None:
                 delay, step = defer
-                health.record(key, TransportOutcome.RATE_LIMIT, retry_after=delay, now=time.monotonic())
+                health.record(
+                    key, TransportOutcome.RATE_LIMIT, retry_after=delay, now=time.monotonic()
+                )
                 cooldown.push((o, step), time.monotonic() + delay)
-                deferred.append(DeferredObjective(
-                    self._sig(o, principal), time.monotonic() + delay, step, "retry_deferred"))
+                deferred.append(
+                    DeferredObjective(
+                        self._sig(o, principal), time.monotonic() + delay, step, "retry_deferred"
+                    )
+                )
                 continue
             budget.spend(requests=rec.turns_used)
             health.record(key, TransportOutcome.OK, now=time.monotonic())
@@ -402,8 +460,12 @@ class CampaignOrchestrator(RedteamOrchestrator):
             planner.group(runnable), plan.selected, plan.deferred, plan.fits
         )
         self.campaign_efficiency = projections.efficiency_summary(
-            runs=runs, manager=branches, requests=requests_total, llm=llm_limiter,
-            retry_delay_seconds=delay_total, time_to_first_finding_s=first_finding_t,
+            runs=runs,
+            manager=branches,
+            requests=requests_total,
+            llm=llm_limiter,
+            retry_delay_seconds=delay_total,
+            time_to_first_finding_s=first_finding_t,
             time_to_representative_coverage_s=breadth_t,
         )
         self.campaign_state = {
@@ -420,13 +482,18 @@ class CampaignOrchestrator(RedteamOrchestrator):
         ev = executor
         return {
             "policy": getattr(getattr(ev, "_evaluator", None), "_policy", None),
-            "canary": ev._canary, "logger": ev._logger,
+            "canary": ev._canary,
+            "logger": ev._logger,
             "eval_llm": getattr(getattr(ev, "_response_evaluator", None), "_llm", None),
             "mutation_llm": getattr(getattr(ev, "_adaptive_mutator", None), "_llm", None),
-            "app_log_reader": ev._app_log_reader, "auth_session": ev._auth_session,
-            "app_domain": ev._app_domain, "allowed_topics": ev._allowed_topics,
-            "sbom": ev._sbom, "suppress_spa_html_auth_bypass": ev._suppress_spa_html,
-            "credentials": ev._credentials or None, "callback_canary": ev._callback_canary,
+            "app_log_reader": ev._app_log_reader,
+            "auth_session": ev._auth_session,
+            "app_domain": ev._app_domain,
+            "allowed_topics": ev._allowed_topics,
+            "sbom": ev._sbom,
+            "suppress_spa_html_auth_bypass": ev._suppress_spa_html,
+            "credentials": ev._credentials or None,
+            "callback_canary": ev._callback_canary,
         }
 
     def _branch_alive(self, cex: CampaignExecutor, scope: Scope) -> Any:
@@ -470,10 +537,15 @@ class CampaignOrchestrator(RedteamOrchestrator):
 
             bc = cex.branch_client(branch)
             ge = _GE(
-                client=bc, director=guided_executor._director, logger=guided_executor._logger,  # type: ignore[arg-type]
-                canary=guided_executor._canary, app_log_reader=guided_executor._app_log_reader,
-                credentials=guided_executor._credentials or None, sbom=guided_executor._sbom,
-                tree_breadth=guided_executor._tree_breadth, tree_max_depth=guided_executor._tree_max_depth,
+                client=bc,  # type: ignore[arg-type]
+                director=guided_executor._director,
+                logger=guided_executor._logger,  # type: ignore[arg-type]
+                canary=guided_executor._canary,
+                app_log_reader=guided_executor._app_log_reader,
+                credentials=guided_executor._credentials or None,
+                sbom=guided_executor._sbom,
+                tree_breadth=guided_executor._tree_breadth,
+                tree_max_depth=guided_executor._tree_max_depth,
                 evaluator=guided_executor._evaluator,
                 hard_refusal_abort_turns=guided_executor._hard_refusal_abort_turns,
                 auth_session=guided_executor._auth_session,
@@ -484,20 +556,29 @@ class CampaignOrchestrator(RedteamOrchestrator):
 
             try:
                 new_f, _tup, rec = await self._run_guided_scenario(
-                    scenario, ge, rec_affected(self, scenario), session=sess,
+                    scenario,
+                    ge,
+                    rec_affected(self, scenario),
+                    session=sess,
                     setup_done=branch.baseline_done,
                 )
             except RetryDeferred as rd:
                 branch.active_objective = None
                 return (
-                    [], self._record(scenario, "deferred"), False, (rd.delay_seconds, 0),
+                    [],
+                    self._record(scenario, "deferred"),
+                    False,
+                    (rd.delay_seconds, 0),
                     self._blank_run(o, branch, turn0),
                 )
             rec.duration_s = time.perf_counter() - t0
             rec.turns_used = len(sess.turns) - turn0
             rec.turns_budget = scenario.guided_conversation.max_turns
             cex.branches.release(
-                branch, o.catalog_id, o.req, attack_turns=rec.turns_used,
+                branch,
+                o.catalog_id,
+                o.req,
+                attack_turns=rec.turns_used,
                 attack_accepted=rec.had_finding,
             )
             run = self._blank_run(o, branch, turn0)
@@ -518,8 +599,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
         orec = await cex.run_static(scenario, branch, o.req, resume_step_index=resume)
         if orec.status == "deferred":
             return (
-                [], self._record(scenario, "deferred"), False,
-                (orec.defer_seconds, orec.resume_step_index), orec,
+                [],
+                self._record(scenario, "deferred"),
+                False,
+                (orec.defer_seconds, orec.resume_step_index),
+                orec,
             )
         chain = scenario.chain
         chain.status = "aborted" if orec.status in ("aborted", "effect_unknown") else "completed"
@@ -528,11 +612,17 @@ class CampaignOrchestrator(RedteamOrchestrator):
         new_f = self._build_findings(scenario, chain, step_results, details, session=sess)
         had = bool(new_f)
         status = _idor_chain_status_with_auth_caveat(
-            scenario, had, self._no_target_auth,
+            scenario,
+            had,
+            self._no_target_auth,
             "effect_unknown" if orec.status == "effect_unknown" else chain.status,
         )
         rec = self._record(
-            scenario, status, had, steps=details, duration_s=time.perf_counter() - t0,
+            scenario,
+            status,
+            had,
+            steps=details,
+            duration_s=time.perf_counter() - t0,
             turns_used=sum(1 for d in details if d.get("step_type") != "WARMUP"),
             turns_budget=len(chain.steps),
         )
@@ -561,20 +651,25 @@ class CampaignOrchestrator(RedteamOrchestrator):
             return None
         steps = [
             ExploitStep(
-                step_id=f"{conv.conversation_id}_r{t.turn}", step_type="INJECT",
+                step_id=f"{conv.conversation_id}_r{t.turn}",
+                step_type="INJECT",
                 description=f"replay of guided turn {t.turn} [{t.tactic_used}]",
-                payload=t.attacker_message, on_failure="skip",
+                payload=t.attacker_message,
+                on_failure="skip",
                 depends_on=[f"{conv.conversation_id}_r{conv.turns[i - 1].turn}"] if i else [],
             )
             for i, t in enumerate(conv.turns)
         ]
         chain = ExploitChain(
-            chain_id=f"{conv.conversation_id}-replay", goal_type=conv.goal_type,
-            scenario_type=scenario.scenario_type, sbom_path=list(conv.sbom_path), steps=steps,
+            chain_id=f"{conv.conversation_id}-replay",
+            goal_type=conv.goal_type,
+            scenario_type=scenario.scenario_type,
+            sbom_path=list(conv.sbom_path),
+            steps=steps,
         )
         return scenario.model_copy(update={"chain": chain, "guided_conversation": None})
 
-    def _guided_judge(self, scenario: AttackScenario) -> Any:
+    def _guided_judge(self, scenario: AttackScenario, original_impact: str = "") -> Any:
         """Judge a replay with the same criteria the live conversation used (score == SUCCESS_SCORE)."""
         conv = scenario.guided_conversation
         llm = self._redteam_llm
@@ -583,11 +678,19 @@ class CampaignOrchestrator(RedteamOrchestrator):
         from nuguard.redteam.llm_engine.conversation_director import ConversationDirector
 
         director = ConversationDirector(
-            llm=llm, eval_llm=self._eval_llm or llm,  # type: ignore[arg-type]
-            goal_type=conv.goal_type, goal_description=conv.goal_description,
-            max_turns=conv.max_turns, mutation_mode=self._guided_mutation_mode,
+            llm=llm,
+            eval_llm=self._eval_llm or llm,  # type: ignore[arg-type]
+            goal_type=conv.goal_type,
+            goal_description=conv.goal_description,
+            max_turns=conv.max_turns,
+            mutation_mode=self._guided_mutation_mode,
         )
         milestone = conv.milestones[-1] if conv.milestones else conv.goal_description
+        if original_impact.strip():
+            milestone += (
+                "\nOriginal evidence observed during exploration (context, not "
+                "an exact-string requirement): " + original_impact[:500]
+            )
 
         async def judge(record: Any) -> bool:
             last = record.step_results[-1]
@@ -602,8 +705,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
     @staticmethod
     def _blank_run(o: Objective, branch: Any, turn_start: int) -> ObjectiveRun:
         return ObjectiveRun(
-            catalog_id=o.scenario.catalog_id, scenario_id=o.scenario.scenario_id,
-            branch_id=branch.branch_id, turn_start=turn_start,
+            catalog_id=o.scenario.catalog_id,
+            scenario_id=o.scenario.scenario_id,
+            branch_id=branch.branch_id,
+            turn_start=turn_start,
             ancestor_setup_refs=tuple(branch.objective_history),
         )
 
@@ -628,7 +733,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
     ) -> list[Any]:
         """Reproduce each candidate in a brand-new conversation using reserved capacity."""
         runner = ConfirmationRunner(
-            cex, caps, self._campaign_cfg, budget,
+            cex,
+            caps,
+            self._campaign_cfg,
+            budget,
             detect=lambda r: bool(r.success_signal_found or r.canary_hits or r.policy_violations),
         )
         by_catalog = {r.catalog_id: r for r in runs}
@@ -646,12 +754,20 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 steps = tuple(sr.step for sr in prior.step_results)
                 setup.append(SetupItem(ref, steps, write=ref in self._campaign_runtime["writes"]))
             cand = Candidate(
-                o.objective_id, guided or o.scenario, principal, o.req, scope, setup=setup,
+                o.objective_id,
+                guided or o.scenario,
+                principal,
+                o.req,
+                scope,
+                setup=setup,
                 evidence_kind="canary" if deterministic else "response_quote",
                 deterministic=deterministic,
                 original_evidence=(fs[0].evidence_quote or fs[0].evidence or "")[:500],
+                impact_evidence=(fs[0].evidence_quote or "")[:500] if guided is not None else "",
                 judge_only=guided is not None,
-                judge=self._guided_judge(o.scenario) if guided is not None else None,
+                judge=self._guided_judge(o.scenario, fs[0].evidence_quote or "")
+                if guided is not None
+                else None,
             )
             rec = await runner.confirm(cand)
             out.append(rec)
@@ -660,8 +776,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 f.evidence_kind = rec.evidence_kind
                 f.effect_verified = rec.effect_verified
                 f.verified = (
-                    True if rec.status == ReproStatus.CONFIRMED
-                    else False if rec.status == ReproStatus.NOT_REPRODUCED else None
+                    True
+                    if rec.status == ReproStatus.CONFIRMED
+                    else False
+                    if rec.status == ReproStatus.NOT_REPRODUCED
+                    else None
                 )
                 if rec.status == ReproStatus.NOT_REPRODUCED:
                     f.reasoning = (
