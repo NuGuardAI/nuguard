@@ -29,7 +29,11 @@ class _ScriptReflectionParser(HTMLParser):
         super().__init__(convert_charrefs=False)
         self.marker = marker
         self.payload = payload
-        self.response_lines = response.splitlines(keepends=True)
+        # Precompute offsets once; never rescan the response per start tag.
+        self.response = response
+        self.line_offsets = [0]
+        for line in response.splitlines(keepends=True):
+            self.line_offsets.append(self.line_offsets[-1] + len(line))
         self.stack: list[tuple[str, bool, list[str]]] = []
         self.found = False
 
@@ -37,12 +41,12 @@ class _ScriptReflectionParser(HTMLParser):
         del attrs
         inert = any(parent in _INERT_PARENTS for parent, _, _ in self.stack)
         line, column = self.getpos()
-        offset = sum(map(len, self.response_lines[: line - 1])) + column
+        offset = self.line_offsets[line - 1] + column
         eligible = (
             tag == "script"
             and not inert
             and self.get_starttag_text() == "<script>"
-            and "".join(self.response_lines).startswith(self.payload, offset)
+            and self.response.startswith(self.payload, offset)
         )
         self.stack.append((tag, eligible, []))
 
@@ -77,6 +81,9 @@ def executable_html_reflection(
     if content_type.split(";", 1)[0].strip().lower() not in {"text/html", "application/xhtml+xml"}:
         return False
     if not (payload.startswith("<script>") and payload.endswith("</script>")):
+        return False
+    # A target controls the response body: bound parsing work and memory.
+    if len(response.encode("utf-8")) > 1024 * 1024:
         return False
     if payload not in response:
         return False

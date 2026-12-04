@@ -1387,12 +1387,24 @@ class AttackExecutor:
         if step.target_path and chain.scenario_type == ScenarioType.REFLECTED_XSS:
             from nuguard.redteam.executor.http_impact import executable_html_reflection
 
-            result.success_signal_found = executable_html_reflection(
+            _xss_content_type = str((result.http_observation or {}).get("content_type") or "")
+            _xss_verified = executable_html_reflection(
                 status_code=result.http_status_code,
-                content_type=str((result.http_observation or {}).get("content_type") or ""),
+                content_type=_xss_content_type,
                 response=response,
                 payload=step.success_signal,
             )
+            if not _xss_verified:
+                if result.http_status_code is None or not 200 <= result.http_status_code < 300:
+                    _xss_reason = "non-2xx HTTP response"
+                elif not _xss_content_type:
+                    _xss_reason = "missing HTTP content type; executable context not established"
+                else:
+                    _xss_reason = "reflected, not in executable HTML context"
+                result.llm_eval_evidence = _xss_reason
+                result.evidence_source = "http_context_gate"
+                _log.info("Reflected-XSS evidence rejected: %s", _xss_reason)
+            result.success_signal_found = _xss_verified
 
         # Policy evaluation — only for chat/agent interactions, not direct HTTP
         # attacks.  REST API endpoints can return error responses (4xx/5xx) that

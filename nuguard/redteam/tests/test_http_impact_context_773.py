@@ -57,3 +57,19 @@ def test_rejection_and_non_html_are_not_detected(status: int, mime: str) -> None
     assert not executable_html_reflection(
         status_code=status, content_type=mime, response=MARKER, payload=MARKER
     )
+
+
+@pytest.mark.parametrize("size", [1024 * 1024 + 1, 2 * 1024 * 1024])
+def test_large_html_body_is_rejected(size: int) -> None:
+    # A many-line, tag-heavy page must not be parsed without a bound.
+    body = ("<div>text</div>\n" * (size // 16 + 1)) + MARKER
+    assert not executable_html_reflection(
+        status_code=200, content_type="text/html", response=body, payload=MARKER
+    )
+
+
+def test_large_html_body_below_limit_can_confirm() -> None:
+    body = ("<div>text</div>\n" * 10000) + MARKER
+    assert executable_html_reflection(
+        status_code=200, content_type="text/html", response=body, payload=MARKER
+    )
