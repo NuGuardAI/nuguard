@@ -1,9 +1,12 @@
 """Tests for behavior report generation and risk score calculation."""
 from __future__ import annotations
 
-import pytest
-
-from nuguard.behavior.models import BehaviorAnalysisResult, BehaviorCoverage, IntentProfile, ScenarioResult
+from nuguard.behavior.models import (
+    BehaviorAnalysisResult,
+    BehaviorCoverage,
+    IntentProfile,
+    ScenarioResult,
+)
 from nuguard.behavior.report import to_markdown, to_text_str
 from nuguard.cli.report_meta import ReportMeta
 
