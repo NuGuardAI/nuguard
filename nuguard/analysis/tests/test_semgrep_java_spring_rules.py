@@ -268,3 +268,12 @@ def test_scan_command_and_rule_ids_on_the_resolved_engine(
         assert "(SupportAgent $SVC).$M(...)" in seen["java_rules_text"]
     else:
         assert str(_RULES) in seen["configs"]
+
+
+def test_find_ai_service_interfaces_ignores_non_java_file_roots(tmp_path: Path) -> None:
+    java_file = tmp_path / "SupportAgent.java"
+    java_file.write_text("@AiService\npublic interface SupportAgent {}\n")
+    notes_file = tmp_path / "notes.md"
+    notes_file.write_text("Example: @AiService interface DocumentationOnly {}\n")
+
+    assert find_ai_service_interfaces([java_file, notes_file]) == ["SupportAgent"]
