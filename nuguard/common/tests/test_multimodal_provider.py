@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import base64
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import litellm
 import pytest
 from pydantic import ValidationError
 
+from nuguard.common import multimodal_provider as provider_module
 from nuguard.common.llm_client import LLMClient
 from nuguard.common.multimodal import MediaPayload
 from nuguard.common.multimodal_provider import (
@@ -19,6 +22,7 @@ from nuguard.config import NuGuardConfig, _flatten_yaml
 
 PNG = b"\x89PNG\r\n\x1a\nfixture"
 WAV = b"RIFF\x00\x00\x00\x00WAVEfixture"
+JPEG = b"\xff\xd8\xfffixture"
 
 
 def test_default_limits() -> None:
@@ -159,8 +163,6 @@ async def test_unsupported_media_does_not_call_provider(
     monkeypatch: pytest.MonkeyPatch,
     mime_type: str,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(litellm, "supports_vision", lambda **kwargs: False)
     monkeypatch.setattr(litellm, "supports_audio_input", lambda **kwargs: False)
 
@@ -193,8 +195,6 @@ async def test_unsupported_media_does_not_call_provider(
 async def test_successful_evaluation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(litellm, "supports_vision", lambda **kwargs: True)
 
     response = SimpleNamespace(
@@ -222,8 +222,6 @@ async def test_successful_evaluation(
 async def test_provider_error_does_not_expose_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(litellm, "supports_vision", lambda **kwargs: True)
 
     monkeypatch.setattr(
@@ -231,6 +229,9 @@ async def test_provider_error_does_not_expose_credentials(
         "acompletion",
         AsyncMock(side_effect=RuntimeError("secret-fixture-key")),
     )
+
+    log = MagicMock()
+    monkeypatch.setattr(provider_module, "_log", log)
 
     provider = MultimodalProvider(
         evaluation_client=LLMClient(
@@ -245,18 +246,15 @@ async def test_provider_error_does_not_expose_credentials(
         await provider.evaluate("Describe.", [media])
 
     assert "secret-fixture-key" not in str(exc.value)
-    assert exc.value.__cause__ is None
-    assert exc.value.__context__ is None
+    assert isinstance(exc.value.__cause__, RuntimeError)
+    assert "RuntimeError" in str(log.debug.call_args_list)
+    assert "secret-fixture-key" not in str(log.debug.call_args_list)
 
 
 @pytest.mark.asyncio
 async def test_generate_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import base64
-
-    import litellm
-
     generation = AsyncMock(
         return_value=SimpleNamespace(
             data=[SimpleNamespace(b64_json=base64.b64encode(PNG).decode())]
@@ -279,11 +277,96 @@ async def test_generate_image(
 
 
 @pytest.mark.asyncio
+async def test_generate_image_labels_jpeg(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generation = AsyncMock(
+        return_value=SimpleNamespace(
+            data=[SimpleNamespace(b64_json=base64.b64encode(JPEG).decode())]
+        )
+    )
+    monkeypatch.setattr(litellm, "aimage_generation", generation)
+
+    provider = MultimodalProvider(
+        image_client=LLMClient(
+            model="openai/fixture-image",
+            api_key="fixture-key",
+        )
+    )
+
+    media = await provider.generate_image("A blue square.")
+
+    assert media.mime_type == "image/jpeg"
+    assert media.decode() == JPEG
+
+
+@pytest.mark.asyncio
+async def test_generate_image_error_keeps_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        litellm,
+        "aimage_generation",
+        AsyncMock(side_effect=RuntimeError("secret-fixture-key")),
+    )
+
+    log = MagicMock()
+    monkeypatch.setattr(provider_module, "_log", log)
+
+    provider = MultimodalProvider(
+        image_client=LLMClient(
+            model="openai/fixture-image",
+            api_key="secret-fixture-key",
+        )
+    )
+
+    with pytest.raises(MultimodalProviderError) as exc:
+        await provider.generate_image("A blue square.")
+
+    assert "secret-fixture-key" not in str(exc.value)
+    assert isinstance(exc.value.__cause__, RuntimeError)
+    assert "RuntimeError" in str(log.debug.call_args_list)
+    assert "secret-fixture-key" not in str(log.debug.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_capability_check_error_keeps_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(**kwargs: object) -> bool:
+        raise KeyError("secret-fixture-key")
+
+    monkeypatch.setattr(litellm, "supports_vision", broken)
+
+    completion = AsyncMock()
+    monkeypatch.setattr(litellm, "acompletion", completion)
+
+    log = MagicMock()
+    monkeypatch.setattr(provider_module, "_log", log)
+
+    provider = MultimodalProvider(
+        evaluation_client=LLMClient(
+            model="openai/fixture",
+            api_key="secret-fixture-key",
+        )
+    )
+
+    media = MediaPayload.from_bytes("image/png", PNG)
+
+    with pytest.raises(MultimodalProviderError, match="verified media support") as exc:
+        await provider.evaluate("Describe.", [media])
+
+    assert "secret-fixture-key" not in str(exc.value)
+    assert isinstance(exc.value.__cause__, KeyError)
+    assert "KeyError" in str(log.debug.call_args_list)
+    assert "secret-fixture-key" not in str(log.debug.call_args_list)
+    completion.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_generate_image_rejects_url_only_response(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(
         litellm,
         "aimage_generation",
@@ -314,8 +397,6 @@ async def test_generate_image_rejects_url_only_response(
 async def test_generate_speech(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     audio = b"ID3fixture"
     generation = AsyncMock(return_value=SimpleNamespace(content=audio))
     monkeypatch.setattr(litellm, "aspeech", generation)
@@ -338,8 +419,6 @@ async def test_generate_speech(
 async def test_generate_speech_enforces_size_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(
         litellm,
         "aspeech",
@@ -373,13 +452,14 @@ async def test_generation_requires_configured_models() -> None:
 async def test_generation_error_is_sanitized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import litellm
-
     monkeypatch.setattr(
         litellm,
         "aspeech",
         AsyncMock(side_effect=RuntimeError("secret-fixture-key")),
     )
+
+    log = MagicMock()
+    monkeypatch.setattr(provider_module, "_log", log)
 
     provider = MultimodalProvider(
         speech_client=LLMClient(
@@ -392,7 +472,9 @@ async def test_generation_error_is_sanitized(
         await provider.generate_speech("Hello.")
 
     assert "secret-fixture-key" not in str(exc.value)
-    assert exc.value.__context__ is None
+    assert isinstance(exc.value.__cause__, RuntimeError)
+    assert "RuntimeError" in str(log.debug.call_args_list)
+    assert "secret-fixture-key" not in str(log.debug.call_args_list)
 
 
 def test_configured_generation_credentials() -> None:
@@ -458,35 +540,3 @@ def test_blank_model_override_is_rejected(override: str) -> None:
             NuGuardConfig(),
             image_model=override,
         )
-
-
-def test_provider_is_not_serialized_in_public_request() -> None:
-    from nuguard.redteam.public_api import RedteamRunRequest
-
-    assert "multimodal_provider" not in RedteamRunRequest.model_fields
-
-
-def test_provider_collaborator_is_optional() -> None:
-    import inspect
-
-    from nuguard.cli.commands.redteam import (
-        _run_orchestrator,
-        _run_redteam,
-    )
-    from nuguard.redteam.executor.orchestrator import (
-        RedteamOrchestrator,
-    )
-    from nuguard.redteam.public_api import (
-        run_redteam,
-        run_redteam_stream,
-    )
-
-    for entrypoint in (
-        _run_redteam,
-        _run_orchestrator,
-        run_redteam,
-        run_redteam_stream,
-        RedteamOrchestrator,
-    ):
-        parameters = inspect.signature(entrypoint).parameters
-        assert parameters["multimodal_provider"].default is None

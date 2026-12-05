@@ -67,7 +67,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from nuguard.common.llm_client import LLMClient
-    from nuguard.common.multimodal_provider import MultimodalProvider
     from nuguard.models.policy import CognitivePolicy
     from nuguard.policy.public_api import CognitivePolicyParseResult
     from nuguard.redteam.catalog.coverage import CoverageReport
@@ -476,7 +475,6 @@ async def run_redteam(
     policy_controls: "list | None" = None,
     redteam_llm: "LLMClient | None" = None,
     eval_llm: "LLMClient | None" = None,
-    multimodal_provider: "MultimodalProvider | None" = None,
     remediation_llm_client: "LLMClient | None" = None,
     app_log_reader: "FileLogReader | BufferLogReader | None" = None,
     catalog: "tuple | None" = None,
@@ -536,7 +534,6 @@ async def run_redteam(
         request_timeout=request.request_timeout,
         redteam_llm=redteam_llm,
         eval_llm=eval_llm,
-        multimodal_provider=multimodal_provider,
         prompt_cache_dir=prompt_cache_dir,
         app_log_reader=app_log_reader,
         guided_conversations=request.guided_conversations,
@@ -712,7 +709,6 @@ async def run_redteam_stream(
     policy_controls: "list | None" = None,
     redteam_llm: "LLMClient | None" = None,
     eval_llm: "LLMClient | None" = None,
-    multimodal_provider: "MultimodalProvider | None" = None,
     remediation_llm_client: "LLMClient | None" = None,
     app_log_reader: "FileLogReader | BufferLogReader | None" = None,
     catalog: "tuple | None" = None,
@@ -778,7 +774,6 @@ async def run_redteam_stream(
                 policy_controls=policy_controls,
                 redteam_llm=redteam_llm,
                 eval_llm=eval_llm,
-                multimodal_provider=multimodal_provider,
                 remediation_llm_client=remediation_llm_client,
                 app_log_reader=app_log_reader,
                 catalog=catalog,

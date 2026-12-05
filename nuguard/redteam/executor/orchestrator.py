@@ -13,7 +13,6 @@ if TYPE_CHECKING:
     from nuguard.common.auth import AuthConfig
     from nuguard.common.discovery import DiscoveredProfile
     from nuguard.common.llm_client import LLMClient
-    from nuguard.common.multimodal_provider import MultimodalProvider
     from nuguard.common.target_client_builder import TargetClient
     from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
     from nuguard.models.token_usage import TokenUsage
@@ -973,7 +972,6 @@ class RedteamOrchestrator:
         browser_discovery: BrowserDiscoveryConfig | None = None,
         chat_payload_key_explicit: bool = False,
         rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
-        multimodal_provider: "MultimodalProvider | None" = None,
     ) -> None:
         self._sbom = sbom
         self._sbom_path = sbom_path
@@ -999,7 +997,6 @@ class RedteamOrchestrator:
         self._concurrency = max(1, concurrency)
         self._redteam_llm = redteam_llm
         self._eval_llm = eval_llm
-        self._multimodal_provider = multimodal_provider
         self._prompt_cache_dir = prompt_cache_dir
         self._app_log_reader = app_log_reader
         # Guided conversation settings — only active when redteam_llm is configured

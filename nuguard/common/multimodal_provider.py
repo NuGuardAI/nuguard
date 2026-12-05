@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from nuguard.common.llm_client import LLMClient
+from nuguard.common.logging import get_logger
 from nuguard.common.multimodal import (
     MAX_MEDIA_BYTES,
     MediaPayload,
@@ -18,6 +19,10 @@ from nuguard.common.multimodal_models import resolve_multimodal_model
 
 if TYPE_CHECKING:
     from nuguard.config import NuGuardConfig
+
+_log = get_logger(__name__)
+
+_NO_MEDIA_SUPPORT = "Evaluation model does not have verified media support"
 
 
 class MediaLimits(BaseModel):
@@ -176,11 +181,12 @@ class MultimodalProvider:
             if any(item.modality == "audio" for item in media):
                 if not litellm.supports_audio_input(model=model):
                     capability_error = True
-        except Exception:
-            capability_error = True
+        except Exception as exc:
+            _log.debug("Multimodal capability check failed (%s)", type(exc).__name__)
+            raise MultimodalProviderError(_NO_MEDIA_SUPPORT) from exc
 
         if capability_error:
-            raise MultimodalProviderError("Evaluation model does not have verified media support")
+            raise MultimodalProviderError(_NO_MEDIA_SUPPORT)
 
         messages = [
             {
@@ -188,9 +194,6 @@ class MultimodalProvider:
                 "content": build_multimodal_content(text, media),
             }
         ]
-
-        failed = False
-        result: Any = None
 
         try:
             result = await asyncio.wait_for(
@@ -200,17 +203,13 @@ class MultimodalProvider:
                 ),
                 timeout=kwargs["timeout"],
             )
-
             content = result.choices[0].message.content
+        except Exception as exc:
+            _log.debug("Multimodal evaluation request failed (%s)", type(exc).__name__)
+            raise MultimodalProviderError("Multimodal evaluation provider request failed") from exc
 
-            if isinstance(content, str) and content.strip():
-                return content
-
-        except Exception:
-            failed = True
-
-        if failed:
-            raise MultimodalProviderError("Multimodal evaluation provider request failed")
+        if isinstance(content, str) and content.strip():
+            return content
 
         raise MultimodalProviderError("Multimodal evaluation returned no usable content")
 
@@ -249,7 +248,7 @@ class MultimodalProvider:
 
             data = base64.b64decode(encoded, validate=True)
 
-            if data.startswith(b"\\xff\\xd8\\xff"):
+            if data.startswith(b"\xff\xd8\xff"):
                 media = MediaPayload.from_bytes("image/jpeg", data)
             else:
                 media = MediaPayload.from_bytes("image/png", data)
@@ -257,10 +256,11 @@ class MultimodalProvider:
             self.limits.validate_media([media])
             return media
 
-        except Exception:
-            pass
-
-        raise MultimodalProviderError("Image generation failed or returned invalid media")
+        except Exception as exc:
+            _log.debug("Image generation failed (%s)", type(exc).__name__)
+            raise MultimodalProviderError(
+                "Image generation failed or returned invalid media"
+            ) from exc
 
     async def generate_speech(
         self,
@@ -302,7 +302,8 @@ class MultimodalProvider:
             self.limits.validate_media([media])
             return media
 
-        except Exception:
-            pass
-
-        raise MultimodalProviderError("Speech generation failed or returned invalid media")
+        except Exception as exc:
+            _log.debug("Speech generation failed (%s)", type(exc).__name__)
+            raise MultimodalProviderError(
+                "Speech generation failed or returned invalid media"
+            ) from exc

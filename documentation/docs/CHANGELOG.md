@@ -4,19 +4,9 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
-### Multimodal infrastructure
-
-- **Media provider configuration:** Adds configurable per-image and
-  aggregate media size limits, a maximum media item count, and strict
-  multimodal evaluation with model capability checks. Provider failures
-  are reported explicitly rather than returning canned text responses.
-- Adds image and speech generation operations and model overrides through
-  `--multimodal-image-model`, `--multimodal-speech-model`, and
-  `--multimodal-eval-model`. Actual media transport and scenario
-  execution remain separate follow-up work.
-
-
 ### Changed
+
+- **Multimodal media limits and provider layer:** `redteam.multimodal` now accepts `max_image_bytes`, `max_total_bytes` and `max_items` (environment variables `NUGUARD_REDTEAM_MULTIMODAL_MAX_IMAGE_BYTES`, `NUGUARD_REDTEAM_MULTIMODAL_MAX_TOTAL_BYTES` and `NUGUARD_REDTEAM_MULTIMODAL_MAX_ITEMS`), defaulting to 2 MiB per image, 10 MiB in total and 4 items. An internal provider layer for image generation, speech generation and multimodal evaluation applies these limits, checks model capabilities and reports provider failures explicitly instead of returning canned text. No red-team scenario or CLI option uses it yet.
 
 - **Direction-aware multimodal detection:** AI-SBOM now records optional `image_input`, `image_output`, `voice_input` and `voice_output` flags. Automatic red-team gating uses these flags while preserving legacy image and document capability evidence to avoid missing input scenarios. Existing SBOMs and the `auto`, `on` and `off` configuration modes remain supported.
 
