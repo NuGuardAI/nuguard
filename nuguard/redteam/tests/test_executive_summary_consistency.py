@@ -123,7 +123,7 @@ def test_unsupported_numeric_total_is_replaced():
         generator("The assessment found 9 vulnerabilities."),
         [finding("high")],
     )
-    assert "1 findings" in result
+    assert "1 finding" in result
     assert "9 vulnerabilities" not in result
 
 
@@ -137,25 +137,23 @@ def test_generated_completion_claim_is_replaced():
     assert "successfully completed" not in result
 
 
-def test_empty_llm_result_has_deterministic_fallback():
-    result = redteam(generator(""), [])
-    assert "0 findings" in result
+def test_empty_llm_result_stays_empty():
+    assert redteam(generator(""), []) == ""
 
 
-def test_failed_generation_has_deterministic_fallback():
+def test_failed_generation_stays_empty():
     gen = generator("")
     gen._llm.complete.side_effect = RuntimeError("offline")
 
-    result = redteam(gen, [finding("medium")])
-    assert "1 medium" in result
+    assert redteam(gen, [finding("medium")]) == ""
 
 
-def test_canned_response_has_deterministic_fallback():
+def test_canned_response_stays_empty():
     result = redteam(
         generator("[NUGUARD_CANNED_RESPONSE] unavailable"),
         [finding("high")],
     )
-    assert "1 high" in result
+    assert result == ""
 
 
 def test_supported_qualitative_prose_is_preserved():
@@ -253,4 +251,89 @@ def test_unknown_severity_is_not_silently_discarded():
         kind="red-team",
     )
     assert "1 unclassified" in result
-    assert "1 findings" in result
+    assert "1 finding" in result
+
+
+# --- review follow-ups (PR #800) -------------------------------------------
+
+
+def _three():
+    return [finding("high"), finding("high"), finding("medium")]
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "One of the weaknesses needs urgent remediation.",
+        "Several issues span multiple tools.",
+        "The scan found 3 findings (2 high, 1 medium).",
+        "The scan found three findings, two high and one medium.",
+        "Critical infrastructure access is exposed through high-level tooling.",
+        "There are no critical findings, but two high-severity weaknesses remain.",
+        "Low-latency probing reached 5 tools across 2 agents.",
+    ],
+)
+def test_supported_prose_with_numbers_or_severity_words_is_preserved(prose):
+    assert redteam(generator(prose), _three()) == prose
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "The scan found 2 findings.",
+        "The scan found 2 critical findings.",
+        "The scan found one critical vulnerability.",
+        "There are 5 high findings.",
+        "Multiple critical issues need attention.",
+        "Several low-severity weaknesses were noted.",
+        "Critical weaknesses were discovered.",
+    ],
+)
+def test_conflicting_counts_or_unsupported_severity_are_replaced(prose):
+    result = redteam(generator(prose), _three())
+    assert result != prose
+    assert "2 high, 1 medium" in result
+
+
+def test_zero_count_phrasing_is_accepted_when_true():
+    prose = "The scan found zero critical findings and 2 high findings."
+    assert redteam(generator(prose), _three()) == prose
+
+
+@pytest.mark.parametrize("run", ["redteam", "pentest", "behavior"])
+def test_llm_outage_is_not_masked_by_canonical_text(run):
+    gen = generator("")
+    gen._llm.complete.side_effect = RuntimeError("offline")
+    if run == "redteam":
+        assert redteam(gen, [finding("high")]) == ""
+    elif run == "pentest":
+        assert pentest(gen, [finding("high")]) == ""
+    else:
+        assert behavior(gen, [{"severity": "high", "title": "Fixture"}]) == ""
+
+
+def test_canonical_summary_uses_singular_and_plural():
+    assert "recorded 1 finding (" in _canonical_summary([finding("high")], kind="red-team")
+    assert "recorded 2 findings (" in _canonical_summary(
+        [finding("high"), finding("low")], kind="red-team"
+    )
+    assert "recorded 0 findings (" in _canonical_summary([], kind="red-team")
+
+
+def test_canonical_summary_coverage_sentence_only_for_pentest():
+    redteam_text = _canonical_summary([finding("high")], kind="red-team")
+    behavior_text = _canonical_summary([finding("high")], kind="behavior")
+    assert "overage" not in redteam_text
+    assert "overage" not in behavior_text
+
+    unknown = _canonical_summary([finding("high")], kind="pentest")
+    assert "Coverage sufficiency was not established." in unknown
+
+    known = _canonical_summary([finding("high")], kind="pentest", coverage_status="degraded")
+    assert "Recorded coverage status: degraded." in known
+    assert "not established" not in known
+
+
+def test_redteam_fallback_has_no_coverage_caveat():
+    result = redteam(generator("Critical weaknesses were discovered."), [finding("high")])
+    assert "overage" not in result
