@@ -141,6 +141,8 @@ async def render_redteam_report(
     if request.include_scenario_details:
         from nuguard.output.customer_report import customer_view
 
+        # Scenario details are an explicit opt-in (include_scenario_details), so
+        # their diagnostic fields are kept; credentials are still redacted.
         scenario_details = customer_view(
             [asdict(item) for item in extract_redteam_scenario_details(run_result.scenario_records)],
             diagnostics=True,
@@ -186,8 +188,14 @@ async def render_behavior_report(
 
     from nuguard.output.customer_report import customer_view
 
+    # Rule for every public output: diagnostics appear only on an explicit
+    # request. The JSON summary follows the report's verbose flag; turn records
+    # are an opt-in (include_turn_report), so their diagnostic fields are kept.
+    # Internal provenance and credentials are removed from all of them.
     if json_summary is not None:
-        json_summary = customer_view(json_summary)
+        json_summary = customer_view(
+            json_summary, diagnostics=bool(getattr(meta, "verbose", False))
+        )
     turn_records = customer_view(turn_records, diagnostics=True)
     turn_report = list(turn_records) if request.turn_report_alias and request.include_turn_report else []
     if not request.include_turn_report:

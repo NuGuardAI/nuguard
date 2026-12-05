@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from nuguard.behavior._utils import normalise_name
 from nuguard.common.logging import get_logger
-from nuguard.output.customer_report import sanitize_text
+from nuguard.output.customer_report import customer_view, sanitize_text
 from nuguard.output.report_shared import (
     _norm_sev,
     _truncate_evidence,
@@ -149,8 +149,6 @@ def to_json(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = None) 
             }
         if getattr(meta, "verbose", False):
             data["diagnostics"] = _build_behavior_diagnostics(result)
-    from nuguard.output.customer_report import customer_view
-
     return json.dumps(
         customer_view(data, diagnostics=bool(meta is not None and getattr(meta, "verbose", False))),
         indent=2,
@@ -176,6 +174,12 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
     if meta is not None:
         lines += meta.to_markdown_lines()
 
+    if result.config_notes:
+        lines.append("## ⚠ Configuration Notes")
+        lines.append("")
+        for note in result.config_notes:
+            lines.append(f"> **⚠** {note}")
+        lines.append("")
 
     # Determine analysis mode
     has_static = bool(result.static_findings)
@@ -1033,7 +1037,7 @@ def to_text(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = None) 
     if result.config_notes:
         console.print(
             Panel(
-                "\n".join(result.config_notes),
+                "\n".join(sanitize_text(note) for note in result.config_notes),
                 title="⚠ Configuration Notes",
                 border_style="yellow",
             )
@@ -1094,6 +1098,13 @@ def to_text_str(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
     lines.append(f"  Outcome:       {result.scan_outcome}")
     lines.append("")
 
+    # Config notes
+    if result.config_notes:
+        lines.append("Configuration Notes")
+        lines.append("-" * 40)
+        for note in result.config_notes:
+            lines.append(f"  - {note}")
+        lines.append("")
 
     # Coverage table
     if result.coverage:

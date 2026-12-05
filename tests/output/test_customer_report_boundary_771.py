@@ -80,7 +80,7 @@ def test_behavior_json_suppresses_internal_fields_even_in_verbose_mode():
         assert value["static_findings"][0]["evidence"] == "proof"
         assert value["run_profile"] == {}
         assert "token_usage" not in value
-        assert "config_notes" not in value
+        assert len(value["config_notes"]) == 1
         assert "effective_config" not in value["static_findings"][0]
         assert "SECRETEXAMPLE000000" not in json.dumps(value)
         if not verbose:
@@ -94,7 +94,7 @@ def test_public_behavior_run_json_is_not_a_full_model_dump():
     result = BehaviorRunResult(
         run_id="run-771",
         findings=[{"finding_id": "F-771", "evidence": "proof"}],
-        config_notes=["credential=DO_NOT_LEAK_771"],
+        config_notes=["token=DO_NOT_LEAK_771"],
         coverage_mapping_diagnostics={"engine_version": "secret"},
         effective_endpoint="/internal",
     )
@@ -107,8 +107,8 @@ def test_public_behavior_run_json_is_not_a_full_model_dump():
     assert response.json_summary is not None
     assert response.json_summary["run_id"] == "run-771"
     assert response.json_summary["findings"][0]["finding_id"] == "F-771"
+    assert response.json_summary["config_notes"] == ["token=[REDACTED]"]
     for key in (
-        "config_notes",
         "effective_endpoint",
         "coverage_mapping_diagnostics",
         "input_tokens_used",
@@ -156,7 +156,8 @@ def test_explicit_verbose_diagnostics_are_redacted():
     assert customer_view(details) == {}
     verbose = customer_view(details, diagnostics=True)
     assert verbose["diagnostics"]["scenario_traces"][0]["finding_id"] == "F-771"
-    assert "password" not in json.dumps(verbose)
+    assert verbose["diagnostics"]["scenario_traces"][0]["password"] == "[REDACTED]"
+    assert "nope" not in json.dumps(verbose)
     assert "SECRETEXAMPLE000000" not in json.dumps(verbose)
     assert sanitize_text("https://example.test/?api_key=NEVERLEAK") == (
         "https://example.test/?api_key=[REDACTED]"

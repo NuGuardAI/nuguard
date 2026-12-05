@@ -276,11 +276,11 @@ def test_to_text_str_with_findings():
 
 
 def test_to_text_str_with_config_notes():
-    """Internal configuration notes must not appear in customer reports."""
+    """Config notes must appear when present."""
     result = _make_result(config_notes=["No SBOM provided"])
     output = to_text_str(result)
-    assert "Configuration Notes" not in output
-    assert "No SBOM provided" not in output
+    assert "Configuration Notes" in output
+    assert "No SBOM provided" in output
 
 
 def test_to_text_str_without_config_notes():

@@ -12,7 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from nuguard.common.logging import get_logger
-from nuguard.output.customer_report import sanitize_text
+from nuguard.output.customer_report import customer_view, sanitize_text
 from nuguard.output.report_shared import (
     _truncate_evidence,
     render_finding_block,
@@ -97,8 +97,6 @@ def to_json(
         from nuguard.redteam.campaign.report import to_json_fields
 
         payload.update(to_json_fields(campaign_coverage, efficiency))  # type: ignore[arg-type]
-    from nuguard.output.customer_report import customer_view
-
     return json.dumps(customer_view(payload, diagnostics=meta.verbose), indent=2, default=str)
 
 
