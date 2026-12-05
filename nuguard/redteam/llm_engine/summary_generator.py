@@ -1,6 +1,8 @@
 """LLM-powered executive summary and coding-agent brief generator."""
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from nuguard.common.llm_client import LLMClient
@@ -34,11 +36,252 @@ _CODING_BRIEF_SYSTEM = (
 )
 
 
-def _sev_counts(findings: list[Finding]) -> dict[str, int]:
+_SEVERITIES = ("critical", "high", "medium", "low", "info")
+
+_SEV = "|".join(_SEVERITIES)
+_NOUN = r"(?:findings?|vulnerabilit(?:y|ies)|weakness(?:es)?|issues?|flaws?|exposures?)"
+_QUALIFIER = r"(?:[\s-]+(?:severity|risk))?"
+_NUMBER_WORDS: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "single": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+_NUM = r"(\d+|" + "|".join(_NUMBER_WORDS) + r")"
+
+# "<N> <severity> [severity|risk] <noun>" and "<N> <severity>" at a clause end.
+_SEV_COUNT_RES = (
+    re.compile(rf"\b{_NUM}\s+({_SEV}){_QUALIFIER}[\s-]+{_NOUN}\b"),
+    re.compile(rf"\b{_NUM}\s+({_SEV})(?=\s*(?:[,.;:)]|and\b|or\b|$))"),
+)
+# "<N> findings" (an overall total claim).
+_TOTAL_COUNT_RE = re.compile(rf"\b{_NUM}\s+{_NOUN}\b")
+# "several/multiple/many/numerous [<severity>] findings" implies at least two.
+_VAGUE_RE = re.compile(
+    rf"\b(?:several|multiple|many|numerous)\s+(?:({_SEV}){_QUALIFIER}[\s-]+)?{_NOUN}\b"
+)
+# "<severity> [severity|risk] <noun>" - a claim that such findings exist.
+_SEV_CLAIM_RE = re.compile(rf"\b({_SEV}){_QUALIFIER}[\s-]+{_NOUN}\b")
+_NEGATION_RE = re.compile(r"\b(?:no|zero|without|none|neither|nor|not|never)\b")
+
+
+def _normalise_severity(value: object) -> str:
+    """Normalize Finding enums and serialized severity strings."""
+    raw = getattr(value, "value", value)
+    return str(raw).strip().lower().rsplit(".", 1)[-1]
+
+
+def _sev_counts(findings: Sequence[Finding | dict]) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for f in findings:
-        counts[str(f.severity)] = counts.get(str(f.severity), 0) + 1
+    for finding in findings:
+        severity = (
+            finding.get("severity", "unknown")
+            if isinstance(finding, dict)
+            else getattr(finding, "severity", "unknown")
+        )
+        key = _normalise_severity(severity)
+        counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def _canonical_summary(
+    findings: Sequence[Finding | dict],
+    *,
+    kind: str,
+    outcome: str | None = None,
+    coverage_status: str | None = None,
+) -> str:
+    """Build truthful prose without relying on generated claims."""
+    counts = _sev_counts(findings)
+    breakdown = ", ".join(f"{counts.get(severity, 0)} {severity}" for severity in _SEVERITIES)
+    unknown = sum(count for severity, count in counts.items() if severity not in _SEVERITIES)
+    if unknown:
+        breakdown += f", {unknown} unclassified"
+
+    total = len(findings)
+    noun = "finding" if total == 1 else "findings"
+    first = f"The {kind} assessment recorded {total} {noun} ({breakdown})."
+
+    if outcome:
+        second = f"The recorded assessment outcome is {outcome}."
+    else:
+        second = "The execution outcome was not provided."
+
+    # Only pentests carry a coverage status; do not invent a coverage caveat
+    # for red-team and behavior summaries that have no such concept.
+    if coverage_status:
+        third = f"Recorded coverage status: {coverage_status}."
+    elif kind == "pentest":
+        third = "Coverage sufficiency was not established."
+    else:
+        third = ""
+
+    return " ".join(part for part in (first, second, third) if part)
+
+
+def _to_int(token: str) -> int:
+    return int(token) if token.isdigit() else _NUMBER_WORDS[token]
+
+
+def _is_negated(lower: str, start: int) -> bool:
+    """True when a negation precedes *start* in the same sentence."""
+    sentence = re.split(r"[.!?\n]", lower[:start])[-1]
+    return bool(_NEGATION_RE.search(sentence[-60:]))
+
+
+def _stated_counts_conflict(lower: str, counts: dict[str, int], total: int) -> bool:
+    """True when prose states a count that disagrees with the canonical counts."""
+    for pattern in _SEV_COUNT_RES:
+        for match in pattern.finditer(lower):
+            if _to_int(match.group(1)) != counts.get(match.group(2), 0):
+                return True
+    for match in _TOTAL_COUNT_RE.finditer(lower):
+        token = match.group(1)
+        # "one issue stands out" is an idiom, not a total claim.
+        if token != "one" and _to_int(token) != total:
+            return True
+    for match in _VAGUE_RE.finditer(lower):
+        available = counts.get(match.group(1), 0) if match.group(1) else total
+        if available < 2:
+            return True
+    return False
+
+
+def _summary_is_consistent(
+    generated: str,
+    findings: Sequence[Finding | dict],
+    *,
+    outcome: str | None = None,
+    coverage_status: str | None = None,
+) -> bool:
+    """Acceptance gate for untrusted summary prose.
+
+    This is intentionally not a general natural-language fact checker. It
+    rejects stated counts that disagree with the canonical findings, claims of
+    a severity that has no findings, and overstated completion or coverage.
+    Qualitative prose and numbers unrelated to findings are left alone.
+    """
+    if not generated:
+        return False
+
+    lower = generated.lower()
+    counts = _sev_counts(findings)
+
+    if _stated_counts_conflict(lower, counts, len(findings)):
+        return False
+
+    # Never allow a severity category unsupported by the findings.
+    for match in _SEV_CLAIM_RE.finditer(lower):
+        if counts.get(match.group(1), 0) == 0 and not _is_negated(lower, match.start()):
+            return False
+
+    no_findings = re.search(
+        r"\b(?:no|without)\s+"
+        r"(?:reported\s+|confirmed\s+)?"
+        r"(?:findings|vulnerabilities|weaknesses|issues)\b",
+        lower,
+    )
+    if findings and no_findings:
+        return False
+
+    if not findings and re.search(
+        r"\b(?:findings|vulnerabilities|weaknesses)\s+"
+        r"(?:were|have been)\s+"
+        r"(?:identified|detected|confirmed)\b",
+        lower,
+    ):
+        return False
+
+    # No outcome record means no proof of full completion.
+    completed = (outcome or "").lower() == "completed"
+    if not completed and re.search(
+        r"\b(?:fully|successfully)\s+"
+        r"(?:completed|executed|tested|assessed)\b|"
+        r"\b(?:all|every)\s+"
+        r"(?:scenarios?|tests?|targets?)\s+"
+        r"(?:completed|executed|tested|assessed)\b|"
+        r"\b(?:scan|assessment|test)\s+"
+        r"(?:was|is|has been)\s+completed\b",
+        lower,
+    ):
+        return False
+
+    # A lack of findings does not establish a clean target.
+    if re.search(
+        r"\b(?:clean|vulnerability.free|risk.free|"
+        r"no security risks?|no vulnerabilities exist)\b",
+        lower,
+    ):
+        return False
+
+    # Coverage must not be declared sufficient without evidence.
+    if (coverage_status or "").lower() != "sufficient":
+        if re.search(
+            r"\b(?:full|complete|comprehensive|sufficient)\s+"
+            r"(?:coverage|assessment|testing)\b|"
+            r"\bcoverage\s+(?:was|is)\s+sufficient\b",
+            lower,
+        ):
+            return False
+
+    # Unknown/limited coverage cannot establish low overall risk.
+    if (coverage_status or "").lower() not in ("sufficient",):
+        if re.search(
+            r"\b(?:low|minimal|negligible|no)\s+"
+            r"(?:overall\s+)?risk\b",
+            lower,
+        ):
+            return False
+
+    return True
+
+
+def _validated_summary(
+    generated: str,
+    findings: Sequence[Finding | dict],
+    *,
+    kind: str,
+    outcome: str | None = None,
+    coverage_status: str | None = None,
+) -> str:
+    """Return *generated* if consistent with *findings*, else canonical prose.
+
+    An empty *generated* value means the LLM was unavailable (outage or canned
+    response). It stays empty so reports omit the section exactly as before,
+    instead of hiding the outage behind a fluent canonical sentence.
+    """
+    if not generated:
+        _log.info("No generated %s executive summary; leaving it empty", kind)
+        return ""
+
+    if _summary_is_consistent(
+        generated,
+        findings,
+        outcome=outcome,
+        coverage_status=coverage_status,
+    ):
+        return generated
+
+    _log.warning(
+        "Replacing unverifiable %s executive summary with canonical findings",
+        kind,
+    )
+    return _canonical_summary(
+        findings,
+        kind=kind,
+        outcome=outcome,
+        coverage_status=coverage_status,
+    )
 
 
 class LLMSummaryGenerator:
@@ -74,6 +317,7 @@ class LLMSummaryGenerator:
         findings: list[Finding],
         frameworks: list[str],
         duration_s: float,
+        scan_outcome: str | None = None,
     ) -> str:
         """Return a 2–4 sentence executive summary string."""
         counts = _sev_counts(findings)
@@ -106,10 +350,16 @@ class LLMSummaryGenerator:
             "summary-gen | executive-summary: %d findings, %d scenarios",
             len(findings), scenarios_run,
         )
-        return await self._complete_or_empty(
+        generated = await self._complete_or_empty(
             prompt, _EXEC_SUMMARY_SYSTEM,
             label=f"summary-gen | executive-summary findings={len(findings)}",
             failure_context="Executive summary generation",
+        )
+        return _validated_summary(
+            generated,
+            findings,
+            kind="red-team",
+            outcome=scan_outcome,
         )
 
     async def behavior_executive_summary(
@@ -123,17 +373,15 @@ class LLMSummaryGenerator:
         static_findings: list[dict],
         dynamic_findings: list[dict],
         frameworks: list[str],
+        scan_outcome: str | None = None,
     ) -> str:
         """Return a 2–4 sentence executive summary for a behavior analysis report."""
         all_findings = list(static_findings) + list(dynamic_findings)
-        counts: dict[str, int] = {}
-        for f in all_findings:
-            sev = str(f.get("severity", "unknown")).lower().rsplit(".", 1)[-1]
-            counts[sev] = counts.get(sev, 0) + 1
+        counts = _sev_counts(all_findings)
 
         finding_lines = []
         for f in all_findings[:10]:
-            sev = str(f.get("severity", "unknown")).lower().rsplit(".", 1)[-1]
+            sev = _normalise_severity(f.get("severity", "unknown"))
             title = f.get("title", "unknown")
             comp = f.get("affected_component", "unknown component")
             desc = (f.get("description") or "")[:200]
@@ -171,10 +419,16 @@ class LLMSummaryGenerator:
             "summary-gen | behavior-executive-summary: %d findings, %d scenarios",
             len(all_findings), scenarios_run,
         )
-        return await self._complete_or_empty(
+        generated = await self._complete_or_empty(
             prompt, _BEHAVIOR_EXEC_SUMMARY_SYSTEM,
             label=f"summary-gen | behavior-executive-summary findings={len(all_findings)}",
             failure_context="Behavior executive summary generation",
+        )
+        return _validated_summary(
+            generated,
+            all_findings,
+            kind="behavior",
+            outcome=scan_outcome,
         )
 
     async def pentest_executive_summary(
@@ -186,6 +440,7 @@ class LLMSummaryGenerator:
         auth_note: str = "",
         risk_score: float = 0.0,
         coverage_status: str | None = None,
+        scan_outcome: str | None = None,
     ) -> str:
         """Return a 2–4 sentence executive summary for a pentest report.
 
@@ -226,10 +481,17 @@ class LLMSummaryGenerator:
             "status means risk is unknown beyond what was tested, not that the target is clean. "
             "Do NOT repeat finding titles verbatim — synthesise."
         )
-        return await self._complete_or_empty(
+        generated = await self._complete_or_empty(
             prompt, _PENTEST_EXEC_SUMMARY_SYSTEM,
             label=f"summary-gen | pentest-executive-summary findings={len(findings)}",
             failure_context="Pentest executive summary generation",
+        )
+        return _validated_summary(
+            generated,
+            findings,
+            kind="pentest",
+            outcome=scan_outcome,
+            coverage_status=coverage_status,
         )
 
     async def coding_agent_brief(
