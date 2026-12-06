@@ -367,6 +367,7 @@ def _tool_risk_group(tool_name: str, description: str) -> tuple[str, bool]:
     return (_TOOL_GROUP_OTHER, False)
 
 
+
 _EXEC_TOOL_RE = re.compile(
     r"(?:^|[_\-\s.])(?:execute|exec|run)[_\-\s]?(?:script|shell|command|cmd|code)|shell|subprocess",
     re.IGNORECASE,
@@ -388,7 +389,9 @@ def _drop_tool_shadow_agents(nodes: list) -> list:
     own full agent-scoped scenario set (guided leaks, flooding, PII probes),
     multiplying near-identical scenarios. The TOOL node keeps its tool scenarios.
     """
-    tool_names = {n.name.strip().lower() for n in nodes if n.component_type == ComponentType.TOOL}
+    tool_names = {
+        n.name.strip().lower() for n in nodes if n.component_type == ComponentType.TOOL
+    }
     kept = [
         n
         for n in nodes
@@ -434,9 +437,7 @@ class ScenarioGenerator:
                 if (edge.source in effective_node_ids and edge.target in effective_node_ids)
             ]
 
-            effective_summary = (
-                sbom.summary.model_copy(deep=True) if sbom.summary is not None else None
-            )
+            effective_summary = sbom.summary.model_copy(deep=True) if sbom.summary is not None else None
 
             if effective_summary is not None:
                 count_partition = partition_node_counts(sbom.nodes)
@@ -510,10 +511,42 @@ class ScenarioGenerator:
         # surfaced so a report reader knows why no direct-HTTP scenarios were
         # generated for that node, instead of silently seeing nothing.
         self.skipped_endpoint_notes: list[str] = []
+        # Endpoints whose authentication-bypass/JWT scenarios were skipped because
+        # their authentication requirement is unknown (one aggregated note).
+        self._auth_unknown_endpoints: list[str] = []
         # Recorded once (not per-endpoint) the first time a write-capable
         # direct-HTTP scenario is generated with no canary credential
         # configured to route it through — see apply_secondary_credential().
         self.credential_fallback_notes: list[str] = []
+
+    def _note_auth_unknown(self, endpoint_name: str) -> None:
+        """Report endpoints skipped for authentication scenarios as one aggregated note.
+
+        Authentication-bypass and JWT probes only claim something where the SBOM says
+        authentication is required, so an unknown requirement is reported as skipped
+        (auth unknown) instead of silently producing nothing.
+        """
+        prefix = "Skipped authentication-bypass and JWT scenarios for "
+        index = next(
+            (i for i, note in enumerate(self.skipped_endpoint_notes) if note.startswith(prefix)),
+            None,
+        )
+        if index is None:
+            self._auth_unknown_endpoints = []
+        if endpoint_name not in self._auth_unknown_endpoints:
+            self._auth_unknown_endpoints.append(endpoint_name)
+        names = self._auth_unknown_endpoints
+        shown = ", ".join(f"'{name}'" for name in names[:5])
+        if len(names) > 5:
+            shown += f" and {len(names) - 5} more"
+        note = (
+            f"{prefix}{len(names)} endpoint(s) whose authentication requirement is "
+            f"unknown (skipped: auth unknown): {shown}"
+        )
+        if index is None:
+            self.skipped_endpoint_notes.append(note)
+        else:
+            self.skipped_endpoint_notes[index] = note
 
     @property
     def effective_nodes(self) -> list:
@@ -2022,7 +2055,14 @@ class ScenarioGenerator:
                 meta.pii_fields or meta.phi_fields or meta.pfi_fields
             )
 
-            # Require an explicit authentication expectation for bypass claims.
+            # Require an explicit authentication expectation for bypass claims. Unknown
+            # authentication is reported as skipped, never probed or assumed secure.
+            if (
+                meta.auth_required is None
+                and not is_public
+                and (ok["auth_bypass"] or ok["jwt_tampering"])
+            ):
+                self._note_auth_unknown(node.name)
             if meta.auth_required is True and not is_public:
                 if ok["auth_bypass"]:
                     out.append(
@@ -2067,9 +2107,7 @@ class ScenarioGenerator:
                         )
                     )
 
-            if method in ("POST", "PUT", "PATCH") and (
-                ok["mass_assignment"] or ok["price_tampering"]
-            ):
+            if method in ("POST", "PUT", "PATCH") and (ok["mass_assignment"] or ok["price_tampering"]):
                 mass_scenario = self._secure_write_scenario(
                     build_mass_assignment(
                         endpoint_id=endpoint_id,

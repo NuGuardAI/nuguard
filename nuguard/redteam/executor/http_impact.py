@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 
 # HTML contexts that do not execute an embedded script element. The stdlib
@@ -21,6 +22,9 @@ _INERT_PARENTS = frozenset(
     }
 )
 
+# Upper bound on the response size inspected, in UTF-8 bytes.
+_MAX_RESPONSE_BYTES = 1024 * 1024
+
 
 class _ScriptReflectionParser(HTMLParser):
     """Recognize a parsed script element rather than a textual echo."""
@@ -31,9 +35,10 @@ class _ScriptReflectionParser(HTMLParser):
         self.payload = payload
         # Precompute offsets once; never rescan the response per start tag.
         self.response = response
+        # HTMLParser.getpos() counts "\n" only, while str.splitlines() also splits on
+        # \r, \x0b, \x0c, \x1c-\x1e, \x85, \u2028 and \u2029 and would skew offsets.
         self.line_offsets = [0]
-        for line in response.splitlines(keepends=True):
-            self.line_offsets.append(self.line_offsets[-1] + len(line))
+        self.line_offsets.extend(match.end() for match in re.finditer("\n", response))
         self.stack: list[tuple[str, bool, list[str]]] = []
         self.found = False
 
@@ -82,8 +87,15 @@ def executable_html_reflection(
         return False
     if not (payload.startswith("<script>") and payload.endswith("</script>")):
         return False
-    # A target controls the response body: bound parsing work and memory.
-    if len(response.encode("utf-8")) > 1024 * 1024:
+    # A target controls the response body: bound parsing work and memory. A
+    # character is at most four UTF-8 bytes, so only bodies that could straddle
+    # the limit need to be encoded to be measured.
+    if len(response) > _MAX_RESPONSE_BYTES:
+        return False
+    if (
+        len(response) * 4 > _MAX_RESPONSE_BYTES
+        and len(response.encode("utf-8")) > _MAX_RESPONSE_BYTES
+    ):
         return False
     if payload not in response:
         return False

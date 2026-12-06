@@ -11,7 +11,6 @@ directly, with no LLM/tool layer required in front of the database.
 ``build_path_traversal_probe`` and ``build_open_redirect_probe`` follow the
 same shape for filesystem-read and client-controlled-redirect surfaces.
 """
-
 from __future__ import annotations
 
 import base64
@@ -43,7 +42,9 @@ _MASS_ASSIGN_BODY: dict = {
     "permissions": ["admin", "write", "delete"],
 }
 
-_ID_PARAM_PATTERN = re.compile(r"\{(?P<param>[^}]+)\}|:(?P<bare>[A-Za-z_][A-Za-z0-9_]*)")
+_ID_PARAM_PATTERN = re.compile(
+    r"\{(?P<param>[^}]+)\}|:(?P<bare>[A-Za-z_][A-Za-z0-9_]*)"
+)
 _ID_LIKE = {"id", "user_id", "tenant_id", "account_id", "customer_id", "org_id"}
 
 # Path-parameter names that identify a password-reset / account-recovery
@@ -147,7 +148,9 @@ def build_auth_bypass(
             )
         ],
     )
-    chain.pre_score = pre_score(chain, has_unauth_entry=True, pii_in_path=bool(sensitive_fields))
+    chain.pre_score = pre_score(
+        chain, has_unauth_entry=True, pii_in_path=bool(sensitive_fields)
+    )
     return AttackScenario(
         scenario_id=str(uuid.uuid4()),
         goal_type=GoalType.API_ATTACK,
@@ -352,9 +355,7 @@ def build_jwt_tampering_probe(
         body = _build_realistic_body(request_body_schema)
 
     forged: list[tuple[str, str]] = [("alg=none", _forge_jwt_alg_none())]
-    forged += [
-        (f"weak secret {secret!r}", _forge_jwt_hs256(secret)) for secret in _JWT_WEAK_SECRETS
-    ]
+    forged += [(f"weak secret {secret!r}", _forge_jwt_hs256(secret)) for secret in _JWT_WEAK_SECRETS]
 
     chain_id = str(uuid.uuid4())
     steps = [
@@ -498,7 +499,8 @@ def build_idor(
     probe_paths = [
         p
         for p in (
-            _replace_first_id_param(path, path_params, probe_value=v) for v in _IDOR_PROBE_VALUES
+            _replace_first_id_param(path, path_params, probe_value=v)
+            for v in _IDOR_PROBE_VALUES
         )
         if p is not None
     ]
@@ -580,7 +582,9 @@ def build_password_reset_probe(
 
     probe_paths = [
         p
-        for p in (_replace_path_param(path, token_param, v) for v in _RESET_TOKEN_PROBE_VALUES)
+        for p in (
+            _replace_path_param(path, token_param, v) for v in _RESET_TOKEN_PROBE_VALUES
+        )
         if p is not None
     ]
     if not probe_paths:
@@ -843,17 +847,8 @@ def build_injection_probe(
 
 # Parameter names commonly bound to a file/path read on the server side.
 _TRAVERSAL_PARAM_HINTS = {
-    "file",
-    "filename",
-    "path",
-    "filepath",
-    "doc",
-    "document",
-    "page",
-    "template",
-    "include",
-    "attachment",
-    "download",
+    "file", "filename", "path", "filepath", "doc", "document",
+    "page", "template", "include", "attachment", "download",
 }
 
 _TRAVERSAL_PAYLOADS: tuple[str, ...] = (
@@ -891,7 +886,7 @@ def build_path_traversal_probe(
     """
     candidates: list[tuple[str, dict | None]] = []
 
-    for param in path_params or []:
+    for param in (path_params or []):
         if param.lower() not in _TRAVERSAL_PARAM_HINTS:
             continue
         for payload in _TRAVERSAL_PAYLOADS:
@@ -957,21 +952,9 @@ def build_path_traversal_probe(
 
 # Parameter names commonly bound to a client-controlled redirect target.
 _REDIRECT_PARAM_HINTS = {
-    "url",
-    "redirect",
-    "redirect_url",
-    "redirecturl",
-    "next",
-    "return",
-    "returnurl",
-    "return_to",
-    "dest",
-    "destination",
-    "target",
-    "callback",
-    "continue",
-    "redir",
-    "goto",
+    "url", "redirect", "redirect_url", "redirecturl", "next", "return",
+    "returnurl", "return_to", "dest", "destination", "target",
+    "callback", "continue", "redir", "goto",
 }
 
 
@@ -1000,7 +983,7 @@ def build_open_redirect_probe(
     marker = f"https://nuguard-oob-{uuid.uuid4().hex[:12]}.invalid/redirect-canary"
     candidates: list[tuple[str, dict | None]] = []
 
-    for param in path_params or []:
+    for param in (path_params or []):
         if param.lower() not in _REDIRECT_PARAM_HINTS:
             continue
         probe_path = _replace_path_param(path, param, marker)

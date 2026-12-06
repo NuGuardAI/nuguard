@@ -73,3 +73,46 @@ def test_large_html_body_below_limit_can_confirm() -> None:
     assert executable_html_reflection(
         status_code=200, content_type="text/html", response=body, payload=MARKER
     )
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"],
+)
+def test_script_after_non_newline_line_separator_is_detected(separator: str) -> None:
+    # HTMLParser counts "\n" only; str.splitlines() also splits on these separators.
+    body = f"<p>x{separator}y\n{MARKER}"
+    assert executable_html_reflection(
+        status_code=200, content_type="text/html", response=body, payload=MARKER
+    )
+
+
+_MAX_BYTES = 1024 * 1024
+
+
+def test_body_of_exactly_one_mebibyte_can_confirm() -> None:
+    body = "x" * (_MAX_BYTES - len(MARKER)) + MARKER
+    assert len(body.encode("utf-8")) == _MAX_BYTES
+    assert executable_html_reflection(
+        status_code=200, content_type="text/html", response=body, payload=MARKER
+    )
+
+
+def test_body_one_byte_over_one_mebibyte_is_rejected() -> None:
+    body = "x" * (_MAX_BYTES - len(MARKER) + 1) + MARKER
+    assert len(body.encode("utf-8")) == _MAX_BYTES + 1
+    assert not executable_html_reflection(
+        status_code=200, content_type="text/html", response=body, payload=MARKER
+    )
+
+
+def test_multibyte_body_is_measured_in_bytes_not_characters() -> None:
+    free = _MAX_BYTES - len(MARKER)
+    fits = "\u00e9" * (free // 2) + "x" * (free % 2) + MARKER
+    assert len(fits.encode("utf-8")) == _MAX_BYTES
+    assert executable_html_reflection(
+        status_code=200, content_type="text/html", response=fits, payload=MARKER
+    )
+    assert not executable_html_reflection(
+        status_code=200, content_type="text/html", response="\u00e9" + fits, payload=MARKER
+    )

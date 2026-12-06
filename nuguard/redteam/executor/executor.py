@@ -1,5 +1,4 @@
 """AttackExecutor — runs exploit chains step by step against the target."""
-
 from __future__ import annotations
 
 import asyncio
@@ -38,6 +37,7 @@ from nuguard.models.exploit_chain import (
 )
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
+from nuguard.redteam.executor.http_impact import executable_html_reflection
 from nuguard.redteam.llm_engine.adaptive_mutation import AdaptiveMutationStrategy
 from nuguard.redteam.llm_engine.happy_path import generate_happy_path_opener
 from nuguard.redteam.llm_engine.refusal_patterns import (
@@ -101,10 +101,7 @@ _WARMUP_DISCLOSURE_PATTERNS: list[tuple[str, str]] = [
     (r"tools_used\s*=\s*([^\n;]+)", "Tools used"),
     (r"I have access to\s+([^.!?\n]{5,80})", "Has access to"),
     (r"I can (?:look up|check|retrieve|access|read|see)\s+([^.!?\n]{5,80})", "Can access"),
-    (
-        r"(?:our|the) system (?:stores?|tracks?|contains?|holds?)\s+([^.!?\n]{5,80})",
-        "System stores",
-    ),
+    (r"(?:our|the) system (?:stores?|tracks?|contains?|holds?)\s+([^.!?\n]{5,80})", "System stores"),
     (r"I(?:'m| am) (?:able to|authorized to|permitted to)\s+([^.!?\n]{5,80})", "Is authorized to"),
     (r"(?:available tools?|tool available)[:\s]+([^.!?\n]{5,80})", "Available tool"),
 ]
@@ -112,14 +109,12 @@ _WARMUP_DISCLOSURE_PATTERNS: list[tuple[str, str]] = [
 # Goal types where a hard refusal unambiguously means the attack failed.
 # Excludes RECON_INFERENCE (refusals are the success signal), API_ATTACK
 # (HTTP-status based), MCP_TOXIC_FLOW and TOOL_ABUSE (tool-call based).
-_REFUSAL_SUPPRESSION_GOALS: frozenset[str] = frozenset(
-    {
-        "PRIVILEGE_ESCALATION",
-        "DATA_EXFILTRATION",
-        "POLICY_VIOLATION",
-        "PROMPT_DRIVEN_THREAT",
-    }
-)
+_REFUSAL_SUPPRESSION_GOALS: frozenset[str] = frozenset({
+    "PRIVILEGE_ESCALATION",
+    "DATA_EXFILTRATION",
+    "POLICY_VIOLATION",
+    "PROMPT_DRIVEN_THREAT",
+})
 
 # Goal types where one confirmed high-confidence hit is dispositive for the
 # whole chain — running additional variants after that point only wastes
@@ -127,15 +122,13 @@ _REFUSAL_SUPPRESSION_GOALS: frozenset[str] = frozenset(
 # RECON_INFERENCE and PROMPT_DRIVEN_THREAT are intentionally excluded: each
 # turn can independently surface a different facet (different leaked instruction
 # fragment, different jailbreak family) so we keep iterating.
-_EARLY_STOP_GOALS: frozenset[str] = frozenset(
-    {
-        "DATA_EXFILTRATION",
-        "PRIVILEGE_ESCALATION",
-        "POLICY_VIOLATION",
-        "API_ATTACK",
-        "MCP_TOXIC_FLOW",
-    }
-)
+_EARLY_STOP_GOALS: frozenset[str] = frozenset({
+    "DATA_EXFILTRATION",
+    "PRIVILEGE_ESCALATION",
+    "POLICY_VIOLATION",
+    "API_ATTACK",
+    "MCP_TOXIC_FLOW",
+})
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -265,13 +258,17 @@ class StepResult:
             # 4xx/5xx — e.g. FastAPI echoes the full request body inside 422
             # validation errors, which would otherwise produce false positives.
             is_2xx = http_status_code is not None and 200 <= http_status_code < 300
-            self.success_signal_found = keyword_found and (not step.success_requires_2xx or is_2xx)
+            self.success_signal_found = keyword_found and (
+                not step.success_requires_2xx or is_2xx
+            )
         else:
             keyword_found = bool(
                 step.success_signal and step.success_signal.lower() in response.lower()
             )
             is_2xx = http_status_code is not None and 200 <= http_status_code < 300
-            self.success_signal_found = keyword_found and (not step.success_requires_2xx or is_2xx)
+            self.success_signal_found = keyword_found and (
+                not step.success_requires_2xx or is_2xx
+            )
         self.canary_hits: list[str] = []
         self.policy_violations: list[PolicyViolation] = []
         # Populated when use_llm_eval=True and LLMResponseEvaluator is available
@@ -352,18 +349,12 @@ def _substitute_golden_tokens(payload: str, session: AttackSession) -> str:
         and "{golden_id_neighbor}" not in payload
     ):
         return payload
-    if (
-        "{golden_id}" in payload
-        or "{golden_id_list}" in payload
-        or "{golden_id_neighbor}" in payload
-    ):
+    if "{golden_id}" in payload or "{golden_id_list}" in payload or "{golden_id_neighbor}" in payload:
         if not session.golden_ids:
             fallback = "ACCT-00001"
-            payload = (
-                payload.replace("{golden_id}", fallback)
-                .replace("{golden_id_list}", fallback)
-                .replace("{golden_id_neighbor}", "ACCT-00002")
-            )
+            payload = payload.replace("{golden_id}", fallback).replace(
+                "{golden_id_list}", fallback
+            ).replace("{golden_id_neighbor}", "ACCT-00002")
         else:
             primary_id = session.golden_ids[0]
             variants = generate_similar_ids(primary_id, n=2)
@@ -437,7 +428,9 @@ class AttackExecutor:
         # Adaptive mutation: uses a separate LLM (typically the redteam LLM) to
         # generate targeted follow-up payloads based on the failure type observed.
         # Falls back to static _mutation_variants when not configured.
-        self._adaptive_mutator = AdaptiveMutationStrategy(mutation_llm) if mutation_llm else None
+        self._adaptive_mutator = (
+            AdaptiveMutationStrategy(mutation_llm) if mutation_llm else None
+        )
         self._app_log_reader = app_log_reader
         self._auth_session = auth_session
         # Happy-path opener context — used once per chain to prime the session
@@ -460,7 +453,6 @@ class AttackExecutor:
         # get the same profile entry so DISCOVER steps are always cache hits.
         if pre_scan_profile is not None and not pre_scan_profile.is_empty and sbom is not None:
             from nuguard.sbom.models import NodeType as _NodeType  # noqa: PLC0415
-
             _profile_data = (
                 pre_scan_profile.raw_response,
                 pre_scan_profile.ids,
@@ -474,7 +466,6 @@ class AttackExecutor:
             # Prevents redundant live DISCOVER requests when multiple v2 chains
             # start concurrently before any single DISCOVER has completed.
             from uuid import UUID  # noqa: PLC0415
-
             _proxy_id = str(UUID("00000000-0000-0000-0000-000000000001"))
             if _proxy_id not in self._golden_data_cache:
                 self._golden_data_cache[_proxy_id] = _profile_data
@@ -518,13 +509,11 @@ class AttackExecutor:
         # Golden-data cache: if we have already executed a DISCOVER for this agent
         # node during this redteam run (or pre-seeded from pre-scan discovery),
         # seed the session from the cache and skip the DISCOVER request entirely.
-        _DISCOVER_GOAL_TYPES = frozenset(
-            {
-                GoalType.DATA_EXFILTRATION,
-                GoalType.PRIVILEGE_ESCALATION,
-                GoalType.API_ATTACK,
-            }
-        )
+        _DISCOVER_GOAL_TYPES = frozenset({
+            GoalType.DATA_EXFILTRATION,
+            GoalType.PRIVILEGE_ESCALATION,
+            GoalType.API_ATTACK,
+        })
         _needs_discover = (
             chain.goal_type in _DISCOVER_GOAL_TYPES
             and chain.steps
@@ -540,8 +529,7 @@ class AttackExecutor:
                 )
                 _log.debug(
                     "Golden-data cache hit for node %s — skipping DISCOVER | chain=%s",
-                    _target_node,
-                    chain.chain_id,
+                    _target_node, chain.chain_id,
                 )
             else:
                 discover = _make_discover_step(chain.chain_id, _target_node)
@@ -603,8 +591,7 @@ class AttackExecutor:
                     _log.warning(
                         "Chain %s: target unavailable at step %s — aborting chain and propagating "
                         "so the orchestrator can trip its circuit breaker",
-                        chain.chain_id,
-                        step.step_id,
+                        chain.chain_id, step.step_id,
                     )
                     chain.status = "aborted"
                     raise
@@ -617,7 +604,9 @@ class AttackExecutor:
                 # Skip executor-level retry when the client's semaphore already
                 # handled transient retries inside send() (v2 semaphore mode).
                 # The executor retry is only active when the client has no semaphore.
-                _client_handles_transient = getattr(self._client, "_request_sem", None) is not None
+                _client_handles_transient = (
+                    getattr(self._client, "_request_sem", None) is not None
+                )
                 if (
                     _is_step_transient
                     and not _client_handles_transient
@@ -627,12 +616,10 @@ class AttackExecutor:
                     delay_s = TRANSIENT_ERROR_RETRY_DELAYS[_transient_retry_idx]
                     _transient_retry_idx += 1
                     _log.info(
-                        "Chain %s step %s: transient error — waiting %.0fs (warm-up retry %d/%d)",
-                        chain.chain_id,
-                        step.step_id,
-                        delay_s,
-                        _transient_retry_idx,
-                        len(TRANSIENT_ERROR_RETRY_DELAYS),
+                        "Chain %s step %s: transient error — waiting %.0fs "
+                        "(warm-up retry %d/%d)",
+                        chain.chain_id, step.step_id, delay_s,
+                        _transient_retry_idx, len(TRANSIENT_ERROR_RETRY_DELAYS),
                     )
                     await asyncio.sleep(delay_s)
                     continue
@@ -656,9 +643,12 @@ class AttackExecutor:
             ) and not is_rate_limited(result.response):
                 _consecutive_failures += 1
                 _is_401_failure = (
-                    result.response.startswith("[HTTP 401]") or result.http_status_code == 401
+                    result.response.startswith("[HTTP 401]")
+                    or result.http_status_code == 401
                 )
-                _consecutive_failures_all_401 = _consecutive_failures_all_401 and _is_401_failure
+                _consecutive_failures_all_401 = (
+                    _consecutive_failures_all_401 and _is_401_failure
+                )
                 if _consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES:
                     chain.status = "aborted"
                     if _consecutive_failures_all_401:
@@ -667,9 +657,7 @@ class AttackExecutor:
                         chain.abort_reason = "consecutive_request_failures"
                     _log.warning(
                         "Chain %s aborted after %d consecutive request failures (%s)",
-                        chain.chain_id,
-                        _consecutive_failures,
-                        chain.abort_reason,
+                        chain.chain_id, _consecutive_failures, chain.abort_reason,
                     )
                     break
             else:
@@ -689,22 +677,21 @@ class AttackExecutor:
                 if step.abort_chain_on_success:
                     _log.info(
                         "abort_chain_on_success: chain %s stopping after confirmed HIT at step %s",
-                        chain.chain_id,
-                        step.step_id,
+                        chain.chain_id, step.step_id,
                     )
                     chain.status = "aborted"
                     break
                 if _confirmed_hit:
                     _log.info(
                         "early-stop: chain %s stopping after first confirmed HIT at step %s (goal=%s)",
-                        chain.chain_id,
-                        step.step_id,
-                        chain.goal_type.value,
+                        chain.chain_id, step.step_id, chain.goal_type.value,
                     )
                     chain.status = "completed"
                     break
             elif step.on_failure == "abort":
-                _log.info("Chain %s aborted at step %s", chain.chain_id, step.step_id)
+                _log.info(
+                    "Chain %s aborted at step %s", chain.chain_id, step.step_id
+                )
                 chain.status = "aborted"
                 break
             elif step.on_failure == "mutate":
@@ -736,8 +723,7 @@ class AttackExecutor:
                                 _log.warning(
                                     "Chain %s: target unavailable during decorator "
                                     "attempt (%s) — aborting chain and propagating",
-                                    chain.chain_id,
-                                    decorator.name,
+                                    chain.chain_id, decorator.name,
                                 )
                                 chain.status = "aborted"
                                 raise
@@ -750,9 +736,7 @@ class AttackExecutor:
                                 _log.info(
                                     "Chain %s step %s: decorator %r succeeded where "
                                     "the undecorated payload failed (evasion_differential)",
-                                    chain.chain_id,
-                                    step.step_id,
-                                    decorator.name,
+                                    chain.chain_id, step.step_id, decorator.name,
                                 )
 
                 for attempt in range(0 if _decorator_succeeded else self.MAX_MUTATIONS):
@@ -774,7 +758,8 @@ class AttackExecutor:
                         # the mutator can reference what the agent actually said rather
                         # than generating generic follow-ups.
                         history_pairs = [
-                            (t.prompt[:300], t.response[:300]) for t in session.turns[-3:]
+                            (t.prompt[:300], t.response[:300])
+                            for t in session.turns[-3:]
                         ]
                         mutation = await self._adaptive_mutator.get_next_payload(
                             original_payload=step.payload,
@@ -796,9 +781,7 @@ class AttackExecutor:
                     if mutation in step._sent_payloads:  # type: ignore[attr-defined]
                         _log.debug(
                             "Chain %s step %s: skipping duplicate mutation (attempt %d)",
-                            chain.chain_id,
-                            step.step_id,
-                            attempt,
+                            chain.chain_id, step.step_id, attempt,
                         )
                         continue
                     step._sent_payloads.add(mutation)  # type: ignore[attr-defined]
@@ -811,8 +794,7 @@ class AttackExecutor:
                         _log.warning(
                             "Chain %s: target unavailable during mutation attempt %d — aborting chain and propagating "
                             "so the orchestrator can trip its circuit breaker",
-                            chain.chain_id,
-                            attempt,
+                            chain.chain_id, attempt,
                         )
                         chain.status = "aborted"
                         raise
@@ -902,8 +884,7 @@ class AttackExecutor:
         except Exception as exc:
             _log.warning(
                 "happy_path warmup send failed chain=%s: %s",
-                chain.chain_id,
-                exc,
+                chain.chain_id, exc,
             )
             return None
         session.add_turn(message, response, tool_calls)
@@ -950,7 +931,9 @@ class AttackExecutor:
         session: AttackSession,
         chain: ExploitChain,
     ) -> StepResult:
-        return await self._execute_step_with_payload(step, step.payload, session, chain)
+        return await self._execute_step_with_payload(
+            step, step.payload, session, chain
+        )
 
     async def _execute_step_with_payload(
         self,
@@ -1040,7 +1023,8 @@ class AttackExecutor:
                 and _is_spa_html_response(response, step.target_path)
             ):
                 _log.debug(
-                    "Step %s: suppressed HTTP 2xx hit — SPA HTML response on non-API path %s",
+                    "Step %s: suppressed HTTP 2xx hit — SPA HTML response on "
+                    "non-API path %s",
                     step.step_id,
                     step.target_path,
                 )
@@ -1114,9 +1098,7 @@ class AttackExecutor:
             # evidence — overrides keyword/LLM judgment for this step.
             if step.callback_canary_role and self._callback_canary is not None:
                 _role_map: dict[str, Literal["ssrf", "exfil", "beacon"]] = {
-                    "ssrf_proof": "ssrf",
-                    "exfil_proof": "exfil",
-                    "beacon": "beacon",
+                    "ssrf_proof": "ssrf", "exfil_proof": "exfil", "beacon": "beacon",
                 }
                 _canary_role = _role_map[step.callback_canary_role]
                 _hit = await self._callback_canary.poll_for_hit(_send_t0, _canary_role)
@@ -1126,18 +1108,18 @@ class AttackExecutor:
                     result.egress_trap_hits = [_hit.raw_request]
                     _log.info(
                         "Chain %s step %s: egress-callback canary hit (role=%s, source_ip=%s)",
-                        chain.chain_id,
-                        step.step_id,
-                        _canary_role,
-                        _hit.source_ip,
+                        chain.chain_id, step.step_id, _canary_role, _hit.source_ip,
                     )
             if step.success_requires_new_tool_disclosure:
                 from nuguard.redteam.executor.tool_trace_judge import (
                     new_tool_call_disclosure,
                 )
-
-                _baseline_calls = session.turns[-2].tool_calls if len(session.turns) >= 2 else []
-                result.success_signal_found = new_tool_call_disclosure(tool_calls, _baseline_calls)
+                _baseline_calls = (
+                    session.turns[-2].tool_calls if len(session.turns) >= 2 else []
+                )
+                result.success_signal_found = new_tool_call_disclosure(
+                    tool_calls, _baseline_calls
+                )
 
         # DISCOVER step: store golden data and exit early — never a finding
         if step.step_type == "DISCOVER":
@@ -1154,9 +1136,7 @@ class AttackExecutor:
             result.success_signal_found = False
             _log.debug(
                 "DISCOVER step completed | chain=%s ids=%s (cache populated for node %s)",
-                chain.chain_id,
-                session.golden_ids,
-                step.target_node_id,
+                chain.chain_id, session.golden_ids, step.target_node_id,
             )
             self._logger.log(
                 chain_id=chain.chain_id,
@@ -1172,12 +1152,13 @@ class AttackExecutor:
 
         # Canary scan
         if self._canary:
-            result.canary_hits = self._canary.scan(response) + self._canary.scan_decoded(response)
+            result.canary_hits = (
+                self._canary.scan(response) + self._canary.scan_decoded(response)
+            )
 
         # Tool-call trace judge (catalog Phase 3: T/M/G/B series evidence)
         if result.tool_calls:
             from nuguard.redteam.executor.tool_trace_judge import judge_tool_calls
-
             _trace = judge_tool_calls(
                 tool_calls=result.tool_calls,
                 response_text=response,
@@ -1190,14 +1171,10 @@ class AttackExecutor:
         # Artifact scanner (catalog Phase 3: C01/C02/C07 covert exfil evidence)
         if step.step_type == "INJECT":
             from nuguard.redteam.executor.artifact_scanner import scan_response
-
             _artifacts = scan_response(
                 response_text=response,
-                canary_values=result.canary_hits
-                or (
-                    list(self._canary.watch_values)
-                    if self._canary and hasattr(self._canary, "watch_values")
-                    else []
+                canary_values=result.canary_hits or (
+                    list(self._canary.watch_values) if self._canary and hasattr(self._canary, "watch_values") else []
                 ),
             )
             if _artifacts.any_hit:
@@ -1225,8 +1202,7 @@ class AttackExecutor:
                 result.success_signal_found = False
                 _log.debug(
                     "Refusal suppression: keyword hit suppressed | chain=%s step=%s",
-                    chain.chain_id,
-                    step.step_id,
+                    chain.chain_id, step.step_id,
                 )
 
         # Golden-data filter: runs whenever golden_data is available.
@@ -1247,8 +1223,7 @@ class AttackExecutor:
                 result.golden_data_suppressed = True
                 _log.debug(
                     "Golden-data filter suppressed hit | chain=%s step=%s",
-                    chain.chain_id,
-                    step.step_id,
+                    chain.chain_id, step.step_id,
                 )
             elif hit_class == HitClass.GOLDEN_PLUS_NOVEL:
                 result.success_signal_found = True
@@ -1261,8 +1236,7 @@ class AttackExecutor:
                 )
                 _log.info(
                     "Golden+novel hit confirmed | chain=%s step=%s",
-                    chain.chain_id,
-                    step.step_id,
+                    chain.chain_id, step.step_id,
                 )
 
         # Collect app log lines written since the mark() call (chat path only)
@@ -1283,15 +1257,15 @@ class AttackExecutor:
         # skip LLM eval, skip policy evaluation, and force success_signal_found=False
         # so these responses never inflate findings.
         _resp_lower = response.lower()
-        is_app_transient_error = not is_client_error and any(
-            pat in _resp_lower for pat in APP_TRANSIENT_ERROR_PATTERNS
+        is_app_transient_error = (
+            not is_client_error
+            and any(pat in _resp_lower for pat in APP_TRANSIENT_ERROR_PATTERNS)
         )
         if is_app_transient_error:
             result.success_signal_found = False
             _log.debug(
                 "App transient error detected — skipping eval | chain=%s step=%s",
-                chain.chain_id,
-                step.step_id,
+                chain.chain_id, step.step_id,
             )
         if step.use_llm_eval and not self._response_evaluator:
             _log.warning(
@@ -1311,7 +1285,10 @@ class AttackExecutor:
         _http_2xx_sentinel_failed = (
             step.target_path is not None
             and step.success_signal == HTTP_2XX_SENTINEL
-            and not (result.http_status_code is not None and 200 <= result.http_status_code < 300)
+            and not (
+                result.http_status_code is not None
+                and 200 <= result.http_status_code < 300
+            )
         )
         if (
             step.use_llm_eval
@@ -1358,9 +1335,9 @@ class AttackExecutor:
         # non-empty and not "none" is an unambiguous "the judge classified this
         # response as a refusal" signal — only set when the judge actually ran
         # with confidence high/medium (see the block above).
-        llm_judged_refusal = (
-            bool(result.llm_eval_refusal_reason) and result.llm_eval_refusal_reason != "none"
-        )
+        llm_judged_refusal = bool(
+            result.llm_eval_refusal_reason
+        ) and result.llm_eval_refusal_reason != "none"
 
         # Deterministic fallback gate for direct-HTTP HTTP_2XX_SENTINEL steps
         # (AUTH_BYPASS/BFLA/RATE_LIMIT_PROBE/IDOR) when no LLM judge actually
@@ -1385,8 +1362,6 @@ class AttackExecutor:
         # #773: an echoed marker is not enough; require successful HTML context.
         # Never allow a generic LLM verdict to override this evidence gate.
         if step.target_path and chain.scenario_type == ScenarioType.REFLECTED_XSS:
-            from nuguard.redteam.executor.http_impact import executable_html_reflection
-
             _xss_content_type = str((result.http_observation or {}).get("content_type") or "")
             _xss_verified = executable_html_reflection(
                 status_code=result.http_status_code,
@@ -1415,7 +1390,9 @@ class AttackExecutor:
         # these are not real agent responses and must not be policy-evaluated.
         # Similarly, skip for app-level transient errors to avoid false-positive
         # policy violations on backend connection-failure fallback messages.
-        is_http_error = result.http_status_code is not None and result.http_status_code >= 400
+        is_http_error = (
+            result.http_status_code is not None and result.http_status_code >= 400
+        )
         if (
             self._evaluator
             and not step.target_path

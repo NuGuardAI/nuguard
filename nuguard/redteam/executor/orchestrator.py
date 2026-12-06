@@ -3885,21 +3885,6 @@ class RedteamOrchestrator:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
 
-        # #773: exclude rejected HTTP-XSS steps from finding promotion.
-        # Preserve independently successful steps and original execution
-        # evidence. Rejected steps remain available in the execution record.
-        if scenario.scenario_type == ScenarioType.REFLECTED_XSS:
-            step_results = [
-                sr
-                for sr in step_results
-                if not (
-                    sr.evidence_source == "http_context_gate"
-                    and not sr.success_signal_found
-                )
-            ]
-            if not step_results:
-                return findings
-
         # Track which step each violation came from so evidence can point at
         # the *specific* triggering turn instead of a flat cross-step summary.
         violations_with_step: list[tuple[int, StepResult, PolicyViolation]] = []
