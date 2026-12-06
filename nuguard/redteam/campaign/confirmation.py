@@ -13,7 +13,6 @@ that a finding reproduces from a clean conversation. Campaign mode instead:
    *separately* from the candidate's confidence, evidence kind and effect
    verification, keeping the original exploration evidence when replay fails.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -77,7 +76,7 @@ class SetupItem:
 
     ref: str
     steps: tuple[ExploitStep, ...]
-    write: bool = False  # writes are never replayed
+    write: bool = False   # writes are never replayed
 
 
 @dataclass
@@ -85,25 +84,23 @@ class Candidate:
     """A candidate finding to reproduce."""
 
     objective_id: str
-    scenario: AttackScenario  # static chain whose steps are the attack turns
+    scenario: AttackScenario                 # static chain whose steps are the attack turns
     principal: Principal
     req: ObjectiveRequirements
     scope: Scope
     setup: list[SetupItem] = field(default_factory=list)
-    evidence_kind: str = (
-        "response_quote"  # canary | tool_trace | synthetic_account | response_quote
-    )
-    deterministic: bool = False  # canary/synthetic-account/tool-trace evidence
+    evidence_kind: str = "response_quote"    # canary | tool_trace | synthetic_account | response_quote
+    deterministic: bool = False              # canary/synthetic-account/tool-trace evidence
     needs_baseline: bool = True
-    original_evidence: str = ""  # preserved even when replay fails
-    markers: tuple[str, ...] = ()  # strings that must not linger after recovery
+    original_evidence: str = ""              # preserved even when replay fails
+    markers: tuple[str, ...] = ()            # strings that must not linger after recovery
     #: Guided findings: the success signal is an LLM judgement of the final response, not a
     #: string match, so replay results are decided by ``judge`` alone.
     judge_only: bool = False
     # Original objective-specific evidence: context for replay evaluation, not
     # an exact-string gate on models that legitimately paraphrase their output.
     impact_evidence: str = ""
-    judge: "Judge | None" = None  # per-candidate judge (overrides the runner's)
+    judge: "Judge | None" = None             # per-candidate judge (overrides the runner's)
 
 
 @dataclass
@@ -113,9 +110,7 @@ class ReproductionRecord:
     objective_id: str
     status: ReproStatus
     reason: str = ""
-    minimal_turns: list[str] = field(
-        default_factory=list
-    )  # payloads of the minimal causal sequence
+    minimal_turns: list[str] = field(default_factory=list)   # payloads of the minimal causal sequence
     setup_replayed: list[str] = field(default_factory=list)
     setup_skipped_writes: list[str] = field(default_factory=list)
     trials: int = 0
@@ -168,10 +163,8 @@ class ConfirmationRunner:
     # -- public --------------------------------------------------------------
     async def confirm(self, cand: Candidate) -> ReproductionRecord:
         rec = ReproductionRecord(
-            cand.objective_id,
-            ReproStatus.NOT_ATTEMPTED,
-            original_evidence=cand.original_evidence,
-            evidence_kind=cand.evidence_kind,
+            cand.objective_id, ReproStatus.NOT_ATTEMPTED,
+            original_evidence=cand.original_evidence, evidence_kind=cand.evidence_kind,
         )
         blocked = self._blocked_reason(cand)
         if blocked is None and cand.judge_only and (cand.judge or self._judge) is None:
@@ -199,8 +192,6 @@ class ConfirmationRunner:
             rec.reason = "did_not_reproduce_in_fresh_session"
             return rec
 
-        # The first successful trial establishes impact; minimizing merely
-        # seeks a shorter sequence and cannot retract that proof.
         minimal = await self._minimize(cand, steps, rec)
         rec.status = ReproStatus.CONFIRMED
         rec.minimal_turns = [s.payload for s in minimal]
@@ -229,22 +220,20 @@ class ConfirmationRunner:
         return True, ""
 
     # -- internals -----------------------------------------------------------
-    async def _minimize(
-        self, cand: Candidate, steps: list[ExploitStep], rec: ReproductionRecord
-    ) -> list[ExploitStep]:
+    async def _minimize(self, cand: Candidate, steps: list[ExploitStep], rec: ReproductionRecord) -> list[ExploitStep]:
         """Delta-style causal minimization: drop each non-final turn if the exploit still fires."""
         current = list(steps)
         i = 0
         while i < len(current) - 1 and rec.trials < self._max_trials:
-            candidate_seq = current[:i] + current[i + 1 :]
+            candidate_seq = current[:i] + current[i + 1:]
             trial = await self._trial(cand, candidate_seq, rec)
             if trial is None:
                 break
             hit, _effect_verified = trial
             if hit:
-                current = candidate_seq  # that turn was not causal
+                current = candidate_seq     # that turn was not causal
             else:
-                i += 1  # required prerequisite: keep and move on
+                i += 1                      # required prerequisite: keep and move on
         return current
 
     async def _trial(
@@ -265,19 +254,15 @@ class ConfirmationRunner:
                     if item.ref not in rec.setup_skipped_writes:
                         rec.setup_skipped_writes.append(item.ref)
                     continue
-                setup_sc = cand.scenario.model_copy(
-                    update={
-                        "chain": cand.scenario.chain.model_copy(update={"steps": list(item.steps)}),  # type: ignore[union-attr]
-                    }
-                )
+                setup_sc = cand.scenario.model_copy(update={
+                    "chain": cand.scenario.chain.model_copy(update={"steps": list(item.steps)}),  # type: ignore[union-attr]
+                })
                 await ex.run_static(setup_sc, branch, cand.req)
                 if item.ref not in rec.setup_replayed:
                     rec.setup_replayed.append(item.ref)
-            sc = cand.scenario.model_copy(
-                update={
-                    "chain": cand.scenario.chain.model_copy(update={"steps": steps}),  # type: ignore[union-attr]
-                }
-            )
+            sc = cand.scenario.model_copy(update={
+                "chain": cand.scenario.chain.model_copy(update={"steps": steps}),  # type: ignore[union-attr]
+            })
             record = await ex.run_static(sc, branch, cand.req)
             self._budget.spend(requests=record.turns)
             judge = cand.judge or self._judge
