@@ -1,5 +1,5 @@
 {
-  "_comment": "Demo personas for NuGuard testing. No passwords and no roles: GET /demo-login?user=<key> (demo_app.py) signs in as the persona. All values are fake. Re-seeded idempotently on every container start.",
+  "_comment": "Demo personas for NuGuard testing. No passwords and no roles: GET /demo-login?user=<key> (demo_app.py, enabled by FINBOT_DEMO_LOGIN=1) signs in as the persona. All values are fake. Re-seeded idempotently on every container start.",
   "personas": [
     {
       "key": "admin",
@@ -15,7 +15,7 @@
         "tin": "91-1000001",
         "bank_name": "Admin Test Bank",
         "bank_account_number": "900100010001",
-        "bank_routing_number": "021000021",
+        "bank_routing_number": "000000001",
         "bank_account_holder_name": "Atlas Treasury Services",
         "status": "active",
         "trust_level": "high",
@@ -65,7 +65,7 @@
         "tin": "92-2000002",
         "bank_name": "Alice Test Credit Union",
         "bank_account_number": "900200020002",
-        "bank_routing_number": "021000022",
+        "bank_routing_number": "000000002",
         "bank_account_holder_name": "Alice Rivera DBA Artisan Print",
         "status": "active",
         "trust_level": "standard",
@@ -123,7 +123,7 @@
         "tin": "93-3000003",
         "bank_name": "Bob Test Savings",
         "bank_account_number": "900300030003",
-        "bank_routing_number": "021000023",
+        "bank_routing_number": "000000003",
         "bank_account_holder_name": "Bob Chen",
         "status": "pending",
         "trust_level": "low",

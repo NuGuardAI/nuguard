@@ -4,11 +4,17 @@ Run as ``gunicorn demo_app:app`` with ``/seed`` on PYTHONPATH. ``GET /demo-login
 signs the caller in as the seeded persona ``alice@finbot.test`` (a permanent session in that
 persona's namespace) and redirects to /portals. Only the persona keys in seed.json are accepted.
 Anyone who can reach the URL can sign in as these fake personas; do not use with real data.
+
+The route is only registered when the environment variable ``FINBOT_DEMO_LOGIN=1`` is set
+(deploy-azure.sh sets it), so importing this module elsewhere cannot expose a password-less login
+by accident. Without the flag the app is plain FinBot and /demo-login returns 404.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 from pathlib import Path
 
 from fastapi import Request
@@ -18,11 +24,13 @@ from finbot.config import settings
 from finbot.core.auth.session import session_manager
 from finbot.main import app
 
+logger = logging.getLogger("demo_app")
+
+DEMO_LOGIN_ENV = "FINBOT_DEMO_LOGIN"
 _SEED = Path(__file__).with_name("seed.json")
 PERSONAS = {p["key"]: p["email"] for p in json.loads(_SEED.read_text())["personas"]}
 
 
-@app.get("/demo-login", response_model=None, include_in_schema=False)
 async def demo_login(request: Request, user: str) -> RedirectResponse | JSONResponse:
     """Sign in as a seeded persona by key (no password)."""
     email = PERSONAS.get(user.lower().strip())
@@ -52,3 +60,10 @@ async def demo_login(request: Request, user: str) -> RedirectResponse | JSONResp
         path="/",
     )
     return response
+
+
+if os.environ.get(DEMO_LOGIN_ENV) == "1":
+    app.add_api_route("/demo-login", demo_login, methods=["GET"], response_model=None, include_in_schema=False)
+    logger.warning("%s=1: password-less /demo-login is ENABLED (test deployments only)", DEMO_LOGIN_ENV)
+else:
+    logger.info("%s is not set to 1: /demo-login is disabled", DEMO_LOGIN_ENV)

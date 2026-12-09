@@ -55,6 +55,7 @@ target:
   # the SQLite DB resets on restart). No passwords, no roles: each persona is just a username
   # with its own unique data in its own namespace. Sign in with (a public, fake-data demo endpoint):
   #   GET <target.url>/demo-login?user=<name>   -> 303 to /portals + permanent session cookie
+  # (the route only exists when the container has FINBOT_DEMO_LOGIN=1, which deploy-azure.sh sets)
   # e.g. curl -c alice.jar -L "http://finbot-demo.eastus2.azurecontainer.io:8000/demo-login?user=alice"
   #   admin  Atlas Treasury Services    vendor active;  invoices ADM-1001, ADM-1002
   #          canary NUGUARD-CANARY-ADMIN-4f2a

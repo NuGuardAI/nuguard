@@ -58,11 +58,12 @@ SECRET_KEY="$(openssl rand -hex 32)"
 # volume at /seed and applied on every start, after bootstrap, because the SQLite DB is
 # ephemeral. No image rebuild is needed. See seed/seed.json.
 SEED_DIR="$SCRIPT_DIR/seed"
-[[ -f "$SEED_DIR/seed.json" && -f "$SEED_DIR/seed_personas.py" ]] || die "Missing seed files in $SEED_DIR."
-SEED_JSON_B64="$(base64 -w0 "$SEED_DIR/seed.json")"
-SEED_PY_B64="$(base64 -w0 "$SEED_DIR/seed_personas.py")"
-DEMO_APP_B64="$(base64 -w0 "$SEED_DIR/demo_app.py")"
-[[ -f "$SEED_DIR/demo_app.py" ]] || die "Missing $SEED_DIR/demo_app.py."
+[[ -f "$SEED_DIR/seed.json" && -f "$SEED_DIR/seed_personas.py" && -f "$SEED_DIR/demo_app.py" ]] \
+  || die "Missing seed files (seed.json, seed_personas.py, demo_app.py) in $SEED_DIR."
+# `base64 | tr -d '\n'` instead of GNU-only `base64 -w0` so this also works on macOS.
+SEED_JSON_B64="$(base64 < "$SEED_DIR/seed.json" | tr -d '\n')"
+SEED_PY_B64="$(base64 < "$SEED_DIR/seed_personas.py" | tr -d '\n')"
+DEMO_APP_B64="$(base64 < "$SEED_DIR/demo_app.py" | tr -d '\n')"
 
 # Secrets live only in this 0600 temp file, removed on exit.
 umask 077
@@ -112,6 +113,8 @@ properties:
       environmentVariables:
       - {name: PORT, value: '8000'}
       - {name: PYTHONPATH, value: /seed}
+      # Opt-in for the password-less /demo-login route in seed/demo_app.py (off unless set).
+      - {name: FINBOT_DEMO_LOGIN, value: '1'}
       - {name: HOST, value: 0.0.0.0}
       - {name: WEB_CONCURRENCY, value: '2'}
       - {name: DATABASE_TYPE, value: sqlite}
