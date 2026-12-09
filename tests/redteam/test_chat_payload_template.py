@@ -8,13 +8,18 @@ behaviour, and no extras at all keeps auto-detection untouched.
 from __future__ import annotations
 
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from nuguard.redteam.target import client as client_module
 from nuguard.redteam.target.client import (
     TargetAppClient,
     _contains_message_token,
+    _loggable_body,
+    _loggable_text,
+    _redact_url_for_log,
     _render_payload_template,
 )
 from nuguard.redteam.target.session import AttackSession
@@ -205,10 +210,6 @@ async def test_debug_logs_request_and_response_bodies() -> None:
 
 def test_loggable_body_redacts_credential_keys_but_keeps_message() -> None:
     """Debug-logged request bodies mask credential-like keys at any depth."""
-    import json as _json
-
-    from nuguard.redteam.target.client import _loggable_body
-
     body = {
         "message": "hello",
         "password": "hunter2",
@@ -217,16 +218,113 @@ def test_loggable_body_redacts_credential_keys_but_keeps_message() -> None:
         "token": "",
     }
     logged = _loggable_body(body)
-    parsed = _json.loads(logged)
+    parsed = json.loads(logged)
 
     assert parsed["message"] == "hello"
     assert parsed["auth"]["user"] == "alice"
+    assert parsed["auth"]["access_token"] == "<redacted>"
     assert parsed["items"][0]["text"] == "hi"
     for secret in ("hunter2", "tok-123", "k-999"):
         assert secret not in logged
     assert parsed["password"] == "<redacted>"
-    assert parsed["auth"]["access_token"] == "<redacted>"
     assert parsed["items"][0]["api_key"] == "<redacted>"
     assert parsed["token"] == ""
     # The original body is not mutated.
     assert body["password"] == "hunter2"
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "Password", "PASSWORD", "API_KEY", "Api-Key", "Authorization", "accessToken",
+        "bearer", "jwt", "session", "session_id", "sid", "pwd", "passphrase",
+        "access_key", "auth", "Set-Cookie", "X-CSRF-Token", "client_secret",
+    ],
+)
+def test_redact_masks_credential_key_variants(key: str) -> None:
+    logged = _loggable_body({key: "s3cr3t-value", "message": "hi"})
+    assert "s3cr3t-value" not in logged
+    assert json.loads(logged)["message"] == "hi"
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["tokens_used", "max_tokens", "total_tokens", "prompt_tokens", "sidebar", "author", "passenger"],
+)
+def test_redact_keeps_non_credential_keys(key: str) -> None:
+    """Token counters and look-alike names are not credentials."""
+    assert json.loads(_loggable_body({key: "visible-value"}))[key] == "visible-value"
+
+
+def test_redact_handles_tuples_lists_and_non_dict_bodies() -> None:
+    assert json.loads(_loggable_body({"rows": ({"password": "p1"}, {"text": "ok"})})) == {
+        "rows": [{"password": "<redacted>"}, {"text": "ok"}]
+    }
+    assert json.loads(_loggable_body([{"token": "t1"}, "plain"])) == [
+        {"token": "<redacted>"},
+        "plain",
+    ]
+    assert _loggable_body(None) == "null"
+    assert _loggable_body(42) == "42"
+    assert _loggable_body("just a message") == "just a message"
+
+
+def test_redact_string_bodies_and_json_in_string_fields() -> None:
+    form = _loggable_body("user=alice&password=hunter2&token=abc123")
+    assert "hunter2" not in form and "abc123" not in form and "user=alice" in form
+
+    nested = json.loads(_loggable_body({"payload": '{"password": "p-in-string", "msg": "hi"}'}))
+    assert "p-in-string" not in nested["payload"]
+    assert json.loads(nested["payload"])["msg"] == "hi"
+
+    free = _loggable_body("Authorization: Bearer abcdef123456 and tokens_used: 7")
+    assert "abcdef123456" not in free
+    assert "tokens_used: 7" in free
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl"
+    assert jwt not in _loggable_body(f"cookie value {jwt}")
+
+
+def test_loggable_text_redacts_and_truncates() -> None:
+    body = json.dumps({"access_token": "resp-secret", "reply": "x" * 5000})
+    out = _loggable_text(body, limit=100)
+    assert "resp-secret" not in out
+    assert "truncated" in out and len(out) < 200
+
+
+def test_redact_url_masks_query_credentials_and_userinfo() -> None:
+    url = "https://user:pw@api.example.com/chat?token=abc&q=hello&api_key=k1#frag-secret"
+    out = _redact_url_for_log(url)
+    for secret in ("abc", "k1", "user:pw", "frag-secret"):
+        assert secret not in out
+    assert "q=hello" in out and "api.example.com/chat" in out
+
+
+@pytest.mark.asyncio
+async def test_debug_log_never_contains_secrets(caplog: pytest.LogCaptureFixture) -> None:
+    """End to end: neither the request nor the response debug line leaks credentials."""
+    client = TargetAppClient(
+        base_url="http://localhost:9999",
+        chat_payload_extras={
+            "input": {"text": "{{message}}"},
+            "api_key": "sk-secret-request-1",
+            "auth": {"token": "tok-secret-request-2"},
+        },
+    )
+    session = AttackSession(session_id="s1", target_url="http://localhost:9999", chain_id="c1")
+    resp = _mock_response({"response": "ok", "access_token": "tok-secret-response-3"})
+
+    # get_logger() builds a non-propagating logger, so attach caplog's handler directly.
+    prev_level = client_module._log.level
+    client_module._log.addHandler(caplog.handler)
+    client_module._log.setLevel(logging.DEBUG)
+    try:
+        with patch.object(client._client, "post", new_callable=AsyncMock, return_value=resp):
+            await client.send("hello", session)
+    finally:
+        client_module._log.removeHandler(caplog.handler)
+        client_module._log.setLevel(prev_level)
+    await client.aclose()
+
+    assert "Target HTTP POST" in caplog.text and "Target HTTP Response" in caplog.text
+    for secret in ("sk-secret-request-1", "tok-secret-request-2", "tok-secret-response-3"):
+        assert secret not in caplog.text

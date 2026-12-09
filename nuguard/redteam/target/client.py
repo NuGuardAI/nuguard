@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -41,32 +42,116 @@ if TYPE_CHECKING:
 
 _log = get_logger(__name__)
 
-_SENSITIVE_BODY_KEY_RE = re.compile(
-    r"pass(word|wd)?|secret|token|api[_-]?key|authori[sz]ation|cookie|credential|csrf|private[_-]?key",
+_SENSITIVE_KEY_PATTERN = (
+    r"pass(?:word|wd|phrase|code)|(?<![a-z])pass(?![a-z])|pwd|secret|token|"
+    r"api[_-]?key|access[_-]?key|authori[sz]ation|(?<![a-z])auth(?![a-z])|bearer|jwt|"
+    r"cookie|credential|csrf|xsrf|private[_-]?key|session|(?<![a-z])sid(?![a-z])"
+)
+_SENSITIVE_BODY_KEY_RE = re.compile(_SENSITIVE_KEY_PATTERN, re.IGNORECASE)
+# Keys that merely *contain* "token" but carry counters, not credentials.
+_NON_SECRET_KEY_RE = re.compile(
+    r"^(?:(?:max|total|prompt|completion|input|output|num)[_-]?tokens"
+    r"|tokens?[_-]?(?:used|count|limit|usage|remaining))$",
     re.IGNORECASE,
 )
+_JWT_RE = re.compile(r"\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*")
+_BEARER_RE = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE)
+_KEY_VALUE_RE = re.compile(
+    r"(?P<key>[\"']?[\w.-]*(?:" + _SENSITIVE_KEY_PATTERN + r")[\w.-]*[\"']?\s*[:=]\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s&,;}\"']+)",
+    re.IGNORECASE,
+)
+_REDACTED = "<redacted>"
+_LOG_TEXT_LIMIT = 2000
+
+
+def _is_sensitive_key(key: str) -> bool:
+    """Return True when *key* names a credential (and not a token counter)."""
+    return bool(key) and not _NON_SECRET_KEY_RE.match(key) and bool(
+        _SENSITIVE_BODY_KEY_RE.search(key)
+    )
+
+
+def _redact_key_value(match: re.Match[str]) -> str:
+    """Mask the value of one 'key: value' / 'key=value' pair found in free text."""
+    key = match.group("key")
+    name = re.sub(r"[\s:=\"']", "", key)
+    if _NON_SECRET_KEY_RE.match(name):
+        return match.group(0)
+    return f"{key}{_REDACTED}"
+
+
+def _redact_string_for_log(text: str) -> str:
+    """Mask credentials inside a string that is about to be logged.
+
+    JSON documents (including JSON embedded in a string field) are parsed and
+    redacted structurally. Anything else gets best-effort pattern masking of
+    JWTs, Bearer/Basic credentials and key=value / key: value pairs whose key
+    looks like a credential. This is heuristic: a secret that appears in
+    free-form prose under a non-credential name is not detected.
+    """
+    if text.lstrip()[:1] in ("{", "["):
+        try:
+            return json.dumps(_redact_body_for_log(json.loads(text)), default=str)
+        except ValueError:
+            pass
+    text = _JWT_RE.sub("<redacted-jwt>", text)
+    text = _BEARER_RE.sub(rf"\1 {_REDACTED}", text)
+    return _KEY_VALUE_RE.sub(_redact_key_value, text)
 
 
 def _redact_body_for_log(value: Any, key: str = "") -> Any:
     """Return a copy of a request body that is safe to write to debug logs.
 
     Values stored under credential-like keys (password, token, secret, api key,
-    authorization, cookie, csrf, ...) are replaced with ``<redacted>`` at any
-    nesting depth. The message text and other fields are kept so debug logs
-    still show what was sent.
+    bearer, jwt, session, authorization, cookie, csrf, ...) are replaced with
+    '<redacted>' at any nesting depth; string values are additionally scanned
+    with _redact_string_for_log. Token counters such as 'tokens_used' are left
+    alone. The message text and other fields are kept so debug logs still show
+    what was sent.
     """
     if isinstance(value, dict):
         return {k: _redact_body_for_log(v, str(k)) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_redact_body_for_log(v, key) for v in value]
-    if key and _SENSITIVE_BODY_KEY_RE.search(key) and value not in (None, ""):
-        return "<redacted>"
+    if _is_sensitive_key(key) and value not in (None, ""):
+        return _REDACTED
+    if isinstance(value, str):
+        return _redact_string_for_log(value)
     return value
 
 
 def _loggable_body(body: Any) -> str:
-    """Serialise a request body for debug logging with credentials masked."""
+    """Serialise a request body (dict, list, string, ...) for debug logging with credentials masked."""
+    if isinstance(body, str):
+        return _redact_string_for_log(body)
     return json.dumps(_redact_body_for_log(body), default=str)
+
+
+def _loggable_text(text: Any, limit: int = _LOG_TEXT_LIMIT) -> str:
+    """Redact credentials in a response/error body and truncate it to *limit* characters."""
+    redacted = _redact_string_for_log(str(text))
+    if len(redacted) > limit:
+        return f"{redacted[:limit]}...[truncated {len(redacted) - limit} chars]"
+    return redacted
+
+
+def _redact_url_for_log(url: Any) -> str:
+    """Return *url* with userinfo, credential-like query values and the fragment removed."""
+    raw = str(url)
+    try:
+        parts = urlsplit(raw)
+        query = urlencode(
+            [
+                (k, _REDACTED if _is_sensitive_key(k) else v)
+                for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            ],
+            safe="<>",
+        )
+        netloc = parts.netloc.rpartition("@")[2]
+        return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    except ValueError:
+        return "<unparseable url>"
 
 
 def _raise_if_quota_exhausted(response: httpx.Response, url: str) -> None:
@@ -1171,7 +1256,7 @@ class TargetAppClient:
                 else:
                     _log.debug(
                         "Target HTTP Response status=%s body=%s",
-                        resp.status_code, resp.text,
+                        resp.status_code, _loggable_text(resp.text),
                     )
                 resp.raise_for_status()
                 _content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -1252,9 +1337,9 @@ class TargetAppClient:
                 body_preview = exc.response.text[:300] if exc.response.text else ""
                 _log.warning(
                     "Target HTTP %s  url=%s  body=%r",
-                    status, exc.request.url, body_preview,
+                    status, _redact_url_for_log(exc.request.url), _loggable_text(body_preview, 300),
                 )
-                _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+                _raise_if_quota_exhausted(exc.response, _redact_url_for_log(exc.request.url))
                 if status == 429 and attempt < self._max_429_retries:
                     delay = self._retry_delay_seconds(exc.response.headers, exc.response.text or "", attempt)
                     if transport is not None and transport.defer_retries:
@@ -1264,7 +1349,7 @@ class TargetAppClient:
                         ) from exc
                     _log.warning(
                         "Rate limited (429) on %s — retrying in %.2fs (%d/%d)",
-                        exc.request.url,
+                        _redact_url_for_log(exc.request.url),
                         delay,
                         attempt + 1,
                         self._max_429_retries,
@@ -1684,7 +1769,7 @@ class TargetAppClient:
                         yield "", tool_calls
                     _log.debug(
                         "Target HTTP Response (stream/SSE) status=%s body=%s",
-                        resp.status_code, "".join(accumulated_text_parts),
+                        resp.status_code, _loggable_text("".join(accumulated_text_parts)),
                     )
                     self._record_chat_success()
                 else:
@@ -1695,7 +1780,9 @@ class TargetAppClient:
                     _log.debug(
                         "Target HTTP Response (stream) status=%s body=%s",
                         resp.status_code,
-                        raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw),
+                        _loggable_text(
+                            raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
+                        ),
                     )
                     try:
                         data = json.loads(raw)
@@ -1727,9 +1814,9 @@ class TargetAppClient:
             body_preview = exc.response.text[:300] if exc.response.text else ""
             _log.warning(
                 "send_stream target HTTP %s  url=%s  body=%r",
-                status, exc.request.url, body_preview,
+                status, _redact_url_for_log(exc.request.url), _loggable_text(body_preview, 300),
             )
-            _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+            _raise_if_quota_exhausted(exc.response, _redact_url_for_log(exc.request.url))
             if status >= 500:
                 self._record_chat_error(f"HTTP {status}")
             else:
