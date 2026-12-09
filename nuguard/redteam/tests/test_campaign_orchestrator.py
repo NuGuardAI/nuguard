@@ -278,9 +278,9 @@ async def test_rate_limit_429_after_policy_limit_is_still_a_finding() -> None:
 @pytest.mark.asyncio
 @respx.mock
 async def test_rate_limit_probe_429_registers_endpoint_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
-    from nuguard.redteam.campaign.transport.health import HealthRegistry, TransportOutcome
+    from nuguard.redteam.campaign.transport.health import HealthKey, HealthRegistry, TransportOutcome
 
-    calls: list[tuple[HealthRegistry, object, TransportOutcome, float | None]] = []
+    calls: list[tuple[HealthRegistry, HealthKey, TransportOutcome, float | None]] = []
     real_record = HealthRegistry.record
 
     def spy(self, key, outcome, **kw):  # type: ignore[no-untyped-def]
