@@ -212,6 +212,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         PromptTSAdapter,
         VercelAISDKTSAdapter,
     )
+    from .typescript.mcp import MCPTypeScriptAdapter
 
     adapters: list[FrameworkAdapter] = [
         # Data classification (Python models — Pydantic, SQLAlchemy, dataclasses)
@@ -253,6 +254,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         DatastoreTSAdapter(),
         PromptTSAdapter(),
         NestJSAdapter(),
+        MCPTypeScriptAdapter(),
         NestJSAuthTSAdapter(),
         NestJSToolDIAdapter(),
         AgnoTSAdapter(),

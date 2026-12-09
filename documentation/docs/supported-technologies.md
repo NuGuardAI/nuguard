@@ -126,6 +126,18 @@ Where schema or model definitions are available, NuGuard also records classified
 
 Dependency discovery covers Python (`pyproject.toml`, `requirements*.txt`, `setup.cfg`), npm (`package.json`), .NET/NuGet (`*.csproj`, `packages.config`, `Directory.Packages.props`), Java/Maven/Gradle (`pom.xml`, `build.gradle`, `build.gradle.kts`, version catalogs), and Go (`go.mod`, `go.sum`). See the [AI-SBOM Schema](sbom-schema.md#supported-dependency-manifests) for the normalized dependency shape.
 
+## Personal Agent Protocol (Poppy)
+
+`nuguard sbom generate` inventories local `.well-known/poppy.json` manifests,
+including declared company-agent protocols, APIs, OAuth issuers and scope names,
+web and task endpoints, and extension names. It also reports literal discovery
+route registrations and Poppy session or approval header accesses in Python,
+TypeScript, JavaScript, and Go. TypeScript MCP SDK server and client instances
+and directly registered MCP tools appear in the same inventory.
+
+Manifest entries are declarations. Discovery is offline and does not verify that
+the declared services are deployed or that their authorization controls work.
+
 ## Live target protocols
 
 The sections above describe what a scan recognizes in source and configuration. `nuguard behavior` and `nuguard redteam` also send test traffic to a running application. This table lists the protocols they can use. A protocol that a scan detects but that isn't supported here shows up in the AI-SBOM, but NuGuard can't send test traffic to it yet.
