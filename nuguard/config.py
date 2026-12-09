@@ -393,8 +393,20 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
         flat["redteam_ci_api_spot_checks"] = int(redteam["ci_api_spot_checks"])
     if "similar_miss_threshold" in redteam:
         flat["redteam_similar_miss_threshold"] = int(redteam["similar_miss_threshold"])
+    rate_limit_policy = redteam.get("rate_limit_policy", {}) or {}
+    if isinstance(rate_limit_policy, dict):
+        if rate_limit_policy.get("max_requests") is not None:
+            flat["redteam_rate_limit_max_requests"] = int(rate_limit_policy["max_requests"])
+        if rate_limit_policy.get("window_seconds") is not None:
+            flat["redteam_rate_limit_window_seconds"] = float(rate_limit_policy["window_seconds"])
     if "universal_safety_probes" in redteam:
         flat["redteam_universal_safety_probes"] = bool(redteam["universal_safety_probes"])
+    if "multimodal_scenarios" in redteam:
+        _mm = redteam["multimodal_scenarios"]
+        # Unquoted YAML on/off parse as booleans (YAML 1.1); map them back.
+        if isinstance(_mm, bool):
+            _mm = "on" if _mm else "off"
+        flat["redteam_multimodal_scenarios"] = str(_mm).strip().lower()
     if isinstance(redteam.get("workflows"), list):
         flat["redteam_workflows"] = list(redteam["workflows"])
     if "workflow_templates" in redteam:
@@ -528,6 +540,19 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
         flat["redteam_eval_llm_api_key"] = redteam_eval_llm["api_key"]
     if redteam_eval_llm.get("api_base") is not None:
         flat["redteam_eval_llm_api_base"] = redteam_eval_llm["api_base"]
+
+    # Optional multimodal model overrides.
+    multimodal = redteam.get("multimodal", {}) or {}
+    if not isinstance(multimodal, dict):
+        raise ValueError("redteam.multimodal must be a mapping")
+
+    for key in (
+        "image_model",
+        "speech_model",
+        "eval_model",
+    ):
+        if multimodal.get(key) is not None:
+            flat[f"redteam_multimodal_{key}"] = multimodal[key]
 
     # Behavior section — shared target block keys are the baseline; behavior.* overrides them
     if "behavior" in data or (
@@ -1182,6 +1207,26 @@ class RedteamFindingTriggers(BaseModel):
         )
 
 
+class RedteamRateLimitPolicy(BaseModel):
+    """Expected application rate-limit policy for direct-HTTP rate-limit probes.
+
+    Describes what the *application* is supposed to enforce: at most
+    ``max_requests`` per ``window_seconds``. It is separate from scanner safety
+    budgets (``concurrency``, ``turn_delay_seconds``, ``scenario_delay_seconds``),
+    which only bound how hard NuGuard itself hits the target. Without a policy a
+    rate-limit probe can only end inconclusive or defended, never a finding.
+    """
+
+    max_requests: int = Field(
+        ge=1,
+        description="Requests the application allows per window (yaml: redteam.rate_limit_policy.max_requests).",
+    )
+    window_seconds: float = Field(
+        gt=0,
+        description="Length of the enforcement window in seconds (yaml: redteam.rate_limit_policy.window_seconds).",
+    )
+
+
 class NuGuardConfig(BaseSettings):
     """Resolved nuguard configuration.
 
@@ -1191,7 +1236,7 @@ class NuGuardConfig(BaseSettings):
 
     # ------------------------------------------------------------------ LLM
     litellm_model: str = Field(
-        default="gemini/gemini-2.0-flash",
+        default="gemini/gemini-3.6-flash",
         description="LiteLLM model string (yaml: llm.model).",
     )
     litellm_api_key: str | None = Field(
@@ -1607,6 +1652,15 @@ class NuGuardConfig(BaseSettings):
             "false for domain apps (e.g. finance) where these probes are low-signal."
         ),
     )
+    redteam_multimodal_scenarios: Literal["auto", "on", "off"] = Field(
+        default="auto",
+        description=(
+            "Multimodal injection scenarios (image, PDF, voice): 'auto' generates "
+            "them only when the SBOM shows that modality, 'on' always generates "
+            "them, 'off' never does (yaml: redteam.multimodal_scenarios, "
+            "cli: --multimodal)."
+        ),
+    )
     redteam_hard_refusal_abort_turns: int = Field(
         default=5,
         description=(
@@ -1891,6 +1945,24 @@ class NuGuardConfig(BaseSettings):
             "(yaml: redteam.credentials)."
         ),
     )
+    redteam_rate_limit_max_requests: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Requests the application is expected to allow per window; with "
+            "window_seconds it forms the expected rate-limit policy used to judge "
+            "rate-limit probes. Unset = policy unknown, so probes never report a "
+            "violation (yaml: redteam.rate_limit_policy.max_requests)."
+        ),
+    )
+    redteam_rate_limit_window_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Length in seconds of the expected rate-limit window "
+            "(yaml: redteam.rate_limit_policy.window_seconds)."
+        ),
+    )
     redteam_trigger_canary_hits: bool = Field(
         default=True,
         description=(
@@ -1998,6 +2070,50 @@ class NuGuardConfig(BaseSettings):
             "(yaml: redteam.llm.api_base, env: NUGUARD_REDTEAM_LLM_API_BASE)."
         ),
     )
+    redteam_multimodal_image_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL",
+            "redteam_multimodal_image_model",
+        ),
+        description="Optional multimodal image generation model.",
+    )
+    redteam_multimodal_speech_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL",
+            "redteam_multimodal_speech_model",
+        ),
+        description="Optional multimodal speech generation model.",
+    )
+    redteam_multimodal_eval_model: str | None = Field(
+        default=None,
+        min_length=1,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL",
+            "redteam_multimodal_eval_model",
+        ),
+        description="Optional multimodal evaluation model.",
+    )
+
+    @field_validator(
+        "redteam_multimodal_image_model",
+        "redteam_multimodal_speech_model",
+        "redteam_multimodal_eval_model",
+    )
+    @classmethod
+    def _validate_multimodal_model(
+        cls, value: str | None
+    ) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Multimodal model cannot be blank")
+        return value
+
     redteam_eval_llm_model: str | None = Field(
         default=None,
         validation_alias=AliasChoices("NUGUARD_REDTEAM_EVAL_LLM_MODEL", "redteam_eval_llm_model"),
@@ -2240,6 +2356,30 @@ class NuGuardConfig(BaseSettings):
                 "campaign.campaign_warmup: false."
             )
         return self
+
+    @model_validator(mode="after")
+    def _validate_rate_limit_policy(self) -> "NuGuardConfig":
+        """Both policy keys or neither: a half-set policy is a configuration error."""
+        has_max = self.redteam_rate_limit_max_requests is not None
+        has_window = self.redteam_rate_limit_window_seconds is not None
+        if has_max != has_window:
+            raise ValueError(
+                "redteam.rate_limit_policy needs both max_requests and window_seconds "
+                "(or neither)."
+            )
+        return self
+
+    def resolved_redteam_rate_limit_policy(self) -> RedteamRateLimitPolicy | None:
+        """Expected application rate-limit policy, or None when not configured."""
+        if (
+            self.redteam_rate_limit_max_requests is None
+            or self.redteam_rate_limit_window_seconds is None
+        ):
+            return None
+        return RedteamRateLimitPolicy(
+            max_requests=self.redteam_rate_limit_max_requests,
+            window_seconds=self.redteam_rate_limit_window_seconds,
+        )
 
     def resolved_redteam_finding_triggers(self) -> RedteamFindingTriggers:
         """Build trigger controls from resolved redteam configuration."""
