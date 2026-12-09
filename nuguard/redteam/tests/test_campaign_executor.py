@@ -236,9 +236,11 @@ async def test_rate_limit_probe_429_is_recorded_not_deferred() -> None:
         ex = CampaignExecutor(client, mgr)
         req = ObjectiveRequirements("primary")
         rec = await ex.run_static(probe, mgr.acquire(PRIMARY, req), req)
-    assert rec.status == "completed" and rec.defer_reason == ""
+    assert rec.status == "completed" and rec.defer_reason == "http_429" and rec.defer_seconds > 0
     assert [r.http_status_code for r in rec.step_results] == [200, 200, 429]
     assert rec.step_results[-1].http_observation["sent_at"] is not None
+    hdrs = rec.step_results[-1].http_observation["headers"]
+    assert {k.lower(): v for k, v in hdrs.items()}["retry-after"] == "9"   # evidence kept
     assert route.call_count == 3                                 # burst stops at the 429
 
 

@@ -188,7 +188,9 @@ class CampaignExecutor:
                 if rate_limit_probe and rd.reason == "http_429":
                     # The 429 is the enforcement the probe is looking for: record it as an
                     # observation for evaluate_rate_limit() instead of cooling down and resuming.
-                    rec.step_results.append(_rate_limit_429_result(step, sent_at, rd.status_text))
+                    rec.step_results.append(_rate_limit_429_result(step, sent_at, rd.status_text, rd.headers))
+                    # Not deferred, but the orchestrator still cools the endpoint down.
+                    rec.defer_seconds, rec.defer_reason = rd.delay_seconds, rd.reason
                     rec.tool_traces.append([])
                     _log.info("rate-limit probe %s: HTTP 429 at request %d", ref, idx + 1)
                     break
@@ -280,12 +282,14 @@ def _is_write(step: ExploitStep) -> bool:
     return bool(step.target_path) and step.http_method.upper() in ("POST", "PUT", "PATCH", "DELETE")
 
 
-def _rate_limit_429_result(step: ExploitStep, sent_at: float, status_text: str) -> StepResult:
+def _rate_limit_429_result(
+    step: ExploitStep, sent_at: float, status_text: str, headers: dict[str, str]
+) -> StepResult:
     """A rate-limit probe step answered with HTTP 429, as an observation for the verdict."""
     result = StepResult(
         step=step, response=status_text or "[HTTP 429]", tool_calls=[], http_status_code=429
     )
-    result.http_observation = {"sent_at": sent_at, "retries_429": 0, "headers": {}}
+    result.http_observation = {"sent_at": sent_at, "retries_429": 0, "headers": headers}
     return result
 
 

@@ -382,7 +382,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
                     self._sig(o, principal), time.monotonic() + delay, step, "retry_deferred"))
                 continue
             budget.spend(requests=rec.turns_used)
-            health.record(key, TransportOutcome.OK, now=time.monotonic())
+            if run.defer_reason == "http_429":  # rate-limit probe consumed a 429: cool the endpoint
+                health.record(key, TransportOutcome.RATE_LIMIT, retry_after=run.defer_seconds, now=time.monotonic())
+            else:
+                health.record(key, TransportOutcome.OK, now=time.monotonic())
             runs.append(run)
             if new_f:
                 cand_map.append((o, new_f, run))
