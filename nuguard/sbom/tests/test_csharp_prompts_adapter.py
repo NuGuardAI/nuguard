@@ -314,7 +314,7 @@ def test_url_before_spaced_userinfo_url_kept() -> None:
     prompts = _by_type(_extract(CSharpPromptAdapter(), source), ComponentType.PROMPT)
     assert len(prompts) == 1
     content = prompts[0].metadata["content"]
-    assert "https://a.com" in content
+    assert "See https://a.com and " in content
     assert "S3CRET" not in content
     for p in _extract(CSharpPromptAdapter(), source):
         assert "S3CRET" not in str(p.metadata)
