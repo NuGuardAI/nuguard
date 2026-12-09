@@ -271,6 +271,8 @@ def _three():
         "Critical infrastructure access is exposed through high-level tooling.",
         "There are no critical findings, but two high-severity weaknesses remain.",
         "Low-latency probing reached 5 tools across 2 agents.",
+        "1 issue stands out among the findings.",
+        "A single issue stands out.",
     ],
 )
 def test_supported_prose_with_numbers_or_severity_words_is_preserved(prose):

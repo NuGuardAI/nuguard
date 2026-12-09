@@ -64,7 +64,9 @@ _SEV_COUNT_RES = (
     re.compile(rf"\b{_NUM}\s+({_SEV}){_QUALIFIER}[\s-]+{_NOUN}\b"),
     re.compile(rf"\b{_NUM}\s+({_SEV})(?=\s*(?:[,.;:)]|and\b|or\b|$))"),
 )
-# "<N> findings" (an overall total claim).
+# "<N> findings" (an overall total claim). Deliberately not tied to findings
+# alone: "3 issues in the auth tool" also matches, and such a summary falls back
+# to the canonical template. That is the accepted, conservative trade-off.
 _TOTAL_COUNT_RE = re.compile(rf"\b{_NUM}\s+{_NOUN}\b")
 # "several/multiple/many/numerous [<severity>] findings" implies at least two.
 _VAGUE_RE = re.compile(
@@ -147,8 +149,9 @@ def _stated_counts_conflict(lower: str, counts: dict[str, int], total: int) -> b
                 return True
     for match in _TOTAL_COUNT_RE.finditer(lower):
         token = match.group(1)
-        # "one issue stands out" is an idiom, not a total claim.
-        if token != "one" and _to_int(token) != total:
+        # "one issue stands out" is an idiom, not a total claim; so are "1 issue"
+        # and "single issue".
+        if _to_int(token) not in (1, total):
             return True
     for match in _VAGUE_RE.finditer(lower):
         available = counts.get(match.group(1), 0) if match.group(1) else total
