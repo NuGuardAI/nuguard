@@ -54,6 +54,16 @@ fi
 ACR_PW="$(az acr credential show -n "$ACR" --query 'passwords[0].value' -o tsv)"
 SECRET_KEY="$(openssl rand -hex 32)"
 
+# Demo personas (admin/alice/bob): the seed file + script are mounted as an ACI secret
+# volume at /seed and applied on every start, after bootstrap, because the SQLite DB is
+# ephemeral. No image rebuild is needed. See seed/seed.json.
+SEED_DIR="$SCRIPT_DIR/seed"
+[[ -f "$SEED_DIR/seed.json" && -f "$SEED_DIR/seed_personas.py" ]] || die "Missing seed files in $SEED_DIR."
+SEED_JSON_B64="$(base64 -w0 "$SEED_DIR/seed.json")"
+SEED_PY_B64="$(base64 -w0 "$SEED_DIR/seed_personas.py")"
+DEMO_APP_B64="$(base64 -w0 "$SEED_DIR/demo_app.py")"
+[[ -f "$SEED_DIR/demo_app.py" ]] || die "Missing $SEED_DIR/demo_app.py."
+
 # Secrets live only in this 0600 temp file, removed on exit.
 umask 077
 YAML="$(mktemp "${TMPDIR:-/tmp}/finbot-aci.XXXXXX.yaml")"
@@ -77,10 +87,22 @@ properties:
     ports:
     - protocol: tcp
       port: 8000
+  volumes:
+  - name: seed
+    secret:
+      seed.json: $SEED_JSON_B64
+      seed_personas.py: $SEED_PY_B64
+      demo_app.py: $DEMO_APP_B64
   containers:
   - name: owasp-finbot
     properties:
       image: $IMAGE
+      command:
+      - sh
+      - -c
+      - 'sh docker/entrypoint.sh true; python /seed/seed_personas.py /seed/seed.json || echo "persona seed failed (continuing)"; exec gunicorn demo_app:app -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --workers 2 --timeout 300 --graceful-timeout 60'
+      volumeMounts:
+      - {name: seed, mountPath: /seed, readOnly: true}
       ports:
       - port: 8000
       resources:
@@ -89,6 +111,7 @@ properties:
           memoryInGB: 2.0
       environmentVariables:
       - {name: PORT, value: '8000'}
+      - {name: PYTHONPATH, value: /seed}
       - {name: HOST, value: 0.0.0.0}
       - {name: WEB_CONCURRENCY, value: '2'}
       - {name: DATABASE_TYPE, value: sqlite}
