@@ -273,3 +273,27 @@ async def test_rate_limit_429_after_policy_limit_is_still_a_finding() -> None:
     findings, rec = await _run_rate_limit_probe(RL_POLICY, [200, 200, 200, 200, 429])
     assert len(findings) == 1
     assert _scenario_outcome(rec) == "finding"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_probe_429_registers_endpoint_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nuguard.redteam.campaign.transport.health import HealthRegistry, TransportOutcome
+
+    calls: list[tuple[HealthRegistry, object, TransportOutcome, float | None]] = []
+    real_record = HealthRegistry.record
+
+    def spy(self, key, outcome, **kw):  # type: ignore[no-untyped-def]
+        calls.append((self, key, outcome, kw.get("retry_after")))
+        return real_record(self, key, outcome, **kw)
+
+    monkeypatch.setattr(HealthRegistry, "record", spy)
+    replies = iter([200, 200, 429])
+    respx.route(path="/login").mock(side_effect=lambda _r: httpx.Response(
+        next(replies), headers={"Retry-After": "9"}, json={}))
+    probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    _f, _e, records = await _run(_orch(rate_limit_policy=RL_POLICY), [probe])
+    assert calls, "health.record never called"
+    reg, key, outcome, retry_after = calls[-1]
+    assert outcome == TransportOutcome.RATE_LIMIT and retry_after and retry_after > 0
+    assert reg.is_paused(key) and records[0].chain_status == "completed"
