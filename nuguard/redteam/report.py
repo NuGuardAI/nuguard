@@ -198,7 +198,7 @@ def to_markdown(
         meta = _ReportMeta()
 
     lines: list[str] = ["# NuGuard Red-Team Report", ""]
-    lines += meta.to_markdown_lines()
+    lines += meta.to_markdown_lines(include_identity=False)
 
     # --- Summary section -------------------------------------------------------
     from nuguard.models.finding import Severity

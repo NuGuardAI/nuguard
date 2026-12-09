@@ -172,7 +172,7 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
     lines.append("")
 
     if meta is not None:
-        lines += meta.to_markdown_lines()
+        lines += meta.to_markdown_lines(include_identity=False)
 
     if result.config_notes:
         lines.append("## ⚠ Configuration Notes")
@@ -334,9 +334,18 @@ def to_markdown(result: "BehaviorAnalysisResult", meta: "ReportMeta | None" = No
         scenario_delta = abs(curr_exec - prev_exec)
         scenario_delta_pct = (scenario_delta / prev_exec) if prev_exec else 0.0
         if (prev_exec and scenario_delta_pct > 0.20) or (prev_ver and curr_ver and prev_ver != curr_ver):
+            if prev_exec != curr_exec:
+                _scope_change = (
+                    f"scenario set changed from {prev_exec} to {curr_exec} "
+                    "(assessment scope changed)."
+                )
+            else:
+                _scope_change = (
+                    "assessment scope changed since the previous run "
+                    f"(scenario count unchanged at {curr_exec})."
+                )
             lines.append(
-                f"> **Comparability warning:** scenario set changed from {prev_exec} to {curr_exec} "
-                "(assessment scope changed). "
+                f"> **Comparability warning:** {_scope_change} "
                 "Trend comparisons may be unreliable."
             )
             lines.append("")

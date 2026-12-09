@@ -64,22 +64,28 @@ class ReportMeta:
             return "enriched_sbom(cache: previous live_verified)"
         return source
 
-    def to_markdown_lines(self) -> list[str]:
-        llm_str = ", ".join(self.llm_models) if self.llm_models else "not used"
-        lines = [
-            f"**Generated:** {self.timestamp}  ",
-            f"**LLM:** {llm_str}  ",
-        ]
+    def to_markdown_lines(self, *, include_identity: bool = True) -> list[str]:
+        """Render the Markdown header lines.
+
+        ``include_identity=False`` omits the LLM, effective-endpoint and
+        endpoint-note lines for customer-facing reports. The default keeps
+        the internal output unchanged.
+        """
+        lines = [f"**Generated:** {self.timestamp}  "]
+        if include_identity:
+            llm_str = ", ".join(self.llm_models) if self.llm_models else "not used"
+            lines.append(f"**LLM:** {llm_str}  ")
         if self.target_full_url:
             lines.append(f"**Target:** `{self.target_full_url}`  ")
             endpoint = self.effective_endpoint or self.target_endpoint or ""
-            if endpoint:
+            if include_identity and endpoint:
                 source_display = self._display_source(self.target_endpoint_source)
                 lines.append(
                     f"**Effective Endpoint:** `{endpoint}` (source: {source_display})  "
                 )
-        for note in self.endpoint_discovery_notes:
-            lines.append(f"**Endpoint Note:** {note}  ")
+        if include_identity:
+            for note in self.endpoint_discovery_notes:
+                lines.append(f"**Endpoint Note:** {note}  ")
         if self.verbose:
             lines.append(f"**Run ID:** `{self.run_id}`  ")
             lines.append("**Mode:** verbose  ")

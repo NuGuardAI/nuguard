@@ -99,15 +99,16 @@ def test_to_markdown_with_meta_renders_header():
     )
     md = to_markdown(result, meta=meta)
     assert "**Generated:**" in md
-    assert "**LLM:** gemini/gemini-2.0-flash" in md
+    assert "gemini/gemini-2.0-flash" not in md
+    assert "**LLM:**" not in md
     assert "**Target:** `http://localhost:8080/api/chat`" in md
 
 
-def test_to_markdown_meta_no_llm_shows_not_used():
+def test_to_markdown_meta_without_llm_has_no_llm_line():
     result = _make_result()
     meta = ReportMeta(llm_models=[], target_url="http://localhost:8080")
     md = to_markdown(result, meta=meta)
-    assert "**LLM:** not used" in md
+    assert "**LLM:**" not in md
 
 
 def test_to_markdown_meta_header_appears_before_summary():

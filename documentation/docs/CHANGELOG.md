@@ -23,7 +23,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 ### Compatibility
 
 - Pentest JSON and SARIF no longer carry `engine`, `engine_version` or `llm_models` at report level, or `engine` and `engine_version` on each finding. Red-team and behavior JSON drop `_meta.llm`, `_meta.verbose`, the endpoint-resolution fields, `config_path`, `policy_path`, `sbom_path` and `token_usage`, and the run profile keeps only scenario counts. Run and scan IDs are kept for correlation.
-- `--verbose` adds diagnostic sections only; it does not bring internal provenance back. The behavior Markdown comparability warning now says the assessment scope changed without naming engine versions, and the Run Profile table no longer lists version, LLM or fingerprint rows.
+- `--verbose` adds diagnostic sections only; it does not bring internal provenance back. Red-team and behavior Markdown headers no longer list the LLM, effective endpoint or endpoint notes; the target and generation time are kept. The behavior Markdown comparability warning now says the assessment scope changed without naming engine versions, and the Run Profile table no longer lists version, LLM or fingerprint rows.
 
 ## v0.9.17 - 2026-11-16
 

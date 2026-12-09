@@ -15,6 +15,7 @@ from nuguard.output.public_api import BehaviorReportRenderRequest, render_behavi
 from nuguard.pentest.models import PentestReport, ReportFormat
 from nuguard.pentest.reporting import render_report
 from nuguard.redteam.report import to_json as redteam_json
+from nuguard.redteam.report import to_markdown as redteam_markdown
 
 
 def test_metadata_contract_keeps_correlation_without_llm_provenance():
@@ -165,8 +166,6 @@ def test_explicit_verbose_diagnostics_are_redacted():
 
 
 def test_customer_run_profile_preserves_e2e_execution_counts():
-    from nuguard.output.customer_report import customer_view
-
     payload = {
         "run_id": "run-771",
         "run_profile": {
@@ -194,3 +193,68 @@ def test_customer_run_profile_preserves_e2e_execution_counts():
 
     # Serialization must not mutate the internal execution model.
     assert payload["run_profile"]["llm_model"] == "internal-evaluator"
+
+
+def _identity_meta(*, verbose: bool) -> ReportMeta:
+    return ReportMeta(
+        run_id="run-771",
+        llm_models=["internal-evaluator-771"],
+        target_url="https://example.test",
+        target_endpoint="/chat",
+        effective_endpoint="/api/agent-771",
+        target_endpoint_source="probe-771",
+        endpoint_discovery_notes=["note-771"],
+        verbose=verbose,
+    )
+
+
+def test_customer_markdown_headers_omit_llm_and_endpoint_provenance():
+    result = BehaviorAnalysisResult(intent=IntentProfile(app_purpose="Fixture"))
+
+    for verbose in (False, True):
+        meta = _identity_meta(verbose=verbose)
+        for md in (behavior_markdown(result, meta=meta), redteam_markdown([], meta=meta)):
+            assert "**Generated:**" in md
+            assert "**Target:** `https://example.test/api/agent-771`" in md
+            for leaked in (
+                "internal-evaluator-771",
+                "**LLM:**",
+                "**Effective Endpoint:**",
+                "probe-771",
+                "note-771",
+            ):
+                assert leaked not in md
+
+
+def test_report_meta_default_markdown_lines_keep_internal_identity():
+    meta = _identity_meta(verbose=False)
+
+    internal = "\n".join(meta.to_markdown_lines())
+    assert "**LLM:** internal-evaluator-771" in internal
+    assert "**Effective Endpoint:** `/api/agent-771` (source: probe-771)" in internal
+    assert "**Endpoint Note:** note-771" in internal
+
+    public = "\n".join(meta.to_markdown_lines(include_identity=False))
+    assert "**Generated:**" in public
+    assert "**Target:**" in public
+    assert "internal-evaluator-771" not in public
+    assert "**Effective Endpoint:**" not in public
+    assert "note-771" not in public
+
+
+def test_behavior_comparability_warning_reads_sensibly_when_counts_match():
+    result = BehaviorAnalysisResult(
+        intent=IntentProfile(app_purpose="Fixture"),
+        run_profile={"behavior_engine_version": "v2", "scenarios_executed": 7},
+    )
+    meta = ReportMeta(
+        previous_run_profile={"behavior_engine_version": "v1", "scenarios_executed": 7}
+    )
+
+    md = behavior_markdown(result, meta=meta)
+
+    warning = next(line for line in md.splitlines() if "Comparability warning" in line)
+    assert "scenario count unchanged at 7" in warning
+    assert "changed from 7 to 7" not in warning
+    assert "v1" not in warning
+    assert "v2" not in warning
