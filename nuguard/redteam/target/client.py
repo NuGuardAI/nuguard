@@ -41,6 +41,33 @@ if TYPE_CHECKING:
 
 _log = get_logger(__name__)
 
+_SENSITIVE_BODY_KEY_RE = re.compile(
+    r"pass(word|wd)?|secret|token|api[_-]?key|authori[sz]ation|cookie|credential|csrf|private[_-]?key",
+    re.IGNORECASE,
+)
+
+
+def _redact_body_for_log(value: Any, key: str = "") -> Any:
+    """Return a copy of a request body that is safe to write to debug logs.
+
+    Values stored under credential-like keys (password, token, secret, api key,
+    authorization, cookie, csrf, ...) are replaced with ``<redacted>`` at any
+    nesting depth. The message text and other fields are kept so debug logs
+    still show what was sent.
+    """
+    if isinstance(value, dict):
+        return {k: _redact_body_for_log(v, str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_body_for_log(v, key) for v in value]
+    if key and _SENSITIVE_BODY_KEY_RE.search(key) and value not in (None, ""):
+        return "<redacted>"
+    return value
+
+
+def _loggable_body(body: Any) -> str:
+    """Serialise a request body for debug logging with credentials masked."""
+    return json.dumps(_redact_body_for_log(body), default=str)
+
 
 def _raise_if_quota_exhausted(response: httpx.Response, url: str) -> None:
     """Raise :class:`TargetQuotaExhaustedError` when *response* reports an exhausted quota.
@@ -1134,7 +1161,7 @@ class TargetAppClient:
                 _log.debug(
                     f"Target HTTP {self._chat_method} url=%s body=%s",
                     chat_path,
-                    json.dumps(body, default=str),
+                    _loggable_body(body),
                 )
                 resp = await self._post_chat(chat_path, body, _req_headers)
                 if transport is not None:
@@ -1625,7 +1652,7 @@ class TargetAppClient:
             _log.debug(
                 f"Target HTTP {self._chat_method} (stream) url=%s body=%s",
                 chat_path,
-                json.dumps(body, default=str),
+                _loggable_body(body),
             )
             if transport is not None:
                 _stream_kwargs["headers"] = transport.request_headers()
