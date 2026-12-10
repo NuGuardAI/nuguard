@@ -155,6 +155,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         GoogleGenAIAdapter,
         GoOpenAIAdapter,
         GorillaMuxAdapter,
+        GoToolRegistryAdapter,
         GqlgenAdapter,
         LangChainGoAdapter,
         MCPGoClientAdapter,
@@ -282,6 +283,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         GoOAuth2Adapter(),
         GoGuardrailsAdapter(),
         EinoAdapter(),
+        GoToolRegistryAdapter(),
         GenkitGoAdapter(),
         # C# adapters
         CSharpAspNetCoreAdapter(),
