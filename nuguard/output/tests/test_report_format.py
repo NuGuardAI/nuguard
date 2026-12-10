@@ -63,7 +63,6 @@ def _meta(verbose: bool) -> ReportMeta:
 
 def _remediation() -> RemediationArtefact:
     return RemediationArtefact(
-        artefact_id="A-1",
         finding_ids=["F-1"],
         component="agent.chat",
         component_type="AGENT",
