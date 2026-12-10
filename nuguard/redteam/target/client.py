@@ -1233,7 +1233,8 @@ class TargetAppClient:
                     if transport is not None and transport.defer_retries:
 
                         raise RetryDeferred(
-                            delay, reason="http_429", status_text=f"[HTTP {status}]"
+                            delay, reason="http_429", status_text=f"[HTTP {status}]",
+                            headers=dict(exc.response.headers),
                         ) from exc
                     _log.warning(
                         "Rate limited (429) on %s — retrying in %.2fs (%d/%d)",
@@ -1448,7 +1449,10 @@ class TargetAppClient:
                     delay = self._retry_delay_seconds(resp.headers, resp.text or "", attempt)
                     if transport is not None and transport.defer_retries:
 
-                        raise RetryDeferred(delay, reason="http_429", status_text="[HTTP 429]")
+                        raise RetryDeferred(
+                            delay, reason="http_429", status_text="[HTTP 429]",
+                            headers=dict(resp.headers),
+                        )
                     _log.warning(
                         "Rate limited (429) on %s %s — retrying in %.2fs (%d/%d)",
                         method.upper(),

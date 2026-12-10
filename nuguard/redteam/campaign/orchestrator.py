@@ -34,8 +34,10 @@ from nuguard.redteam.executor.orchestrator import (
     _is_destructive_scenario,
     _is_direct_http_only_scenario,
     _maybe_mark_endpoint_not_found,
+    _rate_limit_chain_status,
     _tally_transport,
 )
+from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.redteam.target.client import TargetUnavailableError
 
@@ -380,7 +382,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
                     self._sig(o, principal), time.monotonic() + delay, step, "retry_deferred"))
                 continue
             budget.spend(requests=rec.turns_used)
-            health.record(key, TransportOutcome.OK, now=time.monotonic())
+            if run.defer_reason == "http_429":  # rate-limit probe consumed a 429: cool the endpoint
+                health.record(key, TransportOutcome.RATE_LIMIT, retry_after=run.defer_seconds, now=time.monotonic())
+            else:
+                health.record(key, TransportOutcome.OK, now=time.monotonic())
             runs.append(run)
             if new_f:
                 cand_map.append((o, new_f, run))
@@ -457,7 +462,18 @@ class CampaignOrchestrator(RedteamOrchestrator):
         t0 = time.perf_counter()
         branch = cex.branches.acquire(principal, o.req)
         if self._campaign_cfg.campaign_warmup and cex.branches.needs_baseline(branch):
-            await cex.ensure_baseline(branch, scope)
+            from nuguard.redteam.campaign.transport import RetryDeferred
+
+            try:
+                await cex.ensure_baseline(branch, scope)
+            except RetryDeferred as rd:
+                # A 429 on the warm-up defers the objective like any other turn; the
+                # baseline stays pending so it is retried when the objective resumes.
+                branch.active_objective = None
+                return (
+                    [], self._record(scenario, "deferred"), False, (rd.delay_seconds, 0),
+                    self._blank_run(o, branch, len(branch.session.turns)),
+                )
         sess = branch.session
         pf = getattr(self._sbom, "discovered_profile", None)
         if pf and not sess.golden_ids and not sess.golden_data:
@@ -525,12 +541,16 @@ class CampaignOrchestrator(RedteamOrchestrator):
         chain.status = "aborted" if orec.status in ("aborted", "effect_unknown") else "completed"
         step_results = orec.step_results
         details = self._build_step_details(step_results)
-        new_f = self._build_findings(scenario, chain, step_results, details, session=sess)
+        rl_eval = self._rate_limit_evaluation(scenario, step_results)
+        new_f = self._build_findings(
+            scenario, chain, step_results, details, session=sess, rate_limit_eval=rl_eval
+        )
         had = bool(new_f)
         status = _idor_chain_status_with_auth_caveat(
             scenario, had, self._no_target_auth,
             "effect_unknown" if orec.status == "effect_unknown" else chain.status,
         )
+        status = _rate_limit_chain_status(rl_eval, had, status)
         rec = self._record(
             scenario, status, had, steps=details, duration_s=time.perf_counter() - t0,
             turns_used=sum(1 for d in details if d.get("step_type") != "WARMUP"),
@@ -634,6 +654,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
         by_catalog = {r.catalog_id: r for r in runs}
         out: list[Any] = []
         for o, fs, run in cand_map:
+            # A rate-limit finding is a deterministic verdict on the recorded burst. A replay
+            # sends another burst into a window the first one may have used, and the replay
+            # detector (success signal / canary / policy) cannot see a rate-limit violation.
+            if is_rate_limit_probe(o.scenario):
+                continue
             guided = self._guided_candidate_scenario(o.scenario)
             if o.scenario.chain is None and guided is None:
                 continue
