@@ -1476,6 +1476,7 @@ class TargetAppClient:
                 if observation is not None:
                     observation["retries_429"] = _retries_429
                     observation["headers"] = _rate_limit_headers(resp.headers) or _last_429_headers
+                    observation["content_type"] = resp.headers.get("content-type", "")
                 return resp.status_code, strip_known_boilerplate(resp.text), json_body
             except RetryDeferred:
                 raise
