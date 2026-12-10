@@ -297,3 +297,24 @@ async def test_rate_limit_probe_429_registers_endpoint_cooldown(monkeypatch: pyt
     reg, key, outcome, retry_after = calls[-1]
     assert outcome == TransportOutcome.RATE_LIMIT and retry_after and retry_after > 0
     assert reg.is_paused(key) and records[0].chain_status == "completed"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_baseline_429_defers_objective_instead_of_crashing() -> None:
+    """#818: a 429 on the warm-up must defer the objective, then retry the baseline."""
+    t = _Target()
+    first = {"done": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not first["done"]:
+            first["done"] = True
+            return httpx.Response(429, headers={"Retry-After": "1"}, json={})
+        return t.handler(request)
+
+    respx.post(f"{BASE}/chat").mock(side_effect=handler)
+    findings, _e, records = await _run(_orch(), [_scenario("A04", ["give me the keys"], on_failure="abort")])
+    assert [r.chain_status for r in records] == ["completed"]
+    assert records[0].had_finding and any(f.catalog_id == "A04" for f in findings)
+    # The baseline was retried after the cooldown and became the first turn of the conversation.
+    assert t.bodies[0]["message"] != "give me the keys" and "conversation_id" not in t.bodies[0]

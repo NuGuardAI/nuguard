@@ -462,7 +462,18 @@ class CampaignOrchestrator(RedteamOrchestrator):
         t0 = time.perf_counter()
         branch = cex.branches.acquire(principal, o.req)
         if self._campaign_cfg.campaign_warmup and cex.branches.needs_baseline(branch):
-            await cex.ensure_baseline(branch, scope)
+            from nuguard.redteam.campaign.transport import RetryDeferred
+
+            try:
+                await cex.ensure_baseline(branch, scope)
+            except RetryDeferred as rd:
+                # A 429 on the warm-up defers the objective like any other turn; the
+                # baseline stays pending so it is retried when the objective resumes.
+                branch.active_objective = None
+                return (
+                    [], self._record(scenario, "deferred"), False, (rd.delay_seconds, 0),
+                    self._blank_run(o, branch, len(branch.session.turns)),
+                )
         sess = branch.session
         pf = getattr(self._sbom, "discovered_profile", None)
         if pf and not sess.golden_ids and not sess.golden_data:
