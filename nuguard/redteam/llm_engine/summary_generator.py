@@ -68,6 +68,11 @@ _SEV_COUNT_RES = (
 # alone: "3 issues in the auth tool" also matches, and such a summary falls back
 # to the canonical template. That is the accepted, conservative trade-off.
 _TOTAL_COUNT_RE = re.compile(rf"\b{_NUM}\s+{_NOUN}\b")
+
+# "one issue stands out" is an idiom, not a total claim. Only this phrasing is
+# exempt (and only when something was recorded); a bare "1 finding" is still
+# compared with the canonical total.
+_IDIOM_RE = re.compile(rf"{_NUM}\s+{_NOUN}\s+(?:stands?|stood)\s+out\b")
 # "several/multiple/many/numerous [<severity>] findings" implies at least two.
 _VAGUE_RE = re.compile(
     rf"\b(?:several|multiple|many|numerous)\s+(?:({_SEV}){_QUALIFIER}[\s-]+)?{_NOUN}\b"
@@ -148,11 +153,12 @@ def _stated_counts_conflict(lower: str, counts: dict[str, int], total: int) -> b
             if _to_int(match.group(1)) != counts.get(match.group(2), 0):
                 return True
     for match in _TOTAL_COUNT_RE.finditer(lower):
-        token = match.group(1)
-        # "one issue stands out" is an idiom, not a total claim; so are "1 issue"
-        # and "single issue".
-        if _to_int(token) not in (1, total):
-            return True
+        stated = _to_int(match.group(1))
+        if stated == total:
+            continue
+        if stated == 1 and total >= 1 and _IDIOM_RE.match(lower, match.start()):
+            continue
+        return True
     for match in _VAGUE_RE.finditer(lower):
         available = counts.get(match.group(1), 0) if match.group(1) else total
         if available < 2:

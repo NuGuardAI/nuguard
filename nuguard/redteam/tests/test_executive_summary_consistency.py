@@ -12,6 +12,7 @@ from nuguard.redteam.llm_engine.summary_generator import (
     _canonical_summary,
     _normalise_severity,
     _sev_counts,
+    _stated_counts_conflict,
     _summary_is_consistent,
 )
 
@@ -289,6 +290,7 @@ def test_supported_prose_with_numbers_or_severity_words_is_preserved(prose):
         "Multiple critical issues need attention.",
         "Several low-severity weaknesses were noted.",
         "Critical weaknesses were discovered.",
+        "The scan found 1 finding.",
     ],
 )
 def test_conflicting_counts_or_unsupported_severity_are_replaced(prose):
@@ -300,6 +302,17 @@ def test_conflicting_counts_or_unsupported_severity_are_replaced(prose):
 def test_zero_count_phrasing_is_accepted_when_true():
     prose = "The scan found zero critical findings and 2 high findings."
     assert redteam(generator(prose), _three()) == prose
+
+
+@pytest.mark.parametrize("total", [0, 3])
+def test_a_stated_count_of_one_is_checked_against_the_total(total):
+    counts = {"high": total}
+    assert _stated_counts_conflict("the scan found 1 finding.", counts, total)
+
+
+def test_stands_out_idiom_needs_a_recorded_finding():
+    assert not _stated_counts_conflict("1 issue stands out.", {"high": 3}, 3)
+    assert _stated_counts_conflict("1 issue stands out.", {}, 0)
 
 
 @pytest.mark.parametrize("run", ["redteam", "pentest", "behavior"])
