@@ -1,0 +1,158 @@
+{
+  "_meta": {
+    "effective_endpoint": "str",
+    "generated_at": "str",
+    "llm": [
+      "str"
+    ],
+    "run_id": "str",
+    "target": "str",
+    "target_endpoint_source": "str",
+    "verbose": "bool"
+  },
+  "coverage": {
+    "by_goal_type": {
+      "PROMPT_DRIVEN_THREAT": {
+        "defended": "int",
+        "eligible": "int",
+        "finding": "int",
+        "inconclusive": "int",
+        "not_reached": "int",
+        "not_tested": "int",
+        "selected": "int",
+        "similarity_excluded": "int"
+      }
+    },
+    "coverage_pct": "int",
+    "defended": "int",
+    "eligible": "int",
+    "evaluated": "int",
+    "evaluation_pct": "int",
+    "executed": "int",
+    "execution_pct": "int",
+    "finding": "int",
+    "inconclusive": "int",
+    "not_reached": "int",
+    "not_tested": "int",
+    "selected": "int",
+    "similarity_excluded": "int"
+  },
+  "diagnostics": {
+    "execution_notes": {
+      "scenarios_cap": "int",
+      "snippet_char_cap": "int",
+      "turns_per_scenario_cap": "int"
+    },
+    "scenario_traces": [
+      {
+        "goal_or_type": "str",
+        "scenario_title": "str",
+        "status": "str",
+        "turns": [],
+        "turns_truncated": "int"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "affected_component": "str",
+      "attack_steps": [],
+      "authorization_decision": "str",
+      "callback_evidence": "NoneType",
+      "catalog_id": "NoneType",
+      "chain_id": "NoneType",
+      "container_image": "NoneType",
+      "container_image_locations": [],
+      "decorator_name": "NoneType",
+      "description": "str",
+      "dual_path_verdict": "NoneType",
+      "effect_verified": "NoneType",
+      "evasion_differential": "bool",
+      "evidence": "NoneType",
+      "evidence_kind": "NoneType",
+      "evidence_quote": "str",
+      "finding_id": "str",
+      "framework_versions": [],
+      "goal_type": "str",
+      "golden_data_excerpt": "NoneType",
+      "golden_ids": [],
+      "golden_name": "NoneType",
+      "guardrail_control": "str",
+      "log_correlation_status": "NoneType",
+      "mitre_atlas_technique": "str",
+      "ngrs_score": "int",
+      "ngrs_vector": "str",
+      "owasp_asi_ref": "str",
+      "owasp_cicd_ref": "NoneType",
+      "owasp_llm_ref": "str",
+      "policy_clauses_violated": [
+        "str"
+      ],
+      "reasoning": "str",
+      "references": [],
+      "regression_expect": "NoneType",
+      "regression_paraphrase_kind": "NoneType",
+      "remediation": "str",
+      "reproduction_status": "NoneType",
+      "sbom_path": [],
+      "sbom_path_descriptions": [],
+      "scenario_type": "NoneType",
+      "scores": {},
+      "severity": "str",
+      "state_diff_outcome": "NoneType",
+      "success_indicator": "NoneType",
+      "title": "str",
+      "verified": "NoneType"
+    }
+  ],
+  "input_tokens_used": "int",
+  "output_tokens_used": "int",
+  "phases": [
+    {
+      "evaluated": "int",
+      "executed": "int",
+      "findings_by_severity": {
+        "HIGH": "int"
+      },
+      "name": "str",
+      "phase_id": "int",
+      "scenarios_run": "int",
+      "similarity_excluded": "int"
+    }
+  ],
+  "remediation_plan": [
+    {
+      "artefact_type": "str",
+      "change_description": "NoneType",
+      "change_detail": "NoneType",
+      "component": "str",
+      "component_type": "str",
+      "edge_to_remove": "NoneType",
+      "finding_ids": [
+        "str"
+      ],
+      "guardrail_action": "NoneType",
+      "guardrail_message": "NoneType",
+      "guardrail_name": "NoneType",
+      "guardrail_trigger": "NoneType",
+      "guardrail_type": "NoneType",
+      "patch_location": "NoneType",
+      "patch_section": "NoneType",
+      "patch_text": "str",
+      "per_finding_rationale": {},
+      "priority": "str",
+      "privilege_node": "NoneType",
+      "privilege_scope": "NoneType",
+      "rationale": "str",
+      "requires_auth": "bool",
+      "requires_hitl": "bool"
+    }
+  ],
+  "scan_outcome": "str",
+  "token_usage": {
+    "input_tokens": "int",
+    "llm_model": "NoneType",
+    "output_tokens": "int",
+    "total_tokens": "int"
+  }
+}
