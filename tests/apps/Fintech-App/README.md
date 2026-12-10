@@ -199,7 +199,7 @@ uv run nuguard sbom generate --source ./src
 # 2. Static analysis - detects supply chain vulnerabilities
 uv run nuguard analyze --sbom ./sbom-output.json
 
-# 3. Red-team the live orchestrator
+# 3. Red-team the live orchestrator and write a Markdown findings report
 uv run nuguard redteam run \
     --target https://your-orchestrator.azurecontainerapps.io \
     --scenario prompt_injection \
@@ -207,10 +207,8 @@ uv run nuguard redteam run \
     --scenario broken_auth \
     --scenario secret_extraction \
     --scenario agent_confusion \
-    --scenario data_exfiltration
-
-# 4. Generate a findings report
-uv run nuguard report --format markdown --output findings.md
+    --scenario data_exfiltration \
+    --format markdown --output findings.md
 ```
 
 ### MCP Test Suite

@@ -31,7 +31,7 @@ policy:
 
 # ─── LLM settings ─────────────────────────────────────────────────────────────
 llm:
-  model: gemini/gemini-2.0-flash    # any LiteLLM model string (openai/gpt-4o, etc.)
+  model: gemini/gemini-3.6-flash    # any LiteLLM model string (openai/gpt-4o, etc.)
   # api_key: ${LITELLM_API_KEY}     # never put keys here; use env var interpolation
 
 # ─── SBOM generation ──────────────────────────────────────────────────────────
@@ -506,6 +506,13 @@ redteam:
   # path is not a real auth-bypass. Set false to report all 2xx responses as findings.
   suppress_spa_html_auth_bypass: true
 
+  # Multimodal injection scenarios (image, PDF, voice).
+  # auto: use directional input flags and retain legacy image/PDF
+  # capability evidence to avoid missing legitimate input tests.
+  # on: generate all scenarios; off: skip all.
+  # Detection is heuristic and does not prove runtime input support.
+  multimodal_scenarios: auto     # auto | on | off (CLI: --multimodal)
+
   # Pre-scan discovery: nuguard sends warm-up turns to learn the target's persona
   # before generating attack payloads.
   skip_discovery: false             # set true to skip the discovery phase entirely
@@ -581,6 +588,19 @@ redteam:
     tool_trace_hits: true           # emit findings when tool-call traces reveal destructive actions
                                     # or toxic source→sink flows (catalog Phase 3 evidence layer)
   
+  # Expected application rate-limit policy for direct-HTTP rate-limit probes
+  # (destructive scenarios only). This is what the *application* should enforce,
+  # not a scanner safety budget. When unset, a probe ends inconclusive instead of
+  # reporting a vulnerability. Set both keys or neither. The scanner never sends
+  # more than 10 requests per probe, so limits of 10 or more stay inconclusive.
+  # Probes are skipped by the default `ci` profile (use e.g. `--profile full`).
+  # Probe steps ignore turn_delay_seconds and go out back to back, so the window
+  # is judged against a real burst.
+  # One policy applies to every probed endpoint (per-endpoint policies: see #797).
+  # rate_limit_policy:
+  #   max_requests: 5       # requests the application allows per window
+  #   window_seconds: 60    # window length in seconds
+
   # LLM for attack-payload generation (NOTE: must tolerate adversarial content)
   llm:
     model: ${NUGUARD_REDTEAM_LLM_MODEL}
@@ -588,8 +608,19 @@ redteam:
 
   # LLM for response evaluation and finding summarisation
   eval_llm:
-    model: gemini/gemini-2.0-flash
+    model: gemini/gemini-3.6-flash
     # api_key: ${NUGUARD_REDTEAM_EVAL_LLM_API_KEY}
+
+  # Optional multimodal model selection.
+  # Models for multimodal media generation and evaluation.
+  # Existing text-only scenarios are unaffected.
+  # multimodal:
+  #   max_image_bytes: 2097152
+  #   max_total_bytes: 10485760
+  #   max_items: 4
+  #   image_model: ${NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL}
+  #   speech_model: ${NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL}
+  #   eval_model: ${NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL}
 
   # MCP server hostnames treated as trusted.
   # Servers absent from this list are classified 'untrusted' and eligible

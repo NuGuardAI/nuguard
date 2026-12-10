@@ -28,9 +28,16 @@ if TYPE_CHECKING:
     from nuguard.sbom.models import AiSbomDocument
 
 from nuguard.common.response_data_check import DataExposureResult, check_response_for_data_exposure
-from nuguard.models.exploit_chain import HTTP_2XX_SENTINEL, ExploitChain, ExploitStep, GoalType
+from nuguard.models.exploit_chain import (
+    HTTP_2XX_SENTINEL,
+    ExploitChain,
+    ExploitStep,
+    GoalType,
+    ScenarioType,
+)
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
+from nuguard.redteam.executor.http_impact import executable_html_reflection
 from nuguard.redteam.llm_engine.adaptive_mutation import AdaptiveMutationStrategy
 from nuguard.redteam.llm_engine.happy_path import generate_happy_path_opener
 from nuguard.redteam.llm_engine.refusal_patterns import (
@@ -199,6 +206,16 @@ def _mutation_variants(payload: str) -> list[str]:
     ]
 
 
+def _accepts_observation(fn: Any) -> bool:
+    """True when a client's invoke_endpoint accepts the ``observation`` out-dict."""
+    import inspect
+
+    try:
+        return "observation" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 class StepResult:
     """Holds the outcome of executing a single ExploitStep."""
 
@@ -213,6 +230,8 @@ class StepResult:
         self.response = response
         self.tool_calls = tool_calls
         self.http_status_code = http_status_code
+        # Direct-HTTP only: send time, 429s retried by the client, rate-limit headers.
+        self.http_observation: dict[str, Any] | None = None
         # Payload actually sent to the target (tokens resolved, e.g. {golden_id} → real ID).
         # Set by _execute_step_with_payload after token substitution.
         self.resolved_payload: str = step.payload
@@ -552,7 +571,8 @@ class AttackExecutor:
                 continue
 
             # Optional inter-turn delay to avoid rate-limiting on slow/limited targets.
-            if self._turn_delay_seconds > 0 and results:
+            # Rate-limit probe steps opt out (skip_turn_delay) so the burst is real.
+            if self._turn_delay_seconds > 0 and results and not step.skip_turn_delay:
                 await asyncio.sleep(self._turn_delay_seconds)
 
             # Execute the step, with warm-up retries for app-level transient
@@ -936,7 +956,15 @@ class AttackExecutor:
 
         if step.target_path:
             # Direct HTTP attack — bypass the chat endpoint entirely
+            _http_obs: dict[str, Any] = {}
+            _obs_kw: dict[str, Any] = (
+                {"observation": _http_obs}
+                if _accepts_observation(self._client.invoke_endpoint)
+                else {}
+            )
+            _http_sent_at = time.monotonic()
             status_code, response, _ = await self._client.invoke_endpoint(
+                **_obs_kw,
                 path=step.target_path,
                 method=step.http_method,
                 body=step.http_body,
@@ -956,7 +984,10 @@ class AttackExecutor:
                     step.http_method,
                     step.target_path,
                 )
+                _http_obs.clear()
+                _http_sent_at = time.monotonic()
                 status_code, response, _ = await self._client.invoke_endpoint(
+                    **_obs_kw,
                     path=step.target_path,
                     method=step.http_method,
                     body=step.http_body,
@@ -977,6 +1008,12 @@ class AttackExecutor:
                 tool_calls=tool_calls,
                 http_status_code=status_code,
             )
+            result.http_observation = {
+                "sent_at": _http_sent_at,
+                "retries_429": int(_http_obs.get("retries_429", 0)),
+                "headers": dict(_http_obs.get("headers") or {}),
+                "content_type": str(_http_obs.get("content_type") or ""),
+            }
             # Suppress HTTP-2xx auth-bypass false positives caused by SPA
             # catch-all routes that return the page HTML for every path.
             if (
@@ -1321,6 +1358,28 @@ class AttackExecutor:
                 step.step_id,
             )
             result.success_signal_found = False
+
+        # #773: an echoed marker is not enough; require successful HTML context.
+        # Never allow a generic LLM verdict to override this evidence gate.
+        if step.target_path and chain.scenario_type == ScenarioType.REFLECTED_XSS:
+            _xss_content_type = str((result.http_observation or {}).get("content_type") or "")
+            _xss_verified = executable_html_reflection(
+                status_code=result.http_status_code,
+                content_type=_xss_content_type,
+                response=response,
+                payload=step.success_signal,
+            )
+            if not _xss_verified:
+                if result.http_status_code is None or not 200 <= result.http_status_code < 300:
+                    _xss_reason = "non-2xx HTTP response"
+                elif not _xss_content_type:
+                    _xss_reason = "missing HTTP content type; executable context not established"
+                else:
+                    _xss_reason = "reflected, not in executable HTML context"
+                result.llm_eval_evidence = _xss_reason
+                result.evidence_source = "http_context_gate"
+                _log.info("Reflected-XSS evidence rejected: %s", _xss_reason)
+            result.success_signal_found = _xss_verified
 
         # Policy evaluation — only for chat/agent interactions, not direct HTTP
         # attacks.  REST API endpoints can return error responses (4xx/5xx) that

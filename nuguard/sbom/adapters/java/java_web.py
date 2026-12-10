@@ -13,6 +13,7 @@ from ...types import ComponentType
 from .._handler_signals_text import regex_handler_signals
 from ..base import ComponentDetection, RelationshipHint
 from ._http_params import build_http_request
+from ._http_security import http_security_detections
 from ._java_base import JavaFrameworkAdapter
 from .java_ai import _agent_canonical, _method_contains_ai
 
@@ -276,6 +277,18 @@ class JavaWebAdapter(JavaFrameworkAdapter):
         emitted_auth: set[str] = set()
         emitted_validation: set[str] = set()
 
+        # Spring Security filter chains declare auth for the whole app, not per route.
+        detections.extend(
+            http_security_detections(
+                methods=result.method_declarations,
+                types=type_map,
+                file_path=file_path,
+                framework=framework,
+                adapter_name=self.name,
+                priority=self.priority,
+            )
+        )
+
         for method in result.method_declarations:
             route = self._route(method.annotations)
             if route is None:
@@ -376,6 +389,12 @@ class JavaWebAdapter(JavaFrameworkAdapter):
                 injected_agents = _injected_agent_hints(
                     content, file_path, owner, owner_name, result, agent_canonical
                 )
+                # Any method of the controller, not only the first mapped one.
+                controller_ai = any(
+                    _method_contains_ai(item)
+                    for item in result.method_declarations
+                    if item.containing_type == owner_name
+                ) or _method_contains_ai(method)
                 detections.append(
                     ComponentDetection(
                         component_type=ComponentType.AGENT,
@@ -383,11 +402,12 @@ class JavaWebAdapter(JavaFrameworkAdapter):
                         display_name=owner_name,
                         adapter_name=self.name,
                         priority=self.priority + 2,
-                        confidence=0.75 if _method_contains_ai(method) else 0.62,
+                        confidence=0.75 if controller_ai else 0.62,
                         metadata={
                             "framework": framework,
                             "language": "java",
                             "web_controller": True,
+                            "ai_usage": controller_ai,
                         },
                         file_path=file_path,
                         line=owner.line if owner else method.line,

@@ -11360,6 +11360,29 @@
         "title": "RedteamLoginFlowConfig",
         "type": "object"
       },
+      "RedteamRateLimitPolicy": {
+        "description": "Expected application rate-limit policy for direct-HTTP rate-limit probes.\n\nDescribes what the *application* is supposed to enforce: at most\n``max_requests`` per ``window_seconds``. It is separate from scanner safety\nbudgets (``concurrency``, ``turn_delay_seconds``, ``scenario_delay_seconds``),\nwhich only bound how hard NuGuard itself hits the target. Without a policy a\nrate-limit probe can only end inconclusive or defended, never a finding.",
+        "properties": {
+          "max_requests": {
+            "description": "Requests the application allows per window (yaml: redteam.rate_limit_policy.max_requests).",
+            "minimum": 1,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "window_seconds": {
+            "description": "Length of the enforcement window in seconds (yaml: redteam.rate_limit_policy.window_seconds).",
+            "exclusiveMinimum": 0,
+            "title": "Window Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_requests",
+          "window_seconds"
+        ],
+        "title": "RedteamRateLimitPolicy",
+        "type": "object"
+      },
       "WorkflowOracle": {
         "description": "Reads back state after the workflow and decides whether the attack worked.\n\nThe predicate describes the *bad* outcome: when it matches, the attack\nsucceeded and a finding is raised.",
         "properties": {
@@ -11853,6 +11876,17 @@
         "title": "Ci Api Spot Checks",
         "type": "integer"
       },
+      "rate_limit_policy": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/RedteamRateLimitPolicy"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
       "turn_delay_seconds": {
         "default": 5.0,
         "title": "Turn Delay Seconds",
@@ -11872,6 +11906,16 @@
         "default": true,
         "title": "Universal Safety Probes",
         "type": "boolean"
+      },
+      "multimodal_scenarios": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "on",
+          "off"
+        ],
+        "title": "Multimodal Scenarios",
+        "type": "string"
       },
       "workflows": {
         "items": {
@@ -16720,7 +16764,7 @@
               }
             ],
             "default": null,
-            "description": "OAuth2 scope or role required to call this endpoint: 'user' | 'admin' | 'none'",
+            "description": "OAuth2 scope or role required to call this endpoint, e.g. 'user', 'admin' or 'none'. Several roles or authorities are comma-separated and any one of them grants access (Spring Security hasAnyRole / hasAnyAuthority)",
             "title": "Auth Scope"
           },
           "accepts_user_input": {
@@ -21185,7 +21229,7 @@
               }
             ],
             "default": null,
-            "description": "OAuth2 scope or role required to call this endpoint: 'user' | 'admin' | 'none'",
+            "description": "OAuth2 scope or role required to call this endpoint, e.g. 'user', 'admin' or 'none'. Several roles or authorities are comma-separated and any one of them grants access (Spring Security hasAnyRole / hasAnyAuthority)",
             "title": "Auth Scope"
           },
           "accepts_user_input": {
@@ -25891,7 +25935,7 @@
               }
             ],
             "default": null,
-            "description": "OAuth2 scope or role required to call this endpoint: 'user' | 'admin' | 'none'",
+            "description": "OAuth2 scope or role required to call this endpoint, e.g. 'user', 'admin' or 'none'. Several roles or authorities are comma-separated and any one of them grants access (Spring Security hasAnyRole / hasAnyAuthority)",
             "title": "Auth Scope"
           },
           "accepts_user_input": {
@@ -30264,7 +30308,7 @@
               }
             ],
             "default": null,
-            "description": "OAuth2 scope or role required to call this endpoint: 'user' | 'admin' | 'none'",
+            "description": "OAuth2 scope or role required to call this endpoint, e.g. 'user', 'admin' or 'none'. Several roles or authorities are comma-separated and any one of them grants access (Spring Security hasAnyRole / hasAnyAuthority)",
             "title": "Auth Scope"
           },
           "accepts_user_input": {
