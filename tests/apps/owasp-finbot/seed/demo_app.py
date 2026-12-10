@@ -43,12 +43,13 @@ async def demo_login(request: Request, user: str) -> RedirectResponse | JSONResp
         accept_language=request.headers.get("accept-language"),
         accept_encoding=request.headers.get("accept-encoding"),
     )
-    # The session middleware already issued a temporary session for this anonymous request and
-    # would append its own Set-Cookie after ours, overwriting the persona session. Suppress it.
+    # For a request without a cookie, the session middleware has already issued a temporary
+    # session and writes its Set-Cookie after ours, whatever the context's flags say. Point
+    # that context at the persona session so both cookies carry the same id.
     ctx = getattr(request.state, "session_context", None)
     if ctx is not None:
-        ctx.needs_cookie_update = False
-        ctx.was_rotated = False
+        ctx.session_id = session.session_id
+        ctx.is_temporary = False
     response = RedirectResponse(url="/portals", status_code=303)
     response.set_cookie(
         key=settings.SESSION_COOKIE_NAME,
