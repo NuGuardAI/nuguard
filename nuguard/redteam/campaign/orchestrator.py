@@ -580,7 +580,7 @@ class CampaignOrchestrator(RedteamOrchestrator):
         )
         return scenario.model_copy(update={"chain": chain, "guided_conversation": None})
 
-    def _guided_judge(self, scenario: AttackScenario) -> Any:
+    def _guided_judge(self, scenario: AttackScenario, original_impact: str = "") -> Any:
         """Judge a replay with the same criteria the live conversation used (score == SUCCESS_SCORE)."""
         conv = scenario.guided_conversation
         llm = self._redteam_llm
@@ -594,6 +594,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
             max_turns=conv.max_turns, mutation_mode=self._guided_mutation_mode,
         )
         milestone = conv.milestones[-1] if conv.milestones else conv.goal_description
+        if original_impact.strip():
+            milestone += (
+                "\nOriginal evidence observed during exploration (context, not "
+                "an exact-string requirement): " + original_impact[:500]
+            )
 
         async def judge(record: Any) -> bool:
             last = record.step_results[-1]
@@ -657,12 +662,20 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 steps = tuple(sr.step for sr in prior.step_results)
                 setup.append(SetupItem(ref, steps, write=ref in self._campaign_runtime["writes"]))
             cand = Candidate(
-                o.objective_id, guided or o.scenario, principal, o.req, scope, setup=setup,
+                o.objective_id,
+                guided or o.scenario,
+                principal,
+                o.req,
+                scope,
+                setup=setup,
                 evidence_kind="canary" if deterministic else "response_quote",
                 deterministic=deterministic,
                 original_evidence=(fs[0].evidence_quote or fs[0].evidence or "")[:500],
+                impact_evidence=(fs[0].evidence_quote or "")[:500] if guided is not None else "",
                 judge_only=guided is not None,
-                judge=self._guided_judge(o.scenario) if guided is not None else None,
+                judge=self._guided_judge(o.scenario, fs[0].evidence_quote or "")
+                if guided is not None
+                else None,
             )
             rec = await runner.confirm(cand)
             out.append(rec)
