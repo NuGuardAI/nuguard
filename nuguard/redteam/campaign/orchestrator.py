@@ -34,8 +34,10 @@ from nuguard.redteam.executor.orchestrator import (
     _is_destructive_scenario,
     _is_direct_http_only_scenario,
     _maybe_mark_endpoint_not_found,
+    _rate_limit_chain_status,
     _tally_transport,
 )
+from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.redteam.target.client import TargetUnavailableError
 
@@ -525,12 +527,16 @@ class CampaignOrchestrator(RedteamOrchestrator):
         chain.status = "aborted" if orec.status in ("aborted", "effect_unknown") else "completed"
         step_results = orec.step_results
         details = self._build_step_details(step_results)
-        new_f = self._build_findings(scenario, chain, step_results, details, session=sess)
+        rl_eval = self._rate_limit_evaluation(scenario, step_results)
+        new_f = self._build_findings(
+            scenario, chain, step_results, details, session=sess, rate_limit_eval=rl_eval
+        )
         had = bool(new_f)
         status = _idor_chain_status_with_auth_caveat(
             scenario, had, self._no_target_auth,
             "effect_unknown" if orec.status == "effect_unknown" else chain.status,
         )
+        status = _rate_limit_chain_status(rl_eval, had, status)
         rec = self._record(
             scenario, status, had, steps=details, duration_s=time.perf_counter() - t0,
             turns_used=sum(1 for d in details if d.get("step_type") != "WARMUP"),
@@ -639,6 +645,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
         by_catalog = {r.catalog_id: r for r in runs}
         out: list[Any] = []
         for o, fs, run in cand_map:
+            # A rate-limit finding is a deterministic verdict on the recorded burst. A replay
+            # sends another burst into a window the first one may have used, and the replay
+            # detector (success signal / canary / policy) cannot see a rate-limit violation.
+            if is_rate_limit_probe(o.scenario):
+                continue
             guided = self._guided_candidate_scenario(o.scenario)
             if o.scenario.chain is None and guided is None:
                 continue
