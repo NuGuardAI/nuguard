@@ -4,6 +4,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Added
+
+- **Voice-specific source security checks (#820):** The bundled Opengrep/Semgrep AI-security rules detect local transcription-derived flows into privileged chat message roles and conventional application logs in Python and JS/TS, mapped to NGA-002 and NGA-009. Voice detection alone does not produce a finding; matches are potential weaknesses, not runtime proof.
+
 ### Changed
 
 - **Red-team finding confirmation (#772):** Campaign replay distinguishes `confirmed`, `not_reproduced`, `blocked`, and `not_attempted`; legacy re-probes use the same status vocabulary. `verified` is `True` on confirmation, `False` on attempted non-reproduction, and `None` for blocked or unattempted findings (it is not universally `None`). Evaluators compare replay against the original objective and evidence without requiring model output to reproduce a case-sensitive verbatim quote. A replay that simply echoes the submitted attack is not impact proof.

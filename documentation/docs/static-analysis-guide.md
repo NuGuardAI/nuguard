@@ -125,6 +125,30 @@ Opengrep applies its default ignores when scanning a directory: paths under `tes
 and paths excluded by `.gitignore` are not scanned. Semgrep also skips these for directory scans.
 Scan the source tree itself, not a copy placed under a `tests/` path, if its findings are needed.
 
+**Voice-specific source checks**
+
+The bundled AI-security rule pack checks local data flows from OpenAI-compatible
+`audio.transcriptions.create(...)` calls in Python and awaited calls in JavaScript/TypeScript.
+The rules extend the existing NGA control mappings; they are not new AI-SBOM graph rules.
+
+| Source rule suffix (Python or JS/TS) | Security objective | NGA / OWASP mapping |
+|---|---|---|
+| `voice-transcript-privileged-prompt` | Transcription data reaches an inline `system` or `developer` chat-completions message | NGA-002 / LLM01 |
+| `voice-transcript-logging` | Transcription-derived data reaches conventional Python logging calls or JS/TS console logging | NGA-009 / LLM02 (CWE-532) |
+
+Keep privileged instructions application-controlled, treat speech as untrusted user data,
+and enforce identity and tool authorization outside the model. Prefer logging operational
+status and event identifiers over transcript contents. Legitimate content logging may need
+review of access, consent, redaction and retention policies.
+
+The checks match specific API call shapes and local data flows, not all speech providers,
+frameworks, loggers, dynamic message construction or cross-function flows. They do not
+resolve SDK identity, determine whether a particular transcript contains sensitive data,
+or verify authentication, tool permissions, runtime attacks or policy enforcement.
+A match is a potential weakness requiring review; no match is not proof of secure voice
+handling. Voice capability flags alone do not trigger either rule. Image, raw-audio
+logging, and broader authorization checks remain outside this initial source-rule scope.
+
 pip-audit reports no severity, so its findings are rated MEDIUM unless another scanner rates the
 same advisory. Advisories reported by several scanners under different IDs (for example OSV's
 `PYSEC-…` and Trivy's `CVE-…`, linked by the advisory's aliases) are merged into one finding. The
