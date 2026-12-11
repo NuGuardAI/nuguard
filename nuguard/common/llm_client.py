@@ -425,8 +425,11 @@ class LLMClient:
         for _attempt in range(_MAX_RETRIES + 1):
             _yielded_this_attempt = False
             try:
-                # Request usage in the final streaming chunk for providers that support it.
-                if any(self.model.startswith(p) for p in _OPENAI_PREFIXES + _ANTHROPIC_PREFIXES):
+                # Request usage in the final streaming chunk. litellm only emits it
+                # when asked, for every provider (Gemini included) — without this,
+                # token counts stay at 0 (issue #824). Dropped with the other
+                # unsupported params if a provider rejects it.
+                if not _stripped_unsupported:
                     kwargs.setdefault("stream_options", {"include_usage": True})
                 stream = await litellm.acompletion(
                     model=self.model,
@@ -515,7 +518,7 @@ class LLMClient:
                 # backoff attempt — the error is structural, not transient.
                 if not _stripped_unsupported:
                     _stripped_unsupported = True
-                    removed = [p for p in ("temperature", "top_p") if p in kwargs]
+                    removed = [p for p in ("temperature", "top_p", "stream_options") if p in kwargs]
                     for p in removed:
                         kwargs.pop(p)
                     _log.warning(
