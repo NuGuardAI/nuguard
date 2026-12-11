@@ -1,7 +1,7 @@
 rules:
   # -------------------------------------------------------------------------
   # NuGuard AI Security Semgrep Rules
-  # Detects common AI/LLM application security anti-patterns in Python, Go, and C#.
+  # Detects AI/LLM security anti-patterns in Python, JS/TS, Go, and C#.
   # -------------------------------------------------------------------------
 
   - id: nuguard-llm-prompt-injection-fstring
@@ -1533,3 +1533,117 @@ rules:
       technology: [csharp, dotnet, llm]
       owasp: "LLM02: Insecure Output Handling"
       nuguard_rule: NGA-002
+
+  # -------------------------------------------------------------------------
+  # Voice security: OpenAI-compatible transcription call shapes (issue #820).
+  # Results are untrusted data, even when recognition succeeded. Track local
+  # flows to specific privileged message roles or conventional logging sinks.
+  # No name-based transcript sources or generic sanitizer-name exemptions.
+  # -------------------------------------------------------------------------
+
+  - id: nuguard-python-voice-transcript-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "system", "content": $CONTENT}, ...], ...)
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "developer", "content": $CONTENT}, ...], ...)
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a privileged chat message. Speech
+      recognition does not make content trusted. Keep system/developer
+      instructions application-controlled, pass speech as untrusted user data,
+      and enforce tool permissions independently of model instructions.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-js-voice-transcript-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "system", content: $CONTENT}, ...], ...})
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "developer", content: $CONTENT}, ...], ...})
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a privileged chat message. Speech
+      recognition does not make content trusted. Keep system/developer
+      instructions application-controlled, pass speech as untrusted user data,
+      and enforce tool permissions independently of model instructions.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-python-voice-transcript-logging
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: $LOGGER.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LOGGER
+              regex: ^(?:logging|logger|log|_logger|_log)$
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:debug|info|warning|warn|error|exception|critical|log)$
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches an application log call. Speech may
+      contain sensitive information. Prefer event identifiers and status
+      metadata rather than logging transcript content; apply an explicit data
+      minimization and retention policy where content logging is necessary.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
+
+  - id: nuguard-js-voice-transcript-logging
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: console.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:log|debug|info|warn|error)$
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a console log call. Speech may contain
+      sensitive information. Prefer event identifiers and status metadata rather
+      than logging transcript content; apply an explicit data minimization and
+      retention policy where content logging is necessary.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
