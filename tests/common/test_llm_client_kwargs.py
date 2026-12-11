@@ -272,6 +272,37 @@ def test_unsupported_params_error_strips_and_retries() -> None:
     assert captured["call_count"] == 2
     # temperature should be absent on the retry
     assert "temperature" not in captured["kwargs"]
+    # stream_options is dropped with the other unsupported params and not re-added
+    assert "stream_options" not in captured["kwargs"]
+
+
+class _FakeUsageStream(_FakeStream):
+    """Stream whose final chunk carries usage and no choices, as litellm emits
+    when ``stream_options.include_usage`` is set."""
+
+    async def __anext__(self):
+        if self._index == len(self._chunks):
+            self._index += 1
+            return SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=3, completion_tokens=138))
+        return await super().__anext__()
+
+
+@pytest.mark.parametrize("model", ["gemini/gemini-3.6-flash", "bedrock/meta.llama3-x", "openai/gpt-4o"])
+def test_stream_requests_and_counts_usage_for_every_provider(model: str) -> None:
+    # Issue #824: usage was only requested for OpenAI/Anthropic, so Gemini runs reported 0 tokens.
+    captured: dict[str, object] = {}
+
+    async def _acompletion(**kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeUsageStream(["ok"])
+
+    _install_fake_litellm(captured)
+    sys.modules["litellm"].acompletion = _acompletion  # type: ignore[attr-defined]
+    client = LLMClient(model=model, api_key="test-key")
+
+    assert asyncio.run(client.complete("hello")) == "ok"
+    assert captured["kwargs"]["stream_options"] == {"include_usage": True}  # type: ignore[index]
+    assert client.token_counts == (3, 138)
 
 
 # ---------------------------------------------------------------------------
