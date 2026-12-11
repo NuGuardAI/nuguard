@@ -11,7 +11,6 @@
     "unique_gap_observations": "int"
   },
   "coverage": [],
-  "coverage_mapping_diagnostics": {},
   "coverage_percentage": "float",
   "created_at": "str",
   "diagnostics": {
@@ -50,9 +49,6 @@
       "title": "str"
     }
   ],
-  "effective_endpoint": "str",
-  "gap_aggregation_stats": {},
-  "input_tokens_used": "int",
   "intent": {
     "app_purpose": "str",
     "behavioral_bounds": [],
@@ -63,17 +59,10 @@
   "intent_alignment_score": "float",
   "llm_executive_summary": "NoneType",
   "meta": {
-    "effective_endpoint": "str",
     "generated_at": "str",
-    "llm": [
-      "str"
-    ],
     "run_id": "str",
-    "target": "str",
-    "target_endpoint_source": "str",
-    "verbose": "bool"
+    "target": "str"
   },
-  "output_tokens_used": "int",
   "overall_risk_score": "float",
   "recommendations": [],
   "remediation_plan": [
@@ -145,12 +134,5 @@
       "severity": "str",
       "title": "str"
     }
-  ],
-  "target_endpoint_source": "str",
-  "token_usage": {
-    "input_tokens": "int",
-    "llm_model": "NoneType",
-    "output_tokens": "int",
-    "total_tokens": "int"
-  }
+  ]
 }

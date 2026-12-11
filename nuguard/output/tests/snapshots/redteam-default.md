@@ -1,9 +1,7 @@
 # NuGuard Red-Team Report
 
 **Generated:** 2026-01-02T03:04:05+00:00  
-**LLM:** test-model  
 **Target:** `http://target.example/chat`  
-**Effective Endpoint:** `/chat` (source: config)  
 
 ## Summary
 
