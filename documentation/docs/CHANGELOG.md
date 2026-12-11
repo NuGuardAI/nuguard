@@ -16,6 +16,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Spring Security rules now decide auth for Java endpoints (behavior change):** the SBOM reads `SecurityFilterChain` beans and the legacy `WebSecurityConfigurerAdapter.configure(HttpSecurity)` and applies their ordered `requestMatchers`, `antMatchers` and `mvcMatchers` rules to Spring endpoints. Matched endpoints now report `auth_required`, `no_auth_required` and `auth_scope` (the required roles or authorities) and get a `PROTECTS` edge from a new `http-security` `AUTH` node. Spring apps that configure access in a filter chain will see different values than before, when every such endpoint was reported as `auth_required: false`. Endpoints that no supported rule matches keep their previous values, and the `AUTH` node records how many rules could not be applied (`http_security_unsupported_rules`). See [Spring Security HTTP rules](sbom-schema.md#spring-security-http-rules) for the supported syntax and the known limits.
 
+- **Customer-facing report metadata (#771):** Red-team, behavior and pentest reports (Markdown, text, JSON and SARIF) and the public render and export APIs no longer include scanner and evaluator identity, resolved configuration, local file paths or token accounting, and credentials are redacted in evidence and diagnostic text. Findings, scores, run and scan IDs, scenario counts and Configuration Notes are kept. Diagnostic sections still appear only with `--verbose` or an explicit scenario-details or turn-report request.
+
 - **Auth-bypass and JWT probes need a known auth requirement:** these red-team scenarios are generated only for endpoints whose SBOM metadata says `auth_required` is true and that are not public paths. Endpoints with an unknown requirement are not probed and are listed in the scan notes as skipped (auth unknown), so they should not be read as verified secure. IDOR, BFLA and mass-assignment authorization baselines are still to come.
 
 ### Fixed
@@ -29,6 +31,11 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Removed
 - **Placeholder CLI commands:** `nuguard seed`, `nuguard report`, `nuguard findings` and `nuguard replay` have been removed. They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
+
+### Compatibility
+
+- Pentest JSON and SARIF no longer carry `engine`, `engine_version` or `llm_models` at report level, or `engine` and `engine_version` on each finding. Red-team and behavior JSON drop `_meta.llm`, `_meta.verbose`, the endpoint-resolution fields, `config_path`, `policy_path`, `sbom_path` and `token_usage`, and the run profile keeps only scenario counts. Run and scan IDs are kept for correlation.
+- `--verbose` adds diagnostic sections only; it does not bring internal provenance back. Red-team and behavior Markdown headers no longer list the LLM, effective endpoint or endpoint notes; the target and generation time are kept. The behavior Markdown comparability warning now says the assessment scope changed without naming engine versions, and the Run Profile table no longer lists version, LLM or fingerprint rows.
 
 ## v0.9.17 - 2026-11-16
 

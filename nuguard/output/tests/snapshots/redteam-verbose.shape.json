@@ -1,14 +1,8 @@
 {
   "_meta": {
-    "effective_endpoint": "str",
     "generated_at": "str",
-    "llm": [
-      "str"
-    ],
     "run_id": "str",
-    "target": "str",
-    "target_endpoint_source": "str",
-    "verbose": "bool"
+    "target": "str"
   },
   "coverage": {
     "by_goal_type": {
@@ -94,7 +88,6 @@
       "regression_paraphrase_kind": "NoneType",
       "remediation": "str",
       "reproduction_status": "NoneType",
-      "sbom_path": [],
       "sbom_path_descriptions": [],
       "scenario_type": "NoneType",
       "scores": {},
@@ -105,8 +98,6 @@
       "verified": "NoneType"
     }
   ],
-  "input_tokens_used": "int",
-  "output_tokens_used": "int",
   "phases": [
     {
       "evaluated": "int",
@@ -148,11 +139,5 @@
       "requires_hitl": "bool"
     }
   ],
-  "scan_outcome": "str",
-  "token_usage": {
-    "input_tokens": "int",
-    "llm_model": "NoneType",
-    "output_tokens": "int",
-    "total_tokens": "int"
-  }
+  "scan_outcome": "str"
 }
