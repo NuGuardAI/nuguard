@@ -127,16 +127,23 @@ class _Discovery(BaseModel):
     supported_versions: dict[str, str] = Field(default_factory=dict)
 
 
-def _inventory_url(value: str) -> str | None:
-    """Keep the HTTPS location without userinfo, query values or fragments."""
+def _inventory_url(value: str, role: str, rel_path: str) -> str | None:
+    """Keep HTTP(S) declarations without userinfo, query values or fragments."""
     try:
         parts = urlsplit(value)
-        if parts.scheme != "https" or not parts.hostname or parts.username is not None:
-            return None
         _ = parts.port
     except ValueError:
+        _log.warning("Poppy %s URL is malformed in %s", role, rel_path)
         return None
-    return urlunsplit(("https", parts.netloc.lower(), parts.path, "", ""))
+    if parts.scheme not in {"http", "https"}:
+        _log.warning("Poppy %s URL must use HTTP or HTTPS in %s", role, rel_path)
+        return None
+    if not parts.hostname or parts.username is not None:
+        _log.warning("Poppy %s URL needs a host and must omit userinfo in %s", role, rel_path)
+        return None
+    if parts.scheme == "http":
+        _log.warning("Poppy %s URL declares plaintext HTTP in %s", role, rel_path)
+    return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path, "", ""))
 
 
 class PoppyDiscoveryAdapter:
@@ -153,17 +160,17 @@ class PoppyDiscoveryAdapter:
         try:
             discovery = _Discovery.model_validate_json(content)
         except ValidationError:
-            _log.warning("Invalid Poppy discovery document: %s", rel_path)
-            return []
+            return self._invalid_manifest(rel_path, "invalid document")
 
         org = discovery.organization
         domain = org.domain.lower()
         if not _DOMAIN.fullmatch(domain):
-            _log.warning("Invalid Poppy organization domain: %s", rel_path)
-            return []
+            return self._invalid_manifest(rel_path, "invalid organization domain")
         manifest_url = f"https://{domain}/.well-known/poppy.json"
         manifest = self._component(ComponentType.API_ENDPOINT, "discovery", manifest_url, rel_path)
+        manifest.confidence = 0.85
         manifest.metadata.update(
+            manifest_status="parsed",
             organization=org.name,
             organization_domain=domain,
             protocol_version=discovery.protocol_version,
@@ -199,7 +206,7 @@ class PoppyDiscoveryAdapter:
 
         detections = [manifest]
         for component_type, role, raw_url in locations:
-            if url := _inventory_url(raw_url):
+            if url := _inventory_url(raw_url, role, rel_path):
                 target = self._component(component_type, role, url, rel_path)
                 manifest.relationships.append(
                     RelationshipHint(
@@ -211,20 +218,39 @@ class PoppyDiscoveryAdapter:
                     )
                 )
                 detections.append(target)
-            else:
-                _log.warning("Invalid Poppy capability URL: %s", rel_path)
 
         if discovery.auth:
             scopes = sorted(discovery.auth.scopes.keys() | discovery.auth.scope_hints.keys())
             manifest.metadata.update(auth_disabled=discovery.auth.disabled, scopes=scopes)
             if discovery.auth.issuer:
-                if issuer := _inventory_url(discovery.auth.issuer):
+                if issuer := _inventory_url(discovery.auth.issuer, "issuer", rel_path):
                     auth = self._component(ComponentType.AUTH, "issuer", issuer, rel_path)
                     auth.metadata.update(scopes=scopes, auth_disabled=discovery.auth.disabled)
                     detections.append(auth)
-                else:
-                    _log.warning("Invalid Poppy issuer URL: %s", rel_path)
         return detections
+
+    def _invalid_manifest(self, rel_path: str, reason: str) -> list[ComponentDetection]:
+        _log.warning("Poppy discovery %s: %s", reason, rel_path)
+        return [
+            ComponentDetection(
+                component_type=ComponentType.API_ENDPOINT,
+                canonical_name=f"poppy:invalid-manifest:{rel_path}",
+                display_name="Poppy discovery (invalid manifest)",
+                adapter_name=self.name,
+                priority=self.priority,
+                confidence=0.85,
+                file_path=rel_path,
+                line=1,
+                evidence_kind="config",
+                metadata={
+                    "framework": self.name,
+                    "poppy_role": "discovery",
+                    "manifest_status": "invalid",
+                    "manifest_error": reason,
+                    "source": "poppy_discovery",
+                },
+            )
+        ]
 
     def _component(
         self, component_type: ComponentType, role: str, url: str, rel_path: str
@@ -243,6 +269,7 @@ class PoppyDiscoveryAdapter:
                 "framework": "poppy",
                 "poppy_role": role,
                 "declared_url": url,
+                "plaintext_http": url.startswith("http://"),
                 "source": "poppy_discovery",
             },
         )

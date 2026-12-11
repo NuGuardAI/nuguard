@@ -132,11 +132,20 @@ Dependency discovery covers Python (`pyproject.toml`, `requirements*.txt`, `setu
 including declared company-agent protocols, APIs, OAuth issuers and scope names,
 web and task endpoints, and extension names. It also reports literal discovery
 route registrations and Poppy session or approval header accesses in Python,
-TypeScript, JavaScript, and Go. TypeScript MCP SDK server and client instances
-and directly registered MCP tools appear in the same inventory.
+TypeScript, JavaScript, and Go. TypeScript, JavaScript, and Go source detection is
+heuristic and can match examples in strings, template literals, and block
+comments. Repeated matches for a role in the same file share one node and retain
+their individual evidence locations.
+
+TypeScript MCP SDK server instances and directly registered tools appear in the
+same inventory. Client constructors appear as framework usage with
+`mcp_role: client`. A constructor identifies the SDK in use, while the remote
+server depends on the transport supplied by the application.
 
 Manifest entries are declarations. Discovery is offline and does not verify that
 the declared services are deployed or that their authorization controls work.
+Invalid manifests appear in the inventory with an error status. Plaintext HTTP
+URLs are recorded with a flag so they remain visible during review.
 
 ## Live target protocols
 

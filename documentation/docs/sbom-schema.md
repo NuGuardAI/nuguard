@@ -392,6 +392,11 @@ kind of declaration or source signal. Manifest-derived URLs appear in
 `metadata.extras.declared_url`, with query strings and fragments removed.
 The discovery node records the organization, version, extension names, and
 declared scope names when present. Evidence locations point to the source file.
+Its `manifest_status` is `parsed` or `invalid`. Invalid manifests carry a short
+`manifest_error` and source evidence. Declared HTTP URLs have
+`metadata.extras.plaintext_http` set to `true`. The manifest URL inferred from
+the organization domain has lower evidence confidence than a URL written in a
+manifest field.
 
 ## SBOM 1.5.0 Detail Objects
 
