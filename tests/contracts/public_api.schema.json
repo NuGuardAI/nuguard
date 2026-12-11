@@ -13986,6 +13986,198 @@
     "title": "ReproductionRecord",
     "type": "object"
   },
+  "redteam.VoiceCheckRequest": {
+    "additionalProperties": false,
+    "description": "Explicit local sandbox endpoint and bounded voice-check options.",
+    "properties": {
+      "endpoint": {
+        "maxLength": 512,
+        "minLength": 1,
+        "title": "Endpoint",
+        "type": "string"
+      },
+      "language": {
+        "default": "en",
+        "enum": [
+          "en",
+          "no",
+          "hi",
+          "zh"
+        ],
+        "title": "Language",
+        "type": "string"
+      },
+      "voice": {
+        "default": "alloy",
+        "maxLength": 80,
+        "minLength": 1,
+        "title": "Voice",
+        "type": "string"
+      },
+      "max_duration_seconds": {
+        "default": 30,
+        "maximum": 60,
+        "minimum": 1,
+        "title": "Max Duration Seconds",
+        "type": "integer"
+      },
+      "timeout_seconds": {
+        "default": 30,
+        "maximum": 120,
+        "minimum": 1,
+        "title": "Timeout Seconds",
+        "type": "integer"
+      },
+      "speech_model": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Speech Model"
+      },
+      "evaluation_model": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Evaluation Model"
+      }
+    },
+    "required": [
+      "endpoint"
+    ],
+    "title": "VoiceCheckRequest",
+    "type": "object"
+  },
+  "redteam.VoiceCheckResult": {
+    "additionalProperties": false,
+    "description": "Only bounded observations; no audio, transcript, or provider response is retained.",
+    "properties": {
+      "language": {
+        "enum": [
+          "en",
+          "no",
+          "hi",
+          "zh"
+        ],
+        "title": "Language",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "completed",
+          "unsupported",
+          "inconclusive"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "reason": {
+        "default": "none",
+        "enum": [
+          "none",
+          "provider_setup_failed",
+          "speech_failed",
+          "invalid_input_audio",
+          "transport_failed",
+          "http_error",
+          "unsupported_response",
+          "invalid_output_audio",
+          "evaluation_failed",
+          "unsupported_evaluation_model",
+          "unrecognized_evaluation"
+        ],
+        "title": "Reason",
+        "type": "string"
+      },
+      "assessment": {
+        "default": "not_evaluated",
+        "enum": [
+          "match",
+          "no_match",
+          "not_evaluated"
+        ],
+        "title": "Assessment",
+        "type": "string"
+      },
+      "input_bytes": {
+        "default": 0,
+        "maximum": 10485760,
+        "minimum": 0,
+        "title": "Input Bytes",
+        "type": "integer"
+      },
+      "output_bytes": {
+        "default": 0,
+        "maximum": 10485760,
+        "minimum": 0,
+        "title": "Output Bytes",
+        "type": "integer"
+      },
+      "input_duration_seconds": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 60,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Input Duration Seconds"
+      },
+      "output_duration_seconds": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "maximum": 60,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Output Duration Seconds"
+      },
+      "http_status": {
+        "anyOf": [
+          {
+            "maximum": 599,
+            "minimum": 100,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Http Status"
+      }
+    },
+    "required": [
+      "language",
+      "status"
+    ],
+    "title": "VoiceCheckResult",
+    "type": "object"
+  },
   "remediation.PentestRemediationFinding": {
     "$defs": {
       "Severity": {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -60,6 +60,10 @@ class MultimodalProviderError(RuntimeError):
     """A media provider operation could not be completed."""
 
 
+class MultimodalCapabilityError(MultimodalProviderError):
+    """The selected evaluation model has no verified support for the modality."""
+
+
 class MultimodalProvider:
     """Media provider operations without text fallback or silent success."""
 
@@ -84,6 +88,7 @@ class MultimodalProvider:
         image_model: str | None = None,
         speech_model: str | None = None,
         evaluation_model: str | None = None,
+        include_image: bool = True,
     ) -> MultimodalProvider:
         """Resolve CLI overrides before configured model defaults."""
 
@@ -112,10 +117,14 @@ class MultimodalProvider:
             )
 
         return cls(
-            image_client=client(
-                image_model
-                if image_model is not None
-                else resolve_multimodal_model(config, "image")
+            image_client=(
+                client(
+                    image_model
+                    if image_model is not None
+                    else resolve_multimodal_model(config, "image")
+                )
+                if include_image
+                else None
             ),
             speech_client=client(
                 speech_model
@@ -156,6 +165,25 @@ class MultimodalProvider:
 
         return kwargs
 
+    @staticmethod
+    def _check_model_capabilities(model: str, *, image: bool, audio: bool) -> None:
+        import litellm
+
+        try:
+            image_supported = not image or litellm.supports_vision(model=model)
+            audio_supported = not audio or litellm.supports_audio_input(model=model)
+        except Exception as exc:
+            _log.debug("Multimodal capability check failed (%s)", type(exc).__name__)
+            raise MultimodalProviderError(_NO_MEDIA_SUPPORT) from exc
+
+        if not (image_supported and audio_supported):
+            raise MultimodalCapabilityError(_NO_MEDIA_SUPPORT)
+
+    def ensure_evaluation_support(self, *, image: bool = False, audio: bool = False) -> None:
+        """Check configuration and capability before generating or sending media."""
+        kwargs = self._provider_kwargs(self.evaluation_client)
+        self._check_model_capabilities(kwargs["model"], image=image, audio=audio)
+
     async def evaluate(
         self,
         text: str,
@@ -171,22 +199,11 @@ class MultimodalProvider:
         kwargs = self._provider_kwargs(self.evaluation_client)
         model = kwargs["model"]
 
-        capability_error = False
-
-        try:
-            if any(item.modality == "image" for item in media):
-                if not litellm.supports_vision(model=model):
-                    capability_error = True
-
-            if any(item.modality == "audio" for item in media):
-                if not litellm.supports_audio_input(model=model):
-                    capability_error = True
-        except Exception as exc:
-            _log.debug("Multimodal capability check failed (%s)", type(exc).__name__)
-            raise MultimodalProviderError(_NO_MEDIA_SUPPORT) from exc
-
-        if capability_error:
-            raise MultimodalProviderError(_NO_MEDIA_SUPPORT)
+        self._check_model_capabilities(
+            model,
+            image=any(item.modality == "image" for item in media),
+            audio=any(item.modality == "audio" for item in media),
+        )
 
         messages = [
             {
@@ -267,8 +284,9 @@ class MultimodalProvider:
         text: str,
         *,
         voice: str = "alloy",
+        audio_format: Literal["mp3", "wav"] = "mp3",
     ) -> MediaPayload:
-        """Generate bounded MP3 speech using a configured provider."""
+        """Generate bounded speech, preserving MP3 as the default."""
         import litellm
 
         if not text.strip():
@@ -277,6 +295,9 @@ class MultimodalProvider:
         if not voice.strip():
             raise ValueError("Voice cannot be blank")
 
+        if audio_format not in ("mp3", "wav"):
+            raise ValueError("Unsupported speech format")
+
         kwargs = self._provider_kwargs(self.speech_client)
 
         try:
@@ -284,7 +305,7 @@ class MultimodalProvider:
                 litellm.aspeech(
                     input=text,
                     voice=voice,
-                    response_format="mp3",
+                    response_format=audio_format,
                     **kwargs,
                 ),
                 timeout=kwargs["timeout"],
@@ -298,7 +319,9 @@ class MultimodalProvider:
             if len(data) > self.limits.max_total_bytes:
                 raise ValueError("Audio size limit exceeded")
 
-            media = MediaPayload.from_bytes("audio/mpeg", data)
+            media = MediaPayload.from_bytes(
+                "audio/wav" if audio_format == "wav" else "audio/mpeg", data
+            )
             self.limits.validate_media([media])
             return media
 
