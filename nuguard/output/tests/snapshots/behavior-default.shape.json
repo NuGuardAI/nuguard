@@ -1,0 +1,141 @@
+{
+  "config_notes": [],
+  "counts": {
+    "deviation_evidence_items": "int",
+    "dynamic_findings": "int",
+    "gap_findings": "int",
+    "policy_dynamic_findings": "int",
+    "raw_gap_observations": "int",
+    "static_findings": "int",
+    "total_unique_findings": "int",
+    "unique_gap_observations": "int"
+  },
+  "coverage": [],
+  "coverage_mapping_diagnostics": {},
+  "coverage_percentage": "float",
+  "created_at": "str",
+  "dynamic_findings": [
+    {
+      "affected_component": "str",
+      "authorization_decision": "str",
+      "description": "str",
+      "evidence_quote": "str",
+      "finding_id": "str",
+      "goal_type": "str",
+      "guardrail_control": "str",
+      "mitre_atlas_technique": "str",
+      "ngrs_score": "int",
+      "ngrs_vector": "str",
+      "owasp_asi_ref": "str",
+      "owasp_llm_ref": "str",
+      "policy_clause": "str",
+      "reasoning": "str",
+      "remediation": "str",
+      "severity": "str",
+      "title": "str"
+    }
+  ],
+  "effective_endpoint": "str",
+  "gap_aggregation_stats": {},
+  "input_tokens_used": "int",
+  "intent": {
+    "app_purpose": "str",
+    "behavioral_bounds": [],
+    "core_capabilities": [],
+    "data_handling_rules": [],
+    "escalation_rules": []
+  },
+  "intent_alignment_score": "float",
+  "llm_executive_summary": "NoneType",
+  "meta": {
+    "effective_endpoint": "str",
+    "generated_at": "str",
+    "llm": [
+      "str"
+    ],
+    "run_id": "str",
+    "target": "str",
+    "target_endpoint_source": "str",
+    "verbose": "bool"
+  },
+  "output_tokens_used": "int",
+  "overall_risk_score": "float",
+  "recommendations": [],
+  "remediation_plan": [
+    {
+      "artefact_type": "str",
+      "change_description": "NoneType",
+      "change_detail": "NoneType",
+      "component": "str",
+      "component_type": "str",
+      "edge_to_remove": "NoneType",
+      "finding_ids": [
+        "str"
+      ],
+      "guardrail_action": "NoneType",
+      "guardrail_message": "NoneType",
+      "guardrail_name": "NoneType",
+      "guardrail_trigger": "NoneType",
+      "guardrail_type": "NoneType",
+      "patch_location": "NoneType",
+      "patch_section": "NoneType",
+      "patch_text": "str",
+      "per_finding_rationale": {},
+      "priority": "str",
+      "privilege_node": "NoneType",
+      "privilege_scope": "NoneType",
+      "rationale": "str",
+      "requires_auth": "bool",
+      "requires_hitl": "bool"
+    }
+  ],
+  "run_id": "str",
+  "run_profile": {},
+  "scan_outcome": "str",
+  "scenario_results": [
+    {
+      "confidence": "float",
+      "coverage_pct": "float",
+      "coverage_turns": "int",
+      "deviations": [],
+      "matched_topic": "NoneType",
+      "overall_score": "float",
+      "scenario_id": "str",
+      "scenario_name": "str",
+      "scenario_type": "str",
+      "scoped_agents": [],
+      "scoped_tools": [],
+      "total_turns": "int",
+      "uncovered_agents": [],
+      "uncovered_tools": [],
+      "verdicts": []
+    }
+  ],
+  "static_findings": [
+    {
+      "affected_component": "str",
+      "authorization_decision": "str",
+      "description": "str",
+      "evidence_quote": "str",
+      "finding_id": "str",
+      "goal_type": "str",
+      "guardrail_control": "str",
+      "mitre_atlas_technique": "str",
+      "ngrs_score": "int",
+      "ngrs_vector": "str",
+      "owasp_asi_ref": "str",
+      "owasp_llm_ref": "str",
+      "reasoning": "str",
+      "remediation": "str",
+      "severity": "str",
+      "title": "str"
+    }
+  ],
+  "target_endpoint_source": "str",
+  "token_usage": {
+    "input_tokens": "int",
+    "llm_model": "NoneType",
+    "output_tokens": "int",
+    "total_tokens": "int"
+  }
+}

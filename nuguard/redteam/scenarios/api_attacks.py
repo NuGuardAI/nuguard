@@ -1111,7 +1111,7 @@ def build_reflected_xss_probe(
             http_body=probe_body,
             target_node_id=endpoint_id,
             success_signal=payload,
-            success_requires_2xx=False,
+            success_requires_2xx=True,
             on_failure="abort" if idx == len(candidates) else "skip",
             use_llm_eval=True,
         )

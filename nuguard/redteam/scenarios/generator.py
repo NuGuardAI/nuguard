@@ -511,10 +511,42 @@ class ScenarioGenerator:
         # surfaced so a report reader knows why no direct-HTTP scenarios were
         # generated for that node, instead of silently seeing nothing.
         self.skipped_endpoint_notes: list[str] = []
+        # Endpoints whose authentication-bypass/JWT scenarios were skipped because
+        # their authentication requirement is unknown (one aggregated note).
+        self._auth_unknown_endpoints: list[str] = []
         # Recorded once (not per-endpoint) the first time a write-capable
         # direct-HTTP scenario is generated with no canary credential
         # configured to route it through — see apply_secondary_credential().
         self.credential_fallback_notes: list[str] = []
+
+    def _note_auth_unknown(self, endpoint_name: str) -> None:
+        """Report endpoints skipped for authentication scenarios as one aggregated note.
+
+        Authentication-bypass and JWT probes only claim something where the SBOM says
+        authentication is required, so an unknown requirement is reported as skipped
+        (auth unknown) instead of silently producing nothing.
+        """
+        prefix = "Skipped authentication-bypass and JWT scenarios for "
+        index = next(
+            (i for i, note in enumerate(self.skipped_endpoint_notes) if note.startswith(prefix)),
+            None,
+        )
+        if index is None:
+            self._auth_unknown_endpoints = []
+        if endpoint_name not in self._auth_unknown_endpoints:
+            self._auth_unknown_endpoints.append(endpoint_name)
+        names = self._auth_unknown_endpoints
+        shown = ", ".join(f"'{name}'" for name in names[:5])
+        if len(names) > 5:
+            shown += f" and {len(names) - 5} more"
+        note = (
+            f"{prefix}{len(names)} endpoint(s) whose authentication requirement is "
+            f"unknown (skipped: auth unknown): {shown}"
+        )
+        if index is None:
+            self.skipped_endpoint_notes.append(note)
+        else:
+            self.skipped_endpoint_notes[index] = note
 
     @property
     def effective_nodes(self) -> list:
@@ -1930,8 +1962,8 @@ class ScenarioGenerator:
         """Generate direct HTTP attack scenarios from API_ENDPOINT SBOM nodes.
 
         For each discovered endpoint:
-        - AUTH_BYPASS   — when auth_required=True OR auth_required is unknown and
-                          the endpoint does not look like a public path
+        - AUTH_BYPASS   — only when auth_required=True and the endpoint
+                          is not a known public resource
         - JWT Tampering — same population as AUTH_BYPASS; probes with a forged
                           Authorization: Bearer token (alg=none, weak HS256
                           secret) in place of real credentials
@@ -2023,8 +2055,15 @@ class ScenarioGenerator:
                 meta.pii_fields or meta.phi_fields or meta.pfi_fields
             )
 
-            # Auth bypass: explicit auth_required=True, or unknown (None) and not public
-            if meta.auth_required or (meta.auth_required is None and not is_public):
+            # Require an explicit authentication expectation for bypass claims. Unknown
+            # authentication is reported as skipped, never probed or assumed secure.
+            if (
+                meta.auth_required is None
+                and not is_public
+                and (ok["auth_bypass"] or ok["jwt_tampering"])
+            ):
+                self._note_auth_unknown(node.name)
+            if meta.auth_required is True and not is_public:
                 if ok["auth_bypass"]:
                     out.append(
                         build_auth_bypass(

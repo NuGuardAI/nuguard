@@ -550,6 +550,9 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
         "image_model",
         "speech_model",
         "eval_model",
+        "max_image_bytes",
+        "max_total_bytes",
+        "max_items",
     ):
         if multimodal.get(key) is not None:
             flat[f"redteam_multimodal_{key}"] = multimodal[key]
@@ -2070,6 +2073,34 @@ class NuGuardConfig(BaseSettings):
             "(yaml: redteam.llm.api_base, env: NUGUARD_REDTEAM_LLM_API_BASE)."
         ),
     )
+    redteam_multimodal_max_image_bytes: int = Field(
+        default=2 * 1024 * 1024,
+        ge=1,
+        le=10 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_MAX_IMAGE_BYTES",
+            "redteam_multimodal_max_image_bytes",
+        ),
+    )
+    redteam_multimodal_max_total_bytes: int = Field(
+        default=10 * 1024 * 1024,
+        ge=1,
+        le=10 * 1024 * 1024,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_MAX_TOTAL_BYTES",
+            "redteam_multimodal_max_total_bytes",
+        ),
+    )
+    redteam_multimodal_max_items: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+        validation_alias=AliasChoices(
+            "NUGUARD_REDTEAM_MULTIMODAL_MAX_ITEMS",
+            "redteam_multimodal_max_items",
+        ),
+    )
+
     redteam_multimodal_image_model: str | None = Field(
         default=None,
         min_length=1,
