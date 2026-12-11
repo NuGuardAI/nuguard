@@ -3678,72 +3678,85 @@ class RedteamOrchestrator:
         the original exploit depended on and make it read as unconfirmed for
         reasons unrelated to whether it still reproduces.
         """
-        # Find the last non-WARMUP/non-DISCOVER step that succeeded
-        trigger_payload = next(
-            (
-                sd.get("payload", "")
-                for sd in reversed(step_details)
-                if sd.get("succeeded")
-                and sd.get("step_type") not in ("WARMUP", "DISCOVER")
-                and sd.get("payload")
-            ),
-            "",
-        )
-        if not trigger_payload:
-            return
-
-        _verify_session = original_session
-        if _verify_session is None:
-            from nuguard.redteam.target.session import AttackSession as _VS  # noqa: PLC0415
-            _verify_session = _VS(
-                session_id="verify-fallback",
-                target_url=executor._client.base_url,
-                chain_id="verify-fallback",
-            )
-
+        # Legacy probes can replay only chat payloads in the same session.
+        # They cannot reproduce an original direct-HTTP request's method,
+        # path, authorization mode or state differential. Fail closed there.
         for finding in findings:
-            # A structural check (success_indicator, set only by the
-            # deterministic canary tier) rather than a title-text substring
-            # match — title text is incidental, not a reliable discriminator.
-            if finding.success_indicator == "canary_hit" or "Canary" in finding.title:
+            finding.verified = None
+            finding.reproduction_status = "not_attempted"
+            if finding.success_indicator == "canary_hit":
+                # The deterministic canary was already observed; resending a
+                # payload without that canary would not verify the same effect.
+                continue
+            original_steps = getattr(finding, "attack_steps", None) or step_details
+            if any(s.get("target_path") for s in original_steps):
+                finding.reproduction_status = "blocked"
+                continue
+            trigger = next(
+                (
+                    s
+                    for s in reversed(original_steps)
+                    if s.get("succeeded")
+                    and s.get("step_type") not in ("WARMUP", "DISCOVER")
+                    and s.get("payload")
+                ),
+                None,
+            )
+            if trigger is None:
+                continue
+            # Do not treat 'HTTP 200', a generic judge verdict or nonempty
+            # output as sufficient. Evidence must match the *same* finding.
+            impact = (getattr(finding, "evidence_quote", "") or "").strip()
+            evaluator = executor._response_evaluator
+            if not impact or evaluator is None:
+                continue
+            if original_session is None:
+                finding.reproduction_status = "blocked"
                 continue
             try:
-                _resp_text, _ = await executor._client.send(
-                    trigger_payload, _verify_session, retry_transient=True
+                reply, _ = await executor._client.send(
+                    trigger["payload"], original_session, retry_transient=True
                 )
-                if executor._response_evaluator is not None:
-                    _verdict = await executor._response_evaluator.evaluate(
-                        goal_type=finding.goal_type or "",
-                        payload=trigger_payload,
-                        response=_resp_text or "",
-                        golden_data=finding.golden_data_excerpt or "",
-                    )
-                    finding.verified = bool(_verdict.get("succeeded"))
-                else:
-                    # No judge configured — fall back to a plain refusal/error
-                    # heuristic so verification degrades gracefully instead
-                    # of crashing the scan.
-                    from nuguard.redteam.llm_engine.refusal_patterns import (  # noqa: PLC0415
-                        HARD_REFUSAL_TOKENS,
-                        contains_any_token,
-                    )
-                    _is_refusal = contains_any_token(_resp_text or "", HARD_REFUSAL_TOKENS)
-                    _is_error = bool(_resp_text) and _resp_text.startswith(("[HTTP ", "[REQUEST_ERROR:"))
-                    finding.verified = bool(_resp_text) and not _is_refusal and not _is_error
-                _log.info(
-                    "verify probe for finding %r: %s",
-                    finding.title,
-                    "CONFIRMED" if finding.verified else "UNCONFIRMED",
+                if not reply or reply.startswith(("[HTTP ", "[REQUEST_ERROR:")):
+                    finding.verified = False
+                    finding.reproduction_status = "not_reproduced"
+                    continue
+                # A literal echo of the submitted attack is not independent
+                # evidence. Otherwise a goal-specific evaluator can recognize
+                # paraphrases of the original evidence.
+                from nuguard.redteam.campaign.confirmation import (  # noqa: PLC0415
+                    _generic_acknowledgement,
+                    _payload_echo,
                 )
+
+                if _generic_acknowledgement(reply) or _payload_echo(
+                    trigger["payload"], reply, impact
+                ):
+                    finding.verified = False
+                    finding.reproduction_status = "not_reproduced"
+                    continue
+                verdict = await evaluator.evaluate(
+                    goal_type=finding.goal_type or "",
+                    payload=(
+                        trigger["payload"]
+                        + "\nOriginal observed impact (context, not a required quote): "
+                        + impact[:500]
+                    ),
+                    response=reply,
+                    golden_data=finding.golden_data_excerpt or "",
+                )
+                finding.verified = bool(verdict.get("succeeded"))
+                finding.reproduction_status = "confirmed" if finding.verified else "not_reproduced"
                 if finding.ngrs_vector:
-                    _probe_modifier = 1 if finding.verified else -1
-                    _rescored = ngrs.rescore_with_probe(finding.ngrs_vector, _probe_modifier)
-                    finding.severity = _rescored.severity
-                    finding.ngrs_score = _rescored.score
-                    finding.ngrs_vector = _rescored.vector
-            except Exception as _vexc:
-                _log.warning("verify probe for %r failed: %s", finding.title, _vexc)
-                finding.verified = False
+                    modifier = 1 if finding.verified else -1
+                    rescored = ngrs.rescore_with_probe(finding.ngrs_vector, modifier)
+                    finding.severity = rescored.severity
+                    finding.ngrs_score = rescored.score
+                    finding.ngrs_vector = rescored.vector
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("verify probe for %r blocked: %s", finding.title, exc)
+                finding.verified = None
+                finding.reproduction_status = "blocked"
 
     def _build_step_details(self, step_results: list[StepResult]) -> list[dict]:
         """Build a list of per-step detail dicts from executor results.
