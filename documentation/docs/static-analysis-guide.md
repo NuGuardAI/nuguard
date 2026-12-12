@@ -152,6 +152,29 @@ a lockfile-based approach. Avoid unpinned npx calls in CI.
 
 ---
 
+## Audio upload resource checks
+
+The bundled Python AI-security rules flag two concrete audio-processing patterns
+in handlers with conventional `UploadFile` type annotations (including qualified
+FastAPI and Starlette annotations). Both extend the NGA-015 resource-control
+mapping and reference OWASP LLM10 (Unbounded Consumption) and CWE-400.
+
+| Source rule | Pattern |
+|---|---|
+| `nuguard-python-audio-upload-full-read` | Whole-file `read()` or `read(-1)` into `io.BytesIO` directly passed to SoundFile or Pydub decoding |
+| `nuguard-python-audio-upload-full-decode` | SoundFile reads a typed upload stream with an explicit `-1` frame count or the single-argument default |
+
+Whole-file reads and decodes can amplify memory consumption. Enforce request
+and actual input-byte limits before reading; validate audio format, channel count
+and duration, and enforce cumulative decoded-frame and memory budgets. A bounded
+read alone does not establish that all these safeguards exist.
+
+These are review signals, not proof of denial of service or missing limits. The
+rules do not resolve upload type identity, inspect middleware, prove resource
+limits, follow intermediate assignments, or cover every decoder or call shape.
+Trusted local file processing and voice capability detection alone are outside
+scope. Voice authentication and authorization are separate security objectives.
+
 ## MITRE ATLAS enrichment
 
 Every NGA and NGA-SC finding is automatically annotated with its MITRE ATLAS technique ID(s),

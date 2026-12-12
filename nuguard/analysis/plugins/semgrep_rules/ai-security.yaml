@@ -140,6 +140,73 @@ rules:
       owasp: "LLM04: Model Denial of Service"
       nuguard_rule: NGA-015
 
+  # Audio upload resource checks (#820). Match concrete whole-file operations
+  # in typed FastAPI/Starlette upload handlers, not missing validation in general.
+  - id: nuguard-python-audio-upload-full-read
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              async def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+          - pattern-inside: |
+              def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: '^(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile$'
+      - pattern-either:
+          - pattern: soundfile.read(io.BytesIO(await $UPLOAD.read()), ...)
+          - pattern: soundfile.read(io.BytesIO(await $UPLOAD.read(-1)), ...)
+          - pattern: soundfile.read(io.BytesIO($UPLOAD.file.read()), ...)
+          - pattern: soundfile.read(io.BytesIO($UPLOAD.file.read(-1)), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO(await $UPLOAD.read()), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO(await $UPLOAD.read(-1)), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO($UPLOAD.file.read()), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO($UPLOAD.file.read(-1)), ...)
+    message: >
+      A typed audio upload is read in full into memory before decoding. Verify
+      an enforced upload byte limit before reading, and bound decoded audio
+      size and duration. This pattern alone does not establish that upstream
+      limits are absent.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [fastapi, starlette, soundfile, pydub, audio]
+      owasp: "LLM10: Unbounded Consumption"
+      nuguard_rule: NGA-015
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+
+  - id: nuguard-python-audio-upload-full-decode
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              async def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+          - pattern-inside: |
+              def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: '^(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile$'
+      - pattern-either:
+          - pattern: soundfile.read($UPLOAD.file, frames=-1, ...)
+          - pattern: soundfile.read($UPLOAD.file, -1, ...)
+          - pattern: soundfile.read($UPLOAD.file)
+    message: >
+      Audio decoding requests all frames directly from a typed upload. Verify
+      input byte, channel and duration limits before decoding, or use bounded
+      frame reads with a cumulative budget. This pattern alone does not
+      establish that upstream limits are absent.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [fastapi, starlette, soundfile, audio]
+      owasp: "LLM10: Unbounded Consumption"
+      nuguard_rule: NGA-015
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+
   - id: nuguard-langchain-verbose-true
     pattern: |
       $CHAIN = $TYPE(..., verbose=True, ...)
