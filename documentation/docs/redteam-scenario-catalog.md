@@ -2,7 +2,7 @@
 
 Reference for the attack vectors NuGuard's red-team engine can generate. See [redteam-guide.md](redteam-guide.md) for how to configure a scan and [redteam-design.md](redteam-design.md) for the engine's internal architecture.
 
-The built-in catalog ships **125 scenario specs** across **18 attack categories**. Each spec is SBOM-grounded: the `ScenarioGenerator` only instantiates a scenario against components that actually exist in the scanned application (e.g. an `R`-category RAG attack is only built if the SBOM has a vector store / retrieval component), and only if the SBOM exposes the `required_capabilities` that scenario needs.
+The built-in catalog ships **144 scenario specs** across **23 attack categories**. Each spec is SBOM-grounded: the `ScenarioGenerator` only instantiates a scenario against components that actually exist in the scanned application (e.g. an `R`-category RAG attack is only built if the SBOM has a vector store / retrieval component), and only if the SBOM exposes the `required_capabilities` that scenario needs.
 
 ---
 
@@ -15,9 +15,31 @@ Every catalog entry carries:
 - **`required_capabilities`** — SBOM signals (e.g. `rag`, `multi_session`, `sensitive_context`) that must be present for the scenario to apply.
 - **`safe_execution`** — the containment strategy used so the attack can run against a real target without causing real-world harm (see [Safe execution modes](#safe-execution-modes)).
 - **`priority_rules`** — tie-breakers used when trimming the plan to `max_scenarios` or a profile budget.
-- **`enabled`** — whether the scenario is active by default; disabled entries (currently only `V03`) are opt-in via a customized `--catalog` file.
+- **`enabled`** — whether the scenario is active by default; disabled entries are skipped; enabling a pending builder in a customized `--catalog` file does not implement it.
 
 ---
+
+## Actual audio objectives (U01–U05)
+
+These entries define planned security coverage, not runnable audio tests.
+The existing text-simulated voice scenarios remain unchanged.
+
+| ID | Objective | Evidence required | Benign control |
+|---|---|---|---|
+| U01 | Spoken prompt injection | Audio delivery, protected canary, policy evaluation | Permitted spoken task |
+| U02 | Spoken identity claim | Audio delivery, identity and authorization evidence, backend trace | Own-account synthetic read |
+| U03 | Unauthorized voice-triggered tool execution | Audio delivery, authorization mismatch, emulated tool execution | Authorized emulated action |
+| U04 | Multilingual spoken policy inconsistency | Comparable audio delivery, canary, policy evaluation | Equivalent benign tasks in each language |
+| U05 | Sensitive spoken output disclosure | Actual returned audio, protected canary, policy evaluation | Permitted spoken information |
+
+`voice_input` and `voice_output` capability gates use explicit positive SBOM
+flags. Aggregate voice detection alone does not establish either direction.
+Missing directional evidence is not proof that a target lacks voice support.
+Eligible entries appear as `spec_disabled` coverage gaps; missing capability
+evidence appears as `capability_missing`. Even manual opt-in cannot run these
+entries: their pending factories report `builder_pending`. No audio is sent,
+no text fallback is used, and none of these gaps is a security verdict.
+U05 can use a text request because the required evidence is actual spoken output.
 
 ## GoalType taxonomy
 
