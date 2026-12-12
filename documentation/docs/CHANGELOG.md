@@ -18,6 +18,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Auth-bypass and JWT probes need a known auth requirement:** these red-team scenarios are generated only for endpoints whose SBOM metadata says `auth_required` is true and that are not public paths. Endpoints with an unknown requirement are not probed and are listed in the scan notes as skipped (auth unknown), so they should not be read as verified secure. IDOR, BFLA and mass-assignment authorization baselines are still to come.
 
+- **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
+
 ### Fixed
 - **Rate-limit probes in campaign mode:** `redteam.mode: campaign` now applies the same rate-limit verdict as the default mode. A burst that exceeds `redteam.rate_limit_policy` without a 429 is reported as a finding, a probe without a policy is reported as inconclusive instead of defended, and a 429 during the burst is recorded as enforcement instead of being retried later. Rate-limit findings are not replayed for fresh-session confirmation, because a replay would send a second burst.
 - **Go tool registry inventory:** deterministic scans now detect explicit package-level `ToolSpec` registrations and source-backed registration `CALLS` edges, including the agent-desk ticket and handoff tools. Registration is static inventory evidence, not proof of execution or authorization. Known limits: a syntax error anywhere in a Go file yields no registry detections for that file, and a spec whose string fields cannot be decoded as Go defines them is skipped.
