@@ -11195,6 +11195,11 @@
             "title": "Web Session Pages",
             "type": "array"
           },
+          "web_session_login": {
+            "default": "",
+            "title": "Web Session Login",
+            "type": "string"
+          },
           "session_headers": {
             "additionalProperties": {
               "type": "string"
