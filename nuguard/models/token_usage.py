@@ -1,7 +1,58 @@
 """Shared token-usage model for all NuGuard check results."""
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, computed_field
+
+
+class RoleTokenUsage(BaseModel):
+    """Token usage of one LLM role (attacker or judge)."""
+
+    model: str | None = None
+    prompt_tokens: int = 0
+    # None when the provider reported no cache data (distinct from 0 cached).
+    cached_prompt_tokens: int | None = None
+    completion_tokens: int = 0
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def cache_hit_pct(self) -> float | None:
+        """Percent of prompt tokens served from cache; None (n/a) without cache data."""
+        if self.cached_prompt_tokens is None or self.prompt_tokens <= 0:
+            return None
+        return round(100.0 * self.cached_prompt_tokens / self.prompt_tokens, 1)
+
+
+class TokenBreakdown(BaseModel):
+    """Attacker (``redteam.llm``) vs judge (``redteam.eval_llm``) token usage."""
+
+    attacker: RoleTokenUsage = RoleTokenUsage()
+    judge: RoleTokenUsage = RoleTokenUsage()
+
+    @classmethod
+    def from_clients(cls, attacker_llm: Any, judge_llm: Any) -> "TokenBreakdown":
+        """Build from two ``LLMClient``-like objects (either may be None).
+
+        A judge that is the same object as the attacker is not metered
+        separately, so the judge row stays empty rather than double counting.
+        """
+
+        def _role(llm: Any) -> RoleTokenUsage:
+            if llm is None:
+                return RoleTokenUsage()
+            p, c = llm.token_counts
+            return RoleTokenUsage(
+                model=getattr(llm, "model", None),
+                prompt_tokens=p,
+                cached_prompt_tokens=getattr(llm, "cached_input_tokens", None),
+                completion_tokens=c,
+            )
+
+        return cls(
+            attacker=_role(attacker_llm),
+            judge=_role(None if judge_llm is attacker_llm else judge_llm),
+        )
 
 
 class TokenUsage(BaseModel):
@@ -14,6 +65,7 @@ class TokenUsage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     llm_model: str | None = None
+    breakdown: TokenBreakdown | None = None
 
     @computed_field  # type: ignore[misc]
     @property
