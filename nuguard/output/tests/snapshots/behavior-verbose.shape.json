@@ -148,6 +148,7 @@
   ],
   "target_endpoint_source": "str",
   "token_usage": {
+    "breakdown": "NoneType",
     "input_tokens": "int",
     "llm_model": "NoneType",
     "output_tokens": "int",
