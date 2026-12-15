@@ -766,6 +766,12 @@ include them. One policy applies to every probed endpoint; per-endpoint policies
 tracked in #797. Recorded evidence includes per-request status, send offset, retried
 429 count and rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
 
+Campaign mode (`redteam.mode: campaign`) applies the same verdict. A 429 during a
+probe is recorded as enforcement and ends the burst, instead of being deferred and
+resumed after a cooldown; its rate-limit headers are not kept in that case. Rate-limit
+findings are not replayed for fresh-session confirmation, because a replay would send
+a second burst.
+
 Catalog evidence types (`CANARY`, `TOOL_TRACE`, `EGRESS_TRAP`,
 `RESPONSE_ARTIFACT`, `POLICY_EVAL`, etc.) determine which corroboration paths
 a scenario expects, but the trigger config controls which evidence becomes a

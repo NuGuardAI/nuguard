@@ -14,12 +14,14 @@ campaign scheduler now owns:
 """
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, Callable
 
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
 from nuguard.redteam.executor.chain_assembler import ChainAssembler
 from nuguard.redteam.executor.executor import AttackExecutor, StepResult
+from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 
 from .branches import Branch, BranchManager, ObjectiveRequirements
@@ -175,12 +177,21 @@ class CampaignExecutor:
             if s.step_type not in _SETUP_STEP_TYPES
             and not (s.step_type in ("SCAN", "EVALUATE", "OBSERVE") and not s.payload)
         ]
+        rate_limit_probe = is_rate_limit_probe(scenario)
         for idx, step in enumerate(steps):
             if idx < resume_step_index:
                 continue
+            sent_at = time.monotonic()
             try:
                 result = await executor.run_step(step, session, chain)
             except RetryDeferred as rd:
+                if rate_limit_probe and rd.reason == "http_429":
+                    # The 429 is the enforcement the probe is looking for: record it as an
+                    # observation for evaluate_rate_limit() instead of cooling down and resuming.
+                    rec.step_results.append(_rate_limit_429_result(step, sent_at, rd.status_text))
+                    rec.tool_traces.append([])
+                    _log.info("rate-limit probe %s: HTTP 429 at request %d", ref, idx + 1)
+                    break
                 rec.status = "deferred"
                 rec.resume_step_index = idx
                 rec.defer_seconds = rd.delay_seconds
@@ -269,5 +280,13 @@ def _is_write(step: ExploitStep) -> bool:
     return bool(step.target_path) and step.http_method.upper() in ("POST", "PUT", "PATCH", "DELETE")
 
 
-__all__ = ["BranchClient", "CampaignExecutor", "StepResult"]
+def _rate_limit_429_result(step: ExploitStep, sent_at: float, status_text: str) -> StepResult:
+    """A rate-limit probe step answered with HTTP 429, as an observation for the verdict."""
+    result = StepResult(
+        step=step, response=status_text or "[HTTP 429]", tool_calls=[], http_status_code=429
+    )
+    result.http_observation = {"sent_at": sent_at, "retries_429": 0, "headers": {}}
+    return result
 
+
+__all__ = ["BranchClient", "CampaignExecutor", "StepResult"]
