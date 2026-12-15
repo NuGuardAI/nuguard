@@ -339,6 +339,40 @@ class TestMidRunRefresh:
             assert status == 403 and len(calls) == 1
 
     @pytest.mark.asyncio
+    async def test_campaign_branch_cookie_keeps_web_session_cookie(self) -> None:
+        # A campaign branch sends its own Cookie header. It must not drop the web-session
+        # cookie the CSRF token is bound to, or every turn fails with a CSRF mismatch
+        # (FinBot: all guided conversations aborted). Covers the retry after refresh too.
+        from nuguard.redteam.campaign.transport.context import BranchTransport
+        from nuguard.redteam.target.client import TargetAppClient
+
+        seen: list[str] = []
+
+        def chat(request: httpx.Request) -> httpx.Response:
+            cookie = request.headers.get("cookie", "")
+            seen.append(cookie)
+            paired = f"session={COOKIE_VALUE}" in cookie and request.headers.get("x-csrf-token") == TOKEN_VALUE
+            return httpx.Response(200 if paired else 403, json={"response": "ok", "detail": "CSRF token mismatch"})
+
+        async def refresher() -> dict[str, str]:
+            return {"Cookie": f"session={COOKIE_VALUE}", "X-CSRF-Token": TOKEN_VALUE}
+
+        client = TargetAppClient(
+            BASE, chat_path=CHAT, default_headers={"Cookie": "session=stale", "X-CSRF-Token": TOKEN_VALUE},
+        )
+        client.set_session_refresher(refresher)
+        branch = BranchTransport("b1", cookies={"branch_pref": "x", "session": "absorbed"}, defer_retries=False)
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            mock.post(CHAT).mock(side_effect=chat)
+            first, _ = await client.send("hi", self._session(), transport=branch)
+            second, _ = await client.send("again", self._session(), transport=branch)
+        assert first == "ok" and second == "ok"
+        # first turn: stale session rejected, refreshed, retried with the new pair
+        assert "session=stale" in seen[0] and f"session={COOKIE_VALUE}" in seen[1]
+        assert all("branch_pref=x" in c for c in seen)  # the branch's own cookies are kept
+        assert "session=absorbed" not in "".join(seen)  # web session wins on the same name
+
+    @pytest.mark.asyncio
     async def test_make_session_refresher_reacquires(self) -> None:
         from nuguard.common.web_session import make_session_refresher
 
