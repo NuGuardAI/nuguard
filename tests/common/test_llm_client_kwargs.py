@@ -75,6 +75,7 @@ def _install_fake_litellm(
     *,
     raise_unsupported_on_first: bool = False,
     raise_connection_error_times: int = 0,
+    raise_bad_request_on_first: str | None = None,
 ) -> None:
     call_count = 0
 
@@ -85,6 +86,8 @@ def _install_fake_litellm(
         captured["call_count"] = call_count
         if raise_unsupported_on_first and call_count == 1:
             raise _FakeUnsupportedParamsError("temperature not supported")
+        if raise_bad_request_on_first and call_count == 1:
+            raise _FakeBadRequestError(raise_bad_request_on_first)
         if call_count <= raise_connection_error_times:
             raise _FakeConnectionError("Connection error.")
         return _FakeStream(["ok"])
@@ -274,6 +277,29 @@ def test_unsupported_params_error_strips_and_retries() -> None:
     assert "temperature" not in captured["kwargs"]
     # stream_options is dropped with the other unsupported params and not re-added
     assert "stream_options" not in captured["kwargs"]
+
+
+def test_plain_400_on_stream_options_strips_it_and_retries() -> None:
+    captured: dict[str, object] = {}
+    _install_fake_litellm(
+        captured, raise_bad_request_on_first="400: Unrecognized request argument: stream_options"
+    )
+    client = LLMClient(model="openai/gpt-4o", api_key="test-key", api_base="http://vllm.local/v1")
+
+    result = asyncio.run(client.complete("hello", temperature=0.5))
+    assert result == "ok"
+    assert captured["call_count"] == 2
+    assert "stream_options" not in captured["kwargs"]
+    assert captured["kwargs"]["temperature"] == 0.5  # only stream_options is dropped
+
+
+def test_unrelated_400_is_not_retried() -> None:
+    captured: dict[str, object] = {}
+    _install_fake_litellm(captured, raise_bad_request_on_first="400: context length exceeded")
+    client = LLMClient(model="openai/gpt-4o", api_key="test-key")
+
+    asyncio.run(client.complete("hello"))
+    assert captured["call_count"] == 1
 
 
 class _FakeUsageStream(_FakeStream):

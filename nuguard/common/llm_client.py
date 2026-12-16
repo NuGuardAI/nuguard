@@ -535,6 +535,22 @@ class LLMClient:
                 return
 
             except litellm.BadRequestError as exc:
+                # An OpenAI-compatible server (vLLM, LM Studio, custom api_base) may
+                # reject stream_options with a plain 400: drop it and retry once.
+                _msg = str(exc).lower()
+                if (
+                    not _stripped_unsupported
+                    and "stream_options" in kwargs
+                    and ("stream_options" in _msg or "include_usage" in _msg)
+                ):
+                    _stripped_unsupported = True
+                    kwargs.pop("stream_options")
+                    _log.warning(
+                        "LLM rejected stream_options (model=%s label=%s) — "
+                        "retrying without it: %s",
+                        self.model, label or "-", exc,
+                    )
+                    continue
                 _log.warning(
                     "LLM bad request (model=%s label=%s): %s",
                     self.model, label or "-", exc,
