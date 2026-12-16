@@ -97,6 +97,7 @@ from ..adapters.json_adapters import (
     PromptJSONAdapter,
 )
 from ..adapters.nginx import NginxAdapter, is_nginx_file
+from ..adapters.poppy import PoppyDiscoveryAdapter, scan_poppy_source
 from ..adapters.prompt_sql import PromptSQLAdapter
 from ..adapters.registry import MODEL_NAME_PATTERNS, default_framework_adapters, default_registry
 from ..adapters.sparkflows import (
@@ -1292,6 +1293,7 @@ class AiSbomExtractor:
                 LLMJSONConfigAdapter(),
                 PromptJSONAdapter(),
                 MCPServerJSONAdapter(),
+                PoppyDiscoveryAdapter(),
                 SparkflowsProjectAdapter(),
                 SparkflowsAgentAdapter(),
                 SparkflowsWorkflowAdapter(),
@@ -1754,6 +1756,8 @@ class AiSbomExtractor:
 
             files_scanned += 1
             rel_path = str(file_path.relative_to(root))
+            for poppy_detection in scan_poppy_source(content, rel_path):
+                self._merge_detection(node_map, poppy_detection)
             file_langsmith_active, file_tracing_tools = _instrumentation_evidence_for_file(
                 rel_path, content
             )
