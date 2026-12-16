@@ -1598,6 +1598,14 @@ rules:
     pattern-sources:
       - pattern: $CLIENT.audio.transcriptions.create(...)
         exact: true
+    # Exempt metadata expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: len($VALUE)
+        exact: true
+      - pattern: $RESULT.language
+        exact: true
+      - pattern: $RESULT.duration
+        exact: true
     pattern-sinks:
       - patterns:
           - pattern: $LOGGER.$LEVEL(..., $CONTENT, ...)
@@ -1626,6 +1634,14 @@ rules:
     mode: taint
     pattern-sources:
       - pattern: await $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    # Exempt metadata expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: $RESULT.text.length
+        exact: true
+      - pattern: $RESULT.language
+        exact: true
+      - pattern: $RESULT.duration
         exact: true
     pattern-sinks:
       - patterns:

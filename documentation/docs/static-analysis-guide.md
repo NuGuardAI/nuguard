@@ -138,11 +138,20 @@ The rules extend the existing NGA control mappings; they are not new AI-SBOM gra
 
 Keep privileged instructions application-controlled, treat speech as untrusted user data,
 and enforce identity and tool authorization outside the model. Prefer logging operational
-status and event identifiers over transcript contents. Legitimate content logging may need
-review of access, consent, redaction and retention policies.
+status and event identifiers over transcript contents. The logging rules exempt Python
+`len(...)`, JS/TS `result.text.length`, and direct `.language` and `.duration` metadata
+expressions. These are syntactic heuristics for ordinary transcription metadata, not a
+proof of sanitization; they do not validate metadata types or shadowed functions.
+The exemptions apply only to the logging rules, not privileged prompt detection.
+Legitimate content logging may need review of access, consent, redaction and retention
+policies.
 
-The checks match specific API call shapes and local data flows, not all speech providers,
-frameworks, loggers, dynamic message construction or cross-function flows. They do not
+Known detection gaps include Python `self.logger.info`, `LOGGER.info`,
+`logging.getLogger(__name__).info` and `print`; messages lists constructed in a variable;
+`client.responses.create(instructions=...)`; JS/TS promise `.then(...)` callbacks; and
+Winston or Pino `logger.info` calls. The checks match specific API call shapes and local
+data flows, not all speech providers, frameworks, loggers, dynamic message construction
+or cross-function flows. They do not
 resolve SDK identity, determine whether a particular transcript contains sensitive data,
 or verify authentication, tool permissions, runtime attacks or policy enforcement.
 A match is a potential weakness requiring review; no match is not proof of secure voice

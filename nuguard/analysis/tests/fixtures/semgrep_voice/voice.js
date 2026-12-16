@@ -25,3 +25,16 @@ async function unrelated(client, transcript) {
   const result = await client.documents.create();
   console.log(result.text);
 }
+
+async function transcriptMetadata(client, audio) {
+  const result = await client.audio.transcriptions.create({ file: audio, model: "whisper-1" });
+  console.info("chars:", result.text.length);
+  console.info("language:", result.language);
+  console.info("duration:", result.duration);
+  console.info(result.text.length, result.language, result.duration);
+  // A metadata argument must not sanitize a separate raw-content argument.
+  // ruleid: nuguard-js-voice-transcript-logging
+  console.info("chars:", result.text.length, "transcript:", result.text);
+  // ruleid: nuguard-js-voice-transcript-logging
+  console.info(result);
+}
