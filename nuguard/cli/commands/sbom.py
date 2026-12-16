@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 import typer
 from rich.console import Console
@@ -233,17 +233,6 @@ def _validate_inputs(
             )
 
 
-def _inject_token(url: str, token: str) -> str:
-    """Embed *token* into an HTTPS git URL for private-repo authentication."""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return url
-    netloc = f"{token}@{parsed.hostname}"
-    if parsed.port:
-        netloc += f":{parsed.port}"
-    return urlunparse(parsed._replace(netloc=netloc))
-
-
 def _clone_and_extract(
     *,
     extractor: "AiSbomExtractor",
@@ -252,11 +241,14 @@ def _clone_and_extract(
     ref: str | None,
     cfg_source_ref: str | None,
     config: AiSbomConfig,
+    token: str | None = None,
 ) -> "AiSbomDocument":
     """Clone *from_repo* and extract an SBOM.
 
-    ``clone_url`` (which may have a token embedded for private-repo auth) is
-    handed to ``extract_from_repo``, which itself detects and transparently
+    ``clone_url`` is handed to ``extract_from_repo`` with *token* passed
+    separately: the token reaches git through a credential helper scoped to
+    the clone host, never the URL (see ``nuguard.sbom.extractor.git_auth``).
+    ``extract_from_repo`` which itself detects and transparently
     resolves GitHub subfolder URLs (``.../tree/<ref>/<subpath>`` or the bare
     shorthand ``.../org/repo/<subpath>``) — see
     ``nuguard.sbom.extractor.github_clone.resolve_and_clone``, the single
@@ -275,8 +267,9 @@ def _clone_and_extract(
         )
 
     _console.print(f"[bold]Cloning[/bold] {from_repo} ({effective_ref or 'default branch'}) …")
+    auth: dict[str, Any] = {"token": token} if token else {}
     return extractor.extract_from_repo(
-        clone_url, ref=effective_ref, config=config, source_ref=from_repo
+        clone_url, ref=effective_ref, config=config, source_ref=from_repo, **auth
     )
 
 
@@ -407,17 +400,16 @@ def _do_generate(
     try:
         if from_repo:
             resolved_token = _resolve_token(token)
-            clone_url = _inject_token(from_repo, resolved_token) if resolved_token else from_repo
-            # Pass the original URL as source_ref to avoid leaking the token
             from nuguard.sbom.extractor import AiSbomExtractor  # noqa: PLC0415
             extractor = AiSbomExtractor()
             doc = _clone_and_extract(
                 extractor=extractor,
                 from_repo=from_repo,
-                clone_url=clone_url,
+                clone_url=from_repo,
                 ref=ref,
                 cfg_source_ref=cfg.source_ref,
                 config=config,
+                token=resolved_token,
             )
         else:
             assert source is not None  # guarded by the exit above

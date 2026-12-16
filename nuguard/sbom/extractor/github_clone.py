@@ -18,7 +18,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -30,6 +30,7 @@ from nuguard.common.url_sanitization import (
     sanitize_repository_url,
 )
 
+from .git_auth import git_auth_args, git_auth_env, redact_token, split_url_credentials
 from .git_safety import validate_ref, validate_url
 
 _log = get_logger(__name__)
@@ -162,15 +163,25 @@ def _owner_repo_from_root(repo_root_url: str) -> tuple[str, str]:
 
 
 def _run_git(
-    args: list[str], *, cwd: Path, timeout: float, input_data: bytes | None = None
+    args: list[str],
+    *,
+    cwd: Path,
+    timeout: float,
+    input_data: bytes | None = None,
+    auth_args: list[str] | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
+    # ``env`` is passed only when authenticating, so unauthenticated calls
+    # inherit the caller's environment exactly as before.
+    extra: dict[str, Any] = {"env": env} if env is not None else {}
     return subprocess.run(
-        ["git", *args],
+        ["git", *(auth_args or []), *args],
         cwd=cwd,
         check=True,
         capture_output=True,
         timeout=timeout,
         input=input_data,
+        **extra,
     )
 
 
@@ -290,8 +301,22 @@ def clone_github_subfolder(
     """
     import shutil
 
+    repo_root_url, username, url_token = split_url_credentials(repo_root_url)
+    token = token or url_token
     validate_url(repo_root_url)
     validate_ref(ref)
+    # With a token, every git call (fetch, and the lazy blob fetches behind
+    # the partial-clone checkout) authenticates through the scoped helper.
+    auth_args = git_auth_args(repo_root_url, token)
+    auth_env = git_auth_env(token, username)
+
+    def _git(args: list[str], input_data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+        # Extra kwargs only when authenticating, so substituted _run_git
+        # helpers keep working.
+        extra: dict[str, Any] = (
+            {"auth_args": auth_args, "env": auth_env} if auth_env is not None else {}
+        )
+        return _run_git(args, cwd=dest, timeout=timeout_seconds, input_data=input_data, **extra)
 
     display_url = sanitize_repository_url(repo_root_url)
     owner, repo = _owner_repo_from_root(repo_root_url)
@@ -305,30 +330,22 @@ def clone_github_subfolder(
     )
 
     try:
-        _run_git(["init", "-q"], cwd=dest, timeout=timeout_seconds)
-        _run_git(["remote", "add", "origin", repo_root_url], cwd=dest, timeout=timeout_seconds)
+        _git(["init", "-q"])
+        _git(["remote", "add", "origin", repo_root_url])
 
         fetch_ref = ref or "HEAD"
         try:
-            _run_git(
-                ["fetch", "--depth", "1", "--filter=blob:none", "origin", fetch_ref],
-                cwd=dest,
-                timeout=timeout_seconds,
-            )
+            _git(["fetch", "--depth", "1", "--filter=blob:none", "origin", fetch_ref])
         except subprocess.CalledProcessError:
             if ref is not None:
                 raise
             _log.info(
                 "Default-branch fetch failed for %s; retrying with 'master'", display_url
             )
-            _run_git(
-                ["fetch", "--depth", "1", "--filter=blob:none", "origin", "master"],
-                cwd=dest,
-                timeout=timeout_seconds,
-            )
+            _git(["fetch", "--depth", "1", "--filter=blob:none", "origin", "master"])
 
         commit_sha = (
-            _run_git(["rev-parse", "FETCH_HEAD"], cwd=dest, timeout=timeout_seconds)
+            _git(["rev-parse", "FETCH_HEAD"])
             .stdout.decode()
             .strip()
         )
@@ -354,15 +371,8 @@ def clone_github_subfolder(
             )
 
         sparse_input = b"".join(_sparse_pattern(path) for path in selected)
-        _run_git(
-            ["sparse-checkout", "set", "--no-cone", "--stdin"],
-            cwd=dest,
-            timeout=timeout_seconds,
-            input_data=sparse_input,
-        )
-        _run_git(
-            ["checkout", "--detach", "FETCH_HEAD", "-q"], cwd=dest, timeout=timeout_seconds
-        )
+        _git(["sparse-checkout", "set", "--no-cone", "--stdin"], input_data=sparse_input)
+        _git(["checkout", "--detach", "FETCH_HEAD", "-q"])
 
         scan_root = dest / subpath
         if not scan_root.is_dir():
@@ -373,12 +383,12 @@ def clone_github_subfolder(
         return commit_sha
     except subprocess.CalledProcessError as exc:
         stderr = exc.stderr.decode(errors="replace").strip() if exc.stderr else ""
-        stderr = redact_repository_url_from_text(stderr, repo_root_url)
+        stderr = redact_token(redact_repository_url_from_text(stderr, repo_root_url), token)
         shutil.rmtree(dest, ignore_errors=True)
         raise RuntimeError(
             f"git clone (subfolder {subpath!r}) failed for {display_url!r} @ {ref!r}"
             + (f": {stderr}" if stderr else "")
-        ) from exc
+        ) from None
     except Exception:
         shutil.rmtree(dest, ignore_errors=True)
         raise

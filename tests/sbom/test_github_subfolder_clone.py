@@ -51,7 +51,7 @@ def _patched_httpx_client(response):
 
 
 def _happy_path_run_git(dest: Path, subpath: str, commit_sha: str = "abc123"):
-    def _run_git(args, *, cwd, timeout, input_data=None):
+    def _run_git(args, *, cwd, timeout, input_data=None, **_auth):
         if args[:2] == ["rev-parse", "FETCH_HEAD"]:
             return _completed(stdout=(commit_sha + "\n").encode())
         if args and args[0] == "checkout":
@@ -98,7 +98,7 @@ class TestCloneGithubSubfolder:
         dest = tmp_path / "clone"
         calls: list[list[str]] = []
 
-        def _run_git(args, *, cwd, timeout, input_data=None):
+        def _run_git(args, *, cwd, timeout, input_data=None, **_auth):
             calls.append(args)
             if args[:2] == ["fetch", "--depth"] and args[-1] == "HEAD":
                 raise subprocess.CalledProcessError(1, args, stderr=b"fatal: fetch failed")
@@ -150,7 +150,7 @@ class TestCloneGithubSubfolder:
     def test_explicit_ref_fetch_failure_does_not_fall_back(self, tmp_path: Path) -> None:
         dest = tmp_path / "clone"
 
-        def _run_git(args, *, cwd, timeout, input_data=None):
+        def _run_git(args, *, cwd, timeout, input_data=None, **_auth):
             if args and args[0] == "fetch":
                 raise subprocess.CalledProcessError(
                     1, args, stderr=b"fatal: couldn't find remote ref v1.0"
