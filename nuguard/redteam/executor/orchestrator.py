@@ -2640,6 +2640,7 @@ class RedteamOrchestrator:
                 findings=findings,
                 frameworks=frameworks,
                 duration_s=0.0,  # duration not tracked here; report layer has it
+                scan_outcome=self.scan_outcome,
             )
 
         return findings
