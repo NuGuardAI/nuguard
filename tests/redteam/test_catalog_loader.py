@@ -224,3 +224,21 @@ def test_load_multiple_capabilities(tmp_path: Path):
     from nuguard.redteam.catalog.taxonomy import Capability
     assert Capability.WEB_FETCH in specs[0].required_capabilities
     assert Capability.MCP_SERVER in specs[0].required_capabilities
+
+
+def test_voice_catalog_roundtrip_keeps_audio_evidence_and_disabled_state(tmp_path: Path):
+    specs = tuple(spec for spec in SCENARIO_CATALOG if spec.id.startswith("U"))
+    out = tmp_path / "voice-catalog.yaml"
+    export_catalog_yaml(specs, path=out)
+    assert load_catalog_yaml(out) == specs
+    assert len(specs) == 5
+    for spec in specs:
+        assert not spec.enabled
+        evidence = {item.value for item in spec.evidence_types}
+        if spec.id == "U05":
+            assert "audio_output" in evidence
+            assert "voice_output" in {cap.value for cap in spec.required_capabilities}
+        else:
+            assert spec.delivery_channel.value == "audio_input"
+            assert "audio_input" in evidence
+            assert "voice_input" in {cap.value for cap in spec.required_capabilities}
