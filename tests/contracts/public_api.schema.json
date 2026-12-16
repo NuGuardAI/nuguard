@@ -184,6 +184,18 @@
         ],
         "default": null,
         "title": "Supply Chain Threat Intel Feeds"
+      },
+      "offline": {
+        "default": false,
+        "description": "Skip network-backed tools (OSV, Grype, Trivy) and report them as skipped.",
+        "title": "Offline",
+        "type": "boolean"
+      },
+      "dedupe_posture": {
+        "default": true,
+        "description": "Merge per-model-name posture findings (e.g. NGA-002) into one per SBOM node.",
+        "title": "Dedupe Posture",
+        "type": "boolean"
       }
     },
     "title": "AnalysisRunRequest",
@@ -238,6 +250,69 @@
             },
             "title": "References",
             "type": "array"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rule Id"
+          },
+          "source_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Tool"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code",
+                  "posture",
+                  "dependency",
+                  "iac",
+                  "container",
+                  "supply_chain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/$defs/FindingLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "component_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Component Ref"
           },
           "container_image": {
             "anyOf": [
@@ -651,6 +726,60 @@
         "title": "Finding",
         "type": "object"
       },
+      "FindingLocation": {
+        "description": "Where a finding lives in the scanned source tree.",
+        "properties": {
+          "path": {
+            "description": "Repo-relative path with POSIX separators; never absolute",
+            "title": "Path",
+            "type": "string"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start Line"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End Line"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Enclosing function/class for code, or the resource address for IaC, if known",
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FindingLocation",
+        "type": "object"
+      },
       "RemediationArtefact": {
         "description": "A concrete, SBOM-node-specific remediation action.\n\nProduced by RemediationSynthesizer as the final pass after all findings\nare collected. Each artefact targets a specific SBOM node and provides\nactionable instructions (patch text, guardrail spec, or architectural change).",
         "properties": {
@@ -1054,6 +1183,83 @@
         },
         "title": "TokenUsage",
         "type": "object"
+      },
+      "ToolRun": {
+        "description": "What one analysis tool actually did during a run.",
+        "properties": {
+          "tool": {
+            "description": "nga-rules, osv, grype, checkov, trivy, semgrep, atlas, supply-chain",
+            "title": "Tool",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Binary or rule-pack version used",
+            "title": "Version"
+          },
+          "status": {
+            "$ref": "#/$defs/ToolRunStatus"
+          },
+          "findings": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Findings",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Short sanitized cause; set unless status is ok or disabled",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "tool",
+          "status"
+        ],
+        "title": "ToolRun",
+        "type": "object"
+      },
+      "ToolRunStatus": {
+        "description": "Closed set of outcomes for one analysis tool.\n\n``ok``: the tool ran and finished. ``failed``: it was attempted and errored\nor could not reach its data source. ``skipped``: a precondition was missing\n(binary not installed, offline mode). ``disabled``: the request turned it\noff. ``not_applicable``: nothing for the tool to look at. ``timeout``: it\nhit its deadline.",
+        "enum": [
+          "ok",
+          "failed",
+          "skipped",
+          "disabled",
+          "not_applicable",
+          "timeout"
+        ],
+        "title": "ToolRunStatus",
+        "type": "string"
       }
     },
     "description": "JSON-safe result of :func:`run_analysis`.\n\nBundles ``StaticAnalyzer.analyze()``'s return value together with the\nside-effect instance attributes the CLI reads separately today\n(``tool_status``, ``nga_audit``, ``sc_audit``, ``token_usage``), so\nexternal callers get one self-contained object instead of having to know\nwhich attributes to read off the analyzer instance.",
@@ -1074,6 +1280,13 @@
         },
         "title": "Tool Status",
         "type": "object"
+      },
+      "tool_runs": {
+        "items": {
+          "$ref": "#/$defs/ToolRun"
+        },
+        "title": "Tool Runs",
+        "type": "array"
       },
       "nga_audit": {
         "items": {
@@ -9641,6 +9854,69 @@
             "title": "References",
             "type": "array"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rule Id"
+          },
+          "source_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Tool"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code",
+                  "posture",
+                  "dependency",
+                  "iac",
+                  "container",
+                  "supply_chain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/$defs/FindingLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "component_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Component Ref"
+          },
           "container_image": {
             "anyOf": [
               {
@@ -10051,6 +10327,60 @@
           "description"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FindingLocation": {
+        "description": "Where a finding lives in the scanned source tree.",
+        "properties": {
+          "path": {
+            "description": "Repo-relative path with POSIX separators; never absolute",
+            "title": "Path",
+            "type": "string"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start Line"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End Line"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Enclosing function/class for code, or the resource address for IaC, if known",
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FindingLocation",
         "type": "object"
       },
       "ObjectiveExecutionRecord": {
@@ -12698,6 +13028,69 @@
             "title": "References",
             "type": "array"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rule Id"
+          },
+          "source_tool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Tool"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "code",
+                  "posture",
+                  "dependency",
+                  "iac",
+                  "container",
+                  "supply_chain"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "locations": {
+            "items": {
+              "$ref": "#/$defs/FindingLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "component_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Component Ref"
+          },
           "container_image": {
             "anyOf": [
               {
@@ -13108,6 +13501,60 @@
           "description"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FindingLocation": {
+        "description": "Where a finding lives in the scanned source tree.",
+        "properties": {
+          "path": {
+            "description": "Repo-relative path with POSIX separators; never absolute",
+            "title": "Path",
+            "type": "string"
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Start Line"
+          },
+          "end_line": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "End Line"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Enclosing function/class for code, or the resource address for IaC, if known",
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FindingLocation",
         "type": "object"
       },
       "ObjectiveExecutionRecord": {
