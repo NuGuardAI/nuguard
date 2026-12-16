@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, PrivateAttr, computed_field
 
 
 class RoleTokenUsage(BaseModel):
@@ -14,14 +14,19 @@ class RoleTokenUsage(BaseModel):
     # None when the provider reported no cache data (distinct from 0 cached).
     cached_prompt_tokens: int | None = None
     completion_tokens: int = 0
+    # Prompt tokens of the calls that reported cache data (the hit-rate base).
+    # shortcut: private, so it is lost on a dict round-trip and the rate then falls
+    # back to all prompt tokens; make it a field if consumers need it after reload.
+    _cache_basis_tokens: int | None = PrivateAttr(default=None)
 
     @computed_field  # type: ignore[misc]
     @property
     def cache_hit_pct(self) -> float | None:
         """Percent of prompt tokens served from cache; None (n/a) without cache data."""
-        if self.cached_prompt_tokens is None or self.prompt_tokens <= 0:
+        basis = self._cache_basis_tokens or self.prompt_tokens
+        if self.cached_prompt_tokens is None or basis <= 0:
             return None
-        return round(100.0 * self.cached_prompt_tokens / self.prompt_tokens, 1)
+        return round(100.0 * self.cached_prompt_tokens / basis, 1)
 
 
 class TokenBreakdown(BaseModel):
@@ -42,12 +47,15 @@ class TokenBreakdown(BaseModel):
             if llm is None:
                 return RoleTokenUsage()
             p, c = llm.token_counts
-            return RoleTokenUsage(
+            role = RoleTokenUsage(
                 model=getattr(llm, "model", None),
                 prompt_tokens=p,
                 cached_prompt_tokens=getattr(llm, "cached_input_tokens", None),
                 completion_tokens=c,
             )
+            basis = getattr(llm, "cache_reported_input_tokens", None)
+            role._cache_basis_tokens = basis if isinstance(basis, int) else None
+            return role
 
         return cls(
             attacker=_role(attacker_llm),

@@ -74,3 +74,23 @@ def test_breakdown_shared_or_missing_judge_not_double_counted():
     att = SimpleNamespace(model="a", token_counts=(100, 10), cached_input_tokens=None)
     assert TokenBreakdown.from_clients(att, att).judge.prompt_tokens == 0
     assert TokenBreakdown.from_clients(att, None).judge.model is None
+
+
+@pytest.mark.asyncio
+async def test_cache_hit_pct_ignores_calls_without_cache_data():
+    with_cache = SimpleNamespace(
+        prompt_tokens=100, completion_tokens=1, prompt_tokens_details=SimpleNamespace(cached_tokens=60)
+    )
+    without_cache = SimpleNamespace(prompt_tokens=100, completion_tokens=1)
+    client = LLMClient(model="azure/test-model", api_key="fake-key")
+    streams = AsyncMock(side_effect=[_stream(with_cache), _stream(without_cache)])
+    with patch("litellm.acompletion", new=streams):
+        for _ in range(2):
+            async for _chunk in client.complete_stream("p", label="t"):
+                pass
+    assert client.token_counts == (200, 2)
+    assert client.cache_reported_input_tokens == 100
+    role = TokenBreakdown.from_clients(client, None).attacker
+    assert role.cache_hit_pct == 60.0  # not 30.0: the uncached call has no cache data
+    client.reset_token_counts()
+    assert client.cache_reported_input_tokens == 0

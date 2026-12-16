@@ -298,6 +298,9 @@ class LLMClient:
         # Prompt tokens served from the provider's prompt cache; None until a
         # provider reports cache data (so "no data" is not shown as a 0% hit rate).
         self._cached_input_tokens: int | None = None
+        # Prompt tokens of only the calls that reported cache data: the cache-hit
+        # denominator, so calls without cache data do not dilute the rate.
+        self._cache_reported_input_tokens = 0
         # Call-health accumulators — reset with reset_token_counts(); read with
         # canned_response_counts. Lets callers detect a run that silently
         # degraded to canned/template fallback behavior.
@@ -328,6 +331,7 @@ class LLMClient:
         self._input_tokens = 0
         self._output_tokens = 0
         self._cached_input_tokens = None
+        self._cache_reported_input_tokens = 0
         self._call_count = 0
         self._canned_count = 0
 
@@ -340,6 +344,11 @@ class LLMClient:
     def cached_input_tokens(self) -> int | None:
         """Prompt tokens served from the provider cache, or None if never reported."""
         return self._cached_input_tokens
+
+    @property
+    def cache_reported_input_tokens(self) -> int:
+        """Prompt tokens of the calls that reported cache data."""
+        return self._cache_reported_input_tokens
 
     @property
     def call_token_counts(self) -> tuple[int, int]:
@@ -473,6 +482,7 @@ class LLMClient:
                         _cached = _cached_prompt_tokens(_usage)
                         if _cached is not None:
                             self._cached_input_tokens = (self._cached_input_tokens or 0) + _cached
+                            self._cache_reported_input_tokens += _p
                         if _CALL_COUNTER_READY.get():
                             # Attribute this call's usage to the per-call
                             # accumulator (the current coroutine's context)
