@@ -31,8 +31,8 @@ from tests.git_http_server import GitHttpServer, RedirectServer, make_bare_repo
 TOKEN = "github_pat_TESTTOKEN_0123456789abcdefghijklmnopqrstuv"
 APP = {
     "app.py": "from openai import OpenAI\n\nclient = OpenAI()\n\n"
-              "def ask(q):\n    return client.chat.completions.create(model='gpt-4o', "
-              "messages=[{'role': 'user', 'content': q}])\n",
+    "def ask(q):\n    return client.chat.completions.create(model='gpt-4o', "
+    "messages=[{'role': 'user', 'content': q}])\n",
     "requirements.txt": "openai==1.40.0\n",
 }
 
@@ -79,10 +79,14 @@ def _assert_token_absent(calls, dest: Path) -> None:
     [
         ("https://github.com/o/r", ("https://github.com/o/r", None, None)),
         ("https://tok123@github.com/o/r", ("https://github.com/o/r", None, "tok123")),
-        ("https://x-access-token:tok123@github.com/o/r",
-         ("https://github.com/o/r", "x-access-token", "tok123")),
-        ("https://oauth2:tok%40x@gitlab.example.com:8443/o/r.git",
-         ("https://gitlab.example.com:8443/o/r.git", "oauth2", "tok@x")),
+        (
+            "https://x-access-token:tok123@github.com/o/r",
+            ("https://github.com/o/r", "x-access-token", "tok123"),
+        ),
+        (
+            "https://oauth2:tok%40x@gitlab.example.com:8443/o/r.git",
+            ("https://gitlab.example.com:8443/o/r.git", "oauth2", "tok@x"),
+        ),
         ("https://git@github.com/o/r", ("https://git@github.com/o/r", None, None)),
         ("ssh://git@github.com/o/r", ("ssh://git@github.com/o/r", None, None)),
     ],
@@ -233,7 +237,9 @@ def test_analyze_clone_passes_token_separately(monkeypatch: pytest.MonkeyPatch) 
     assert seen["plain"].keywords == {"token": TOKEN}
 
 
-def test_subfolder_clone_authenticates_every_git_call(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_subfolder_clone_authenticates_every_git_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """The sparse subfolder clone fetches lazily (``--filter=blob:none``), so
     every git call after ``remote add`` must carry the scoped credentials."""
     from nuguard.sbom.extractor import github_clone
@@ -250,7 +256,8 @@ def test_subfolder_clone_authenticates_every_git_call(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(github_clone, "_run_git", fake_run_git)
     monkeypatch.setattr(
-        github_clone, "_fetch_tree_manifest",
+        github_clone,
+        "_fetch_tree_manifest",
         lambda *a, **k: [{"path": "svc/app.py", "type": "blob", "size": 10}],
     )
     github_clone.clone_github_subfolder(

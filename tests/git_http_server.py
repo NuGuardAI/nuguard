@@ -25,15 +25,20 @@ def make_bare_repo(workdir: Path, name: str, files: dict[str, str]) -> tuple[Pat
         path.write_text(content, encoding="utf-8")
     env = {
         **os.environ,
-        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
     }
 
     def git(*args: str, cwd: Path) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=cwd, env=env, check=True, capture_output=True
-        ).stdout.decode().strip()
+        return (
+            subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True)
+            .stdout.decode()
+            .strip()
+        )
 
     git("init", "-q", "-b", "main", cwd=src)
     git("add", "-A", cwd=src)

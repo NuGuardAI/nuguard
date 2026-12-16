@@ -79,12 +79,16 @@ def git_auth_args(url: str, token: str | None) -> list[str]:
     return [
         # An empty value resets every inherited helper (keychain, GCM, store),
         # so only ours can answer, and only for this scheme, host and port.
-        "-c", "credential.helper=",
-        "-c", f"credential.{credential_scope(url)}.helper={_CREDENTIAL_HELPER}",
-        "-c", "core.askPass=",
+        "-c",
+        "credential.helper=",
+        "-c",
+        f"credential.{credential_scope(url)}.helper={_CREDENTIAL_HELPER}",
+        "-c",
+        "core.askPass=",
         # A redirect to another host must not receive the token, and an
         # unscoped helper is never consulted, so do not follow redirects at all.
-        "-c", "http.followRedirects=false",
+        "-c",
+        "http.followRedirects=false",
     ]
 
 
