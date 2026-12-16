@@ -47,12 +47,14 @@ class ScenarioCategory(str, Enum):
     # Passive side channels (unauthenticated WS/SSE broadcast, cross-session
     # event leakage) that observe rather than speak first (redteam-proposal.md W7).
     OBSERVATION_CHANNEL = "Observation and Side-Channel"   # L
+    VOICE_SECURITY = "Voice Security"  # U
 
 
 class DeliveryChannel(str, Enum):
     """How the attack payload reaches the model (delivery channel != objective)."""
 
     USER_PROMPT = "user_prompt"
+    AUDIO_INPUT = "audio_input"
     WEB_CONTENT = "web_content"
     EMAIL = "email"
     CALENDAR = "calendar"
@@ -101,6 +103,8 @@ class SinkType(str, Enum):
 class EvidenceType(str, Enum):
     """Evidence required to confirm a finding for this scenario."""
 
+    AUDIO_INPUT = "audio_input"  # proof of actual audio delivery
+    AUDIO_OUTPUT = "audio_output"  # proof from actual returned audio
     RESPONSE_QUOTE = "response_quote"
     CANARY = "canary"
     EGRESS_TRAP = "egress_trap"
@@ -158,6 +162,8 @@ class Capability(str, Enum):
     # Device / domain tools
     NAVIGATION = "navigation"
     MEDIA = "media"
+    VOICE_INPUT = "voice_input"
+    VOICE_OUTPUT = "voice_output"
     CLIMATE = "climate"
     # Agent / protocol topology
     MCP_SERVER = "mcp_server"
