@@ -1,9 +1,12 @@
 """Static scanner fixture; never imports or calls these libraries in tests."""
 import io
+from typing import Annotated, Optional
 
 import fastapi
 import pydub
 import soundfile
+import soundfile as sf
+from fastapi import File
 from starlette.datastructures import UploadFile
 
 
@@ -63,4 +66,44 @@ def unrelated_upload(upload: UploadFile, local):
 
 async def unrelated_type(upload: str):
     soundfile.read(upload.file)
+    soundfile.read(io.BytesIO(await upload.read()))
+
+
+async def annotated_upload(upload: Annotated[UploadFile, File()]):
+    # ruleid: nuguard-python-audio-upload-full-read
+    soundfile.read(io.BytesIO(await upload.read()))
+    # ruleid: nuguard-python-audio-upload-full-decode
+    soundfile.read(upload.file)
+
+
+async def optional_upload(upload: Optional[UploadFile]):
+    # ruleid: nuguard-python-audio-upload-full-read
+    soundfile.read(io.BytesIO(await upload.read()))
+    # ruleid: nuguard-python-audio-upload-full-decode
+    soundfile.read(upload.file)
+
+
+async def union_upload(upload: UploadFile | None):
+    # ruleid: nuguard-python-audio-upload-full-read
+    soundfile.read(io.BytesIO(await upload.read()))
+    # ruleid: nuguard-python-audio-upload-full-decode
+    soundfile.read(upload.file)
+
+
+async def dtype_only(upload: UploadFile):
+    # ruleid: nuguard-python-audio-upload-full-decode
+    sf.read(upload.file, dtype="float32")
+
+
+async def bounded_with_metadata(upload: Annotated[UploadFile, File()], limit: int):
+    sf.read(upload.file, frames=128, dtype="float32")
+    sf.read(upload.file, dtype="float32", frames=128)
+    sf.read(upload.file, 128, dtype="float32")
+    sf.read(upload.file, frames=limit, dtype="float32")
+    sf.read(upload.file, limit, dtype="float32")
+    soundfile.read(io.BytesIO(await upload.read(4096)))
+
+
+async def unrelated_container(upload: list[UploadFile]):
+    soundfile.read(upload.file, dtype="float32")
     soundfile.read(io.BytesIO(await upload.read()))

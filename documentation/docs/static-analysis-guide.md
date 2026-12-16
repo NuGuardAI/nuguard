@@ -156,13 +156,14 @@ a lockfile-based approach. Avoid unpinned npx calls in CI.
 
 The bundled Python AI-security rules flag two concrete audio-processing patterns
 in handlers with conventional `UploadFile` type annotations (including qualified
-FastAPI and Starlette annotations). Both extend the NGA-015 resource-control
+FastAPI and Starlette annotations, `Annotated[UploadFile, File()]`,
+`Optional[UploadFile]`, and `UploadFile | None`). Both extend the NGA-015 resource-control
 mapping and reference OWASP LLM10 (Unbounded Consumption) and CWE-400.
 
 | Source rule | Pattern |
 |---|---|
 | `nuguard-python-audio-upload-full-read` | Whole-file `read()` or `read(-1)` into `io.BytesIO` directly passed to SoundFile or Pydub decoding |
-| `nuguard-python-audio-upload-full-decode` | SoundFile reads a typed upload stream with an explicit `-1` frame count or the single-argument default |
+| `nuguard-python-audio-upload-full-decode` | SoundFile reads a typed upload stream with an explicit `-1` frame count, the single-argument default, or a `dtype`-only keyword argument |
 
 Whole-file reads and decodes can amplify memory consumption. Enforce request
 and actual input-byte limits before reading; validate audio format, channel count
@@ -172,6 +173,9 @@ read alone does not establish that all these safeguards exist.
 These are review signals, not proof of denial of service or missing limits. The
 rules do not resolve upload type identity, inspect middleware, prove resource
 limits, follow intermediate assignments, or cover every decoder or call shape.
+Annotation matching is syntactic; arbitrary type aliases and nested wrappers
+are not resolved. Default-frame calls with other keyword combinations or
+unpacked arguments are not guaranteed to match.
 Trusted local file processing and voice capability detection alone are outside
 scope. Voice authentication and authorization are separate security objectives.
 

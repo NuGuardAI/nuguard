@@ -44,7 +44,7 @@ def test_audio_resource_rule_metadata_and_fixture_coverage() -> None:
         assert rule["metadata"]["cwe"].startswith("CWE-400:")
     expected = _expected()
     assert {rule_id for rule_id, _ in expected} == _IDS
-    assert len(expected) == 10
+    assert len(expected) == 17
 
 
 def test_audio_resource_scanner_positive_and_negative_patterns() -> None:
