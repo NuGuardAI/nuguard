@@ -1265,7 +1265,7 @@ class TargetAppClient:
 
                         raise RetryDeferred(
                             delay, reason="http_429", status_text=f"[HTTP {status}]",
-                            headers=dict(exc.response.headers),
+                            headers=_rate_limit_headers(exc.response.headers),
                         ) from exc
                     _log.warning(
                         "Rate limited (429) on %s — retrying in %.2fs (%d/%d)",
@@ -1482,7 +1482,7 @@ class TargetAppClient:
 
                         raise RetryDeferred(
                             delay, reason="http_429", status_text="[HTTP 429]",
-                            headers=dict(resp.headers),
+                            headers=_rate_limit_headers(resp.headers),
                         )
                     _log.warning(
                         "Rate limited (429) on %s %s — retrying in %.2fs (%d/%d)",
