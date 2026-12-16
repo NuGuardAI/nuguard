@@ -21,6 +21,7 @@ from nuguard.redteam.campaign.knowledge import KnowledgeStore, Scope
 from nuguard.redteam.campaign.transport import Principal
 from nuguard.redteam.catalog.scheduling import SessionPolicy
 from nuguard.redteam.llm_engine.conversation_director import _select_tactic
+from nuguard.redteam.scenarios.api_attacks import build_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.redteam.target.client import TargetAppClient
 from nuguard.redteam.target.session import AttackSession
@@ -220,6 +221,25 @@ async def test_429_defers_objective_without_sleeping_and_resumes() -> None:
         assert branch.state != BranchState.RETIRED and branch.active_objective is None
         rec2 = await ex.run_static(sc, branch, req, resume_step_index=rec.resume_step_index)
     assert rec2.status == "completed" and len(rec2.step_results) == 2   # t1 and t2
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_probe_429_is_recorded_not_deferred() -> None:
+    statuses = iter([200, 200, 429, 200, 200])
+    route = respx.get(f"{BASE}/login").mock(
+        side_effect=lambda _r: httpx.Response(next(statuses), headers={"retry-after": "9"}, json={})
+    )
+    probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    async with TargetAppClient(base_url=BASE, chat_path="/chat", timeout=5.0) as client:
+        mgr = _mgr()
+        ex = CampaignExecutor(client, mgr)
+        req = ObjectiveRequirements("primary")
+        rec = await ex.run_static(probe, mgr.acquire(PRIMARY, req), req)
+    assert rec.status == "completed" and rec.defer_reason == ""
+    assert [r.http_status_code for r in rec.step_results] == [200, 200, 429]
+    assert rec.step_results[-1].http_observation["sent_at"] is not None
+    assert route.call_count == 3                                 # burst stops at the 429
 
 
 @pytest.mark.asyncio

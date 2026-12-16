@@ -42,6 +42,16 @@ if TYPE_CHECKING:
 _log = get_logger(__name__)
 
 
+def _parse_cookie_header(value: str) -> dict[str, str]:
+    """``name=value; other=x`` as an ordered dict; malformed pairs are skipped."""
+    pairs: dict[str, str] = {}
+    for part in value.split(";"):
+        name, sep, val = part.strip().partition("=")
+        if sep and name:
+            pairs[name] = val
+    return pairs
+
+
 def _raise_if_quota_exhausted(response: httpx.Response, url: str) -> None:
     """Raise :class:`TargetQuotaExhaustedError` when *response* reports an exhausted quota.
 
@@ -726,13 +736,34 @@ class TargetAppClient:
             _log.info("Target web session refreshed after cookie/CSRF rejection")
             return True
 
+    def _with_web_session_cookie(self, headers: dict[str, str] | None) -> dict[str, str] | None:
+        """Keep the web-session cookie when a request sends its own ``Cookie`` header.
+
+        Campaign branches send an explicit ``Cookie`` (their own cookies), which
+        replaces the client default and drops the web-session cookie that the
+        default anti-CSRF header is bound to. Servers such as FinBot then start a
+        fresh session and reject every turn with a CSRF mismatch. The
+        web-session cookies win over same-named branch cookies, because the CSRF
+        token is only valid with them; the branch's other cookies are kept.
+        """
+        if not headers or "Cookie" not in headers:
+            return headers
+        session_cookie = self._client.headers.get("Cookie")
+        if not session_cookie:
+            return headers
+        pairs = _parse_cookie_header(headers["Cookie"])
+        pairs.update(_parse_cookie_header(session_cookie))
+        return {**headers, "Cookie": "; ".join(f"{k}={v}" for k, v in pairs.items())}
+
     async def _post_chat(
-        self, chat_path: str, body: Any, headers: dict[str, str] | None,
+        self, chat_path: str, body: Any, req_headers: dict[str, str] | None,
     ) -> httpx.Response:
         """Send the chat turn (configured method and payload location), refreshing the web
         session once on a cookie/CSRF rejection."""
 
         async def _once() -> httpx.Response:
+            # Recomputed per attempt so the retry after a refresh carries the new cookie.
+            headers = self._with_web_session_cookie(req_headers)
             if self._chat_method != "POST" or self._chat_payload_in != "body":
                 return await self._client.request(
                     self._chat_method,
@@ -1472,6 +1503,7 @@ class TargetAppClient:
                 if observation is not None:
                     observation["retries_429"] = _retries_429
                     observation["headers"] = _rate_limit_headers(resp.headers) or _last_429_headers
+                    observation["content_type"] = resp.headers.get("content-type", "")
                 return resp.status_code, strip_known_boilerplate(resp.text), json_body
             except RetryDeferred:
                 raise
