@@ -112,8 +112,8 @@ def test_to_json_with_meta():
     result = _make_result()
     meta = SimpleNamespace(config_path="nuguard.yaml", sbom_path="app.sbom.json", policy_path="policy.yaml")
     data = json.loads(to_json(result, meta=meta))
-    assert data["meta"]["config_path"] == "nuguard.yaml"
-    assert data["meta"]["sbom_path"] == "app.sbom.json"
+    assert "config_path" not in data["meta"]
+    assert "sbom_path" not in data["meta"]
 
 
 # ---------------------------------------------------------------------------
@@ -691,7 +691,7 @@ def test_to_markdown_renders_effective_endpoint_per_scenario():
     sr = _make_scenario_result(score=4.0, verdicts=verdicts)
     result = _make_result(scenario_results=[sr])
     md = to_markdown(result)
-    assert "**Effective Endpoint**: `/api/agent`" in md
+    assert "**Effective Endpoint**" not in md
 
 
 def test_to_markdown_run_profile_section_present():
@@ -713,7 +713,7 @@ def test_to_markdown_run_profile_section_present():
     md = to_markdown(result)
     assert "## Run Profile" in md
     assert "| Scenarios Executed | 7 |" in md
-    assert "| Target Fingerprint | abc123 |" in md
+    assert "Target Fingerprint" not in md
 
 
 def test_to_markdown_comparability_warning_when_scope_changes():

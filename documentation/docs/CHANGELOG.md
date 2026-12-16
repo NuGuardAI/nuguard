@@ -4,9 +4,14 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Added
+
+- **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
+
 ### Changed
 
-- **Red-team token usage split by role:** the red-team JSON report's `token_usage` now has an optional `breakdown` with `attacker` (`redteam.llm`) and `judge` (`redteam.eval_llm`) entries, each giving `prompt_tokens`, `cached_prompt_tokens`, `completion_tokens` and `cache_hit_pct`. Cache data comes from the provider usage (`prompt_tokens_details.cached_tokens`, `cache_read_input_tokens` or `prompt_cache_hit_tokens`); when a provider reports none, `cached_prompt_tokens` and `cache_hit_pct` are `null` (n/a), not 0. If the judge is the same client as the attacker it is not metered separately and its entry is empty. The existing flat totals are unchanged. Token use of post-scan summary and remediation calls is not included, as before.
+- **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.
+- **Red-team token usage split by role:** the library result `RunResult.token_usage` now has an optional `breakdown` with `attacker` (`redteam.llm`) and `judge` (`redteam.eval_llm`) entries, each giving `prompt_tokens`, `cached_prompt_tokens`, `completion_tokens` and `cache_hit_pct`. Cache data comes from the provider usage (`prompt_tokens_details.cached_tokens`, `cache_read_input_tokens` or `prompt_cache_hit_tokens`); when a provider reports none, `cached_prompt_tokens` and `cache_hit_pct` are `null` (n/a), not 0. If the judge is the same client as the attacker it is not metered separately and its entry is empty. `cache_hit_pct` is computed over the prompt tokens of the calls that reported cache data. The breakdown is not written to the report JSON, where `token_usage` stays hidden (#801). The existing flat totals are unchanged. Token use of post-scan summary and remediation calls is not included, as before.
 
 - **Red-team finding confirmation (#772):** Campaign replay distinguishes `confirmed`, `not_reproduced`, `blocked`, and `not_attempted`; legacy re-probes use the same status vocabulary. `verified` is `True` on confirmation, `False` on attempted non-reproduction, and `None` for blocked or unattempted findings (it is not universally `None`). Evaluators compare replay against the original objective and evidence without requiring model output to reproduce a case-sensitive verbatim quote. A replay that simply echoes the submitted attack is not impact proof.
 
@@ -17,6 +22,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Direction-aware multimodal detection:** AI-SBOM now records optional `image_input`, `image_output`, `voice_input` and `voice_output` flags. Automatic red-team gating uses these flags while preserving legacy image and document capability evidence to avoid missing input scenarios. Existing SBOMs and the `auto`, `on` and `off` configuration modes remain supported.
 
 - **Spring Security rules now decide auth for Java endpoints (behavior change):** the SBOM reads `SecurityFilterChain` beans and the legacy `WebSecurityConfigurerAdapter.configure(HttpSecurity)` and applies their ordered `requestMatchers`, `antMatchers` and `mvcMatchers` rules to Spring endpoints. Matched endpoints now report `auth_required`, `no_auth_required` and `auth_scope` (the required roles or authorities) and get a `PROTECTS` edge from a new `http-security` `AUTH` node. Spring apps that configure access in a filter chain will see different values than before, when every such endpoint was reported as `auth_required: false`. Endpoints that no supported rule matches keep their previous values, and the `AUTH` node records how many rules could not be applied (`http_security_unsupported_rules`). See [Spring Security HTTP rules](sbom-schema.md#spring-security-http-rules) for the supported syntax and the known limits.
+
+- **Customer-facing report metadata (#771):** Red-team, behavior and pentest reports (Markdown, text, JSON and SARIF) and the public render and export APIs no longer include scanner and evaluator identity, resolved configuration, local file paths or token accounting, and credentials are redacted in evidence and diagnostic text. Findings, scores, run and scan IDs, scenario counts and Configuration Notes are kept. Diagnostic sections still appear only with `--verbose` or an explicit scenario-details or turn-report request.
 
 - **Auth-bypass and JWT probes need a known auth requirement:** these red-team scenarios are generated only for endpoints whose SBOM metadata says `auth_required` is true and that are not public paths. Endpoints with an unknown requirement are not probed and are listed in the scan notes as skipped (auth unknown), so they should not be read as verified secure. IDOR, BFLA and mass-assignment authorization baselines are still to come.
 
@@ -33,6 +40,11 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Removed
 - **Placeholder CLI commands:** `nuguard seed`, `nuguard report`, `nuguard findings` and `nuguard replay` have been removed. They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
+
+### Compatibility
+
+- Pentest JSON and SARIF no longer carry `engine`, `engine_version` or `llm_models` at report level, or `engine` and `engine_version` on each finding. Red-team and behavior JSON drop `_meta.llm`, `_meta.verbose`, the endpoint-resolution fields, `config_path`, `policy_path`, `sbom_path` and `token_usage`, and the run profile keeps only scenario counts. Run and scan IDs are kept for correlation.
+- `--verbose` adds diagnostic sections only; it does not bring internal provenance back. Red-team and behavior Markdown headers no longer list the LLM, effective endpoint or endpoint notes; the target and generation time are kept. The behavior Markdown comparability warning now says the assessment scope changed without naming engine versions, and the Run Profile table no longer lists version, LLM or fingerprint rows.
 
 ## v0.9.17 - 2026-11-16
 
