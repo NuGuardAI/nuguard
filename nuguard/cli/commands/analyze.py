@@ -52,26 +52,30 @@ def _clone_remote_source_for_analysis(url: str, ref: str | None = None) -> str |
     Returns the cloned directory path, or ``None`` on any failure (caller
     proceeds with ``source_path=None``, same as before this existed).
     """
+    import functools
     import shutil
     import tempfile
 
-    from nuguard.cli.commands.sbom import _inject_token, _resolve_token  # noqa: PLC0415
+    from nuguard.cli.commands.sbom import _resolve_token  # noqa: PLC0415
     from nuguard.sbom.extractor import AiSbomExtractor  # noqa: PLC0415
     from nuguard.sbom.extractor.github_clone import resolve_and_clone  # noqa: PLC0415
 
     clone_dir = tempfile.mkdtemp(prefix="nuguard_analyze_clone_")
     try:
         token = _resolve_token(None)
-        clone_url = _inject_token(url, token) if token else url
         typer.echo(
             f"Cloning {url} ({ref or 'default branch'}) for local-file scans "
             "(supply-chain/Checkov/Trivy/Semgrep)…"
         )
         repo_dir = Path(clone_dir) / "repo"
         repo_dir.mkdir(parents=True, exist_ok=True)
-        cloned = resolve_and_clone(
-            clone_url, ref, repo_dir, clone_plain=AiSbomExtractor._clone_repo
+        # The token goes to git through a scoped credential helper, never the URL.
+        clone_plain: Any = (
+            functools.partial(AiSbomExtractor._clone_repo, token=token)
+            if token
+            else AiSbomExtractor._clone_repo
         )
+        cloned = resolve_and_clone(url, ref, repo_dir, clone_plain=clone_plain, token=token)
         _log.info("Cloned %s -> %s (ref=%s)", url, cloned.path, cloned.ref_used)
         return str(cloned.path)
     except Exception as exc:
