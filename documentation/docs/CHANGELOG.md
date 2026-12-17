@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Voice-specific source security checks (#820):** The bundled Opengrep/Semgrep AI-security rules detect local transcription-derived flows into privileged chat message roles and conventional application logs in Python and JS/TS, mapped to NGA-002 and NGA-009. Voice detection alone does not produce a finding; matches are potential weaknesses, not runtime proof.
+
 - **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
 
 ### Changed
