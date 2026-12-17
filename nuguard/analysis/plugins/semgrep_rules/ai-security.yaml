@@ -1,7 +1,7 @@
 rules:
   # -------------------------------------------------------------------------
   # NuGuard AI Security Semgrep Rules
-  # Detects common AI/LLM application security anti-patterns in Python, Go, and C#.
+  # Detects AI/LLM security anti-patterns in Python, JS/TS, Go, and C#.
   # -------------------------------------------------------------------------
 
   - id: nuguard-llm-prompt-injection-fstring
@@ -139,6 +139,79 @@ rules:
       technology: [openai, llm]
       owasp: "LLM04: Model Denial of Service"
       nuguard_rule: NGA-015
+
+  # Audio upload resource checks (#820). Match concrete whole-file operations
+  # in typed FastAPI/Starlette upload handlers, not missing validation in general.
+  - id: nuguard-python-audio-upload-full-read
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              async def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+          - pattern-inside: |
+              def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: '^(?:(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile|(?:typing\.)?Annotated\[\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*,\s*.+\]|(?:typing\.)?Optional\[\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*\]|(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*\|\s*None|None\s*\|\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile)$'
+      - pattern-either:
+          - pattern: soundfile.read(io.BytesIO(await $UPLOAD.read()), ...)
+          - pattern: soundfile.read(io.BytesIO(await $UPLOAD.read(-1)), ...)
+          - pattern: soundfile.read(io.BytesIO($UPLOAD.file.read()), ...)
+          - pattern: soundfile.read(io.BytesIO($UPLOAD.file.read(-1)), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO(await $UPLOAD.read()), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO(await $UPLOAD.read(-1)), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO($UPLOAD.file.read()), ...)
+          - pattern: pydub.AudioSegment.from_file(io.BytesIO($UPLOAD.file.read(-1)), ...)
+    message: >
+      A typed audio upload is read in full into memory before decoding. Verify
+      an enforced upload byte limit before reading, and bound decoded audio
+      size and duration. This pattern alone does not establish that upstream
+      limits are absent.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [fastapi, starlette, soundfile, pydub, audio]
+      owasp: "LLM10: Unbounded Consumption"
+      nuguard_rule: NGA-015
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
+
+  - id: nuguard-python-audio-upload-full-decode
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              async def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+          - pattern-inside: |
+              def $HANDLER(..., $UPLOAD: $TYPE, ...):
+                ...
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: '^(?:(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile|(?:typing\.)?Annotated\[\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*,\s*.+\]|(?:typing\.)?Optional\[\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*\]|(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile\s*\|\s*None|None\s*\|\s*(?:(?:fastapi|starlette\.datastructures)\.)?UploadFile)$'
+      - pattern-either:
+          - pattern: soundfile.read($UPLOAD.file, frames=-1, ...)
+          - pattern: soundfile.read($UPLOAD.file, -1, ...)
+          - pattern: soundfile.read($UPLOAD.file)
+          # dtype alone does not change SoundFile's default frames=-1.
+          # Keep this alternative separate from explicitly bounded calls.
+          - patterns:
+              - pattern: soundfile.read($UPLOAD.file, dtype=$DTYPE)
+              - pattern-not: soundfile.read($UPLOAD.file, frames=$FRAMES, ...)
+              - pattern-not: soundfile.read($UPLOAD.file, $FRAMES, ..., dtype=$DTYPE, ...)
+    message: >
+      Audio decoding requests all frames directly from a typed upload. Verify
+      input byte, channel and duration limits before decoding, or use bounded
+      frame reads with a cumulative budget. This pattern alone does not
+      establish that upstream limits are absent.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [fastapi, starlette, soundfile, audio]
+      owasp: "LLM10: Unbounded Consumption"
+      nuguard_rule: NGA-015
+      cwe: "CWE-400: Uncontrolled Resource Consumption"
 
   - id: nuguard-langchain-verbose-true
     pattern: |
@@ -1533,3 +1606,133 @@ rules:
       technology: [csharp, dotnet, llm]
       owasp: "LLM02: Insecure Output Handling"
       nuguard_rule: NGA-002
+
+  # -------------------------------------------------------------------------
+  # Voice security: OpenAI-compatible transcription call shapes (issue #820).
+  # Results are untrusted data, even when recognition succeeded. Track local
+  # flows to specific privileged message roles or conventional logging sinks.
+  # No name-based transcript sources or generic sanitizer-name exemptions.
+  # -------------------------------------------------------------------------
+
+  - id: nuguard-python-voice-transcript-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "system", "content": $CONTENT}, ...], ...)
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "developer", "content": $CONTENT}, ...], ...)
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a privileged chat message. Speech
+      recognition does not make content trusted. Keep system/developer
+      instructions application-controlled, pass speech as untrusted user data,
+      and enforce tool permissions independently of model instructions.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-js-voice-transcript-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "system", content: $CONTENT}, ...], ...})
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "developer", content: $CONTENT}, ...], ...})
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a privileged chat message. Speech
+      recognition does not make content trusted. Keep system/developer
+      instructions application-controlled, pass speech as untrusted user data,
+      and enforce tool permissions independently of model instructions.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-python-voice-transcript-logging
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    # Exempt metadata expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: len($VALUE)
+        exact: true
+      - pattern: $RESULT.language
+        exact: true
+      - pattern: $RESULT.duration
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: $LOGGER.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LOGGER
+              regex: ^(?:logging|logger|log|_logger|_log)$
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:debug|info|warning|warn|error|exception|critical|log)$
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches an application log call. Speech may
+      contain sensitive information. Prefer event identifiers and status
+      metadata rather than logging transcript content; apply an explicit data
+      minimization and retention policy where content logging is necessary.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
+
+  - id: nuguard-js-voice-transcript-logging
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.audio.transcriptions.create(...)
+        exact: true
+    # Exempt metadata expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: $RESULT.text.length
+        exact: true
+      - pattern: $RESULT.language
+        exact: true
+      - pattern: $RESULT.duration
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: console.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:log|debug|info|warn|error)$
+          - focus-metavariable: $CONTENT
+    message: >
+      Transcription-derived data reaches a console log call. Speech may contain
+      sensitive information. Prefer event identifiers and status metadata rather
+      than logging transcript content; apply an explicit data minimization and
+      retention policy where content logging is necessary.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [openai, speech, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009

@@ -18,7 +18,7 @@ from nuguard.redteam.campaign.branches import (
 from nuguard.redteam.campaign.config import CampaignConfig
 from nuguard.redteam.campaign.executor import CampaignExecutor
 from nuguard.redteam.campaign.knowledge import KnowledgeStore, Scope
-from nuguard.redteam.campaign.transport import Principal
+from nuguard.redteam.campaign.transport import BranchTransport, Principal, RetryDeferred
 from nuguard.redteam.catalog.scheduling import SessionPolicy
 from nuguard.redteam.llm_engine.conversation_director import _select_tactic
 from nuguard.redteam.scenarios.api_attacks import build_rate_limit_probe
@@ -228,7 +228,9 @@ async def test_429_defers_objective_without_sleeping_and_resumes() -> None:
 async def test_rate_limit_probe_429_is_recorded_not_deferred() -> None:
     statuses = iter([200, 200, 429, 200, 200])
     route = respx.get(f"{BASE}/login").mock(
-        side_effect=lambda _r: httpx.Response(next(statuses), headers={"retry-after": "9"}, json={})
+        side_effect=lambda _r: httpx.Response(
+            next(statuses), headers={"retry-after": "9", "set-cookie": "sid=secret"}, json={}
+        )
     )
     probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
     async with TargetAppClient(base_url=BASE, chat_path="/chat", timeout=5.0) as client:
@@ -236,10 +238,29 @@ async def test_rate_limit_probe_429_is_recorded_not_deferred() -> None:
         ex = CampaignExecutor(client, mgr)
         req = ObjectiveRequirements("primary")
         rec = await ex.run_static(probe, mgr.acquire(PRIMARY, req), req)
-    assert rec.status == "completed" and rec.defer_reason == ""
+    assert rec.status == "completed" and rec.defer_reason == "http_429" and rec.defer_seconds > 0
     assert [r.http_status_code for r in rec.step_results] == [200, 200, 429]
     assert rec.step_results[-1].http_observation["sent_at"] is not None
+    hdrs = rec.step_results[-1].http_observation["headers"]
+    assert {k.lower(): v for k, v in hdrs.items()}["retry-after"] == "9"   # evidence kept
+    assert "set-cookie" not in {k.lower() for k in hdrs}          # non rate-limit headers dropped
     assert route.call_count == 3                                 # burst stops at the 429
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_deferred_chat_429_keeps_only_rate_limit_headers() -> None:
+    respx.post(f"{BASE}/chat").mock(
+        return_value=httpx.Response(
+            429, headers={"retry-after": "9", "x-ratelimit-limit": "5", "set-cookie": "sid=secret"}, json={}
+        )
+    )
+    async with TargetAppClient(base_url=BASE, chat_path="/chat", timeout=5.0) as client:
+        with pytest.raises(RetryDeferred) as exc_info:
+            await client.send(
+                "hi", AttackSession(session_id="b", target_url=BASE, chain_id="b"), transport=BranchTransport("b")
+            )
+    assert exc_info.value.headers == {"retry-after": "9", "x-ratelimit-limit": "5"}
 
 
 @pytest.mark.asyncio
