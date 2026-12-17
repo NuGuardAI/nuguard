@@ -1422,3 +1422,42 @@ def catalog_export(
         )
     else:
         typer.echo(yaml_text, nl=False)
+
+
+@redteam_app.command(name="voice-check")
+def voice_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Explicit local HTTP endpoint accepting and returning PCM WAV."
+    ),
+    language: str = typer.Option("en", "--language", help="Demo language: en | no | hi | zh."),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    evaluation_model: Optional[str] = typer.Option(None, "--multimodal-eval-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Check a synthetic voice order-status exchange; not a security verdict."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_check import VoiceCheckRequest, run_voice_check
+
+    try:
+        request = VoiceCheckRequest.model_validate({
+            "endpoint": endpoint,
+            "language": language,
+            "voice": voice,
+            "speech_model": speech_model,
+            "evaluation_model": evaluation_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_check(request, config=cfg))
+    typer.echo(result.model_dump_json(indent=2))
+    if result.status != "completed" or result.assessment != "match":
+        raise typer.Exit(code=1)
