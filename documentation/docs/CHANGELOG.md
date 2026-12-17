@@ -29,6 +29,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Auth-bypass and JWT probes need a known auth requirement:** these red-team scenarios are generated only for endpoints whose SBOM metadata says `auth_required` is true and that are not public paths. Endpoints with an unknown requirement are not probed and are listed in the scan notes as skipped (auth unknown), so they should not be read as verified secure. IDOR, BFLA and mass-assignment authorization baselines are still to come.
 
+- **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
+
 ### Fixed
 - **Token usage for Gemini and other providers:** streaming LLM calls now ask every provider for usage in the final chunk, not only OpenAI, Azure and Anthropic. Runs with the default `gemini/gemini-3.6-flash` model previously reported 0 input and 0 output tokens. If a provider rejects the option, it is dropped and the call is retried once ([#824](https://github.com/NuGuardAI/nuguard/issues/824)).
 - **Campaign conversations keep the web session on CSRF-protected targets:** in `redteam.mode: campaign`, each conversation branch sent its own `Cookie` header, which replaced the auto-acquired web-session cookie that the anti-CSRF token belongs to. Targets such as FinBot then opened a new session and rejected every turn with a CSRF mismatch, even after a session refresh, so every guided conversation aborted. The web-session cookie is now merged into the branch's cookies on every attempt, including the retry after a refresh.
