@@ -27,11 +27,13 @@ class RetryDeferred(Exception):
         *,
         reason: str,
         status_text: str = "",
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(f"retry deferred {delay_seconds:.1f}s: {reason}")
         self.delay_seconds = delay_seconds
         self.reason = reason
         self.status_text = status_text
+        self.headers = headers or {}
 
 
 @dataclass

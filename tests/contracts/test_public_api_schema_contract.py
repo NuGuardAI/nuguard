@@ -74,6 +74,8 @@ from nuguard.redteam.public_api import (
     RedteamLoginFlowConfig,
     RedteamRunRequest,
     RedteamRunResult,
+    VoiceCheckRequest,
+    VoiceCheckResult,
 )
 from nuguard.remediation.models import RemediationArtefact, RuntimeRemediationContext
 from nuguard.remediation.pentest import PentestRemediationFinding
@@ -159,6 +161,8 @@ _MODEL_REGISTRY: dict[str, type[BaseModel]] = {
     "redteam.RedteamRunRequest": RedteamRunRequest,
     "redteam.DefenceRegressionRunSummary": DefenceRegressionRunSummary,
     "redteam.RedteamRunResult": RedteamRunResult,
+    "redteam.VoiceCheckRequest": VoiceCheckRequest,
+    "redteam.VoiceCheckResult": VoiceCheckResult,
     "sbom.SbomEnrichmentLlmConfig": SbomEnrichmentLlmConfig,
     "sbom.SbomEnrichmentRequest": SbomEnrichmentRequest,
     "sbom.SbomEnrichmentResult": SbomEnrichmentResult,
