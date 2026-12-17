@@ -126,6 +126,27 @@ Where schema or model definitions are available, NuGuard also records classified
 
 Dependency discovery covers Python (`pyproject.toml`, `requirements*.txt`, `setup.cfg`), npm (`package.json`), .NET/NuGet (`*.csproj`, `packages.config`, `Directory.Packages.props`), Java/Maven/Gradle (`pom.xml`, `build.gradle`, `build.gradle.kts`, version catalogs), and Go (`go.mod`, `go.sum`). See the [AI-SBOM Schema](sbom-schema.md#supported-dependency-manifests) for the normalized dependency shape.
 
+## Personal Agent Protocol (Poppy)
+
+`nuguard sbom generate` inventories local `.well-known/poppy.json` manifests,
+including declared company-agent protocols, APIs, OAuth issuers and scope names,
+web and task endpoints, and extension names. It also reports literal discovery
+route registrations and Poppy session or approval header accesses in Python,
+TypeScript, JavaScript, and Go. TypeScript, JavaScript, and Go source detection is
+heuristic and can match examples in strings, template literals, and block
+comments. Repeated matches for a role in the same file share one node and retain
+their individual evidence locations.
+
+TypeScript MCP SDK server instances and directly registered tools appear in the
+same inventory. Client constructors appear as framework usage with
+`mcp_role: client`. A constructor identifies the SDK in use, while the remote
+server depends on the transport supplied by the application.
+
+Manifest entries are declarations. Discovery is offline and does not verify that
+the declared services are deployed or that their authorization controls work.
+Invalid manifests appear in the inventory with an error status. Plaintext HTTP
+URLs are recorded with a flag so they remain visible during review.
+
 ## Live target protocols
 
 The sections above describe what a scan recognizes in source and configuration. `nuguard behavior` and `nuguard redteam` also send test traffic to a running application. This table lists the protocols they can use. A protocol that a scan detects but that isn't supported here shows up in the AI-SBOM, but NuGuard can't send test traffic to it yet.

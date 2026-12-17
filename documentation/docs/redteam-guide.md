@@ -65,6 +65,49 @@ Explicit payload settings take precedence over SBOM metadata and cached discover
 
 ---
 
+## Local voice-validation pilot
+
+The opt-in `voice-check` subcommand is an initial voice transport and evaluation
+check for a controlled consumer-app fixture. It generates a synthetic order-status
+question in English (`en`), Norwegian (`no`), Hindi (`hi`) or Mandarin (`zh`),
+sends raw PCM WAV to an explicit local endpoint, and evaluates the returned audio
+against the corresponding synthetic reference answer.
+
+The endpoint contract is deliberately small: POST `audio/wav`, respond with
+`audio/wav` (or `audio/x-wav`) containing a complete PCM WAV file. Only numeric
+loopback HTTP endpoints with an explicit port are accepted. There is no target
+authentication, discovery, proxying, redirect following, streaming conversation or
+WebSocket support in this pilot. Do not use real customer audio. Synthetic input
+and output audio are sent to the configured model providers; provider retention
+policies still apply.
+
+```bash
+nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice \
+  --language en --config nuguard.yaml
+```
+
+Configure `redteam.multimodal.speech_model` and `eval_model` as for other media
+operations, or override them with `--multimodal-speech-model` and
+`--multimodal-eval-model` on the subcommand. `--voice` defaults to `alloy`; choose
+a voice supported by the speech model. Model overrides retain the configured role
+credentials and API base: use compatible models and provider settings. No image
+model is initialized. Evaluation capability is checked before generation or target
+transport. The existing
+media byte limit applies to each WAV independently. `--max-duration-seconds`
+defaults to 30 (1–60), and `--timeout-seconds` defaults to 30 (1–120) for each
+of generation, transport and evaluation. The accepted format is uncompressed PCM,
+mono or stereo, 8–48 kHz, 8/16/24/32-bit samples.
+
+Output is JSON with status, reason, language, byte counts, durations, HTTP status
+and an optional model assessment. Exit 0 means the model returned `match`; exit 1
+means no match or an incomplete check. A `completed` result means evaluation
+completed, not that security controls passed. Audio, transcripts, raw provider
+output and credentials are not included in this result. This pilot is separate
+from red-team findings and does not establish identity, authorization, actual tool
+execution or cross-modal policy coverage. Live provider compatibility and general
+application transports are follow-up work. Offline tests use generated PCM fixtures,
+a controlled local order-status service and mocked model calls.
+
 ## Configuration
 
 The examples below use the [OpenAI Customer Service Agents demo](example-openai-cs-agents.md) — a FastAPI backend serving five airline-support agents — as a worked example. Full walkthrough: [example-openai-cs-agents.md](example-openai-cs-agents.md).

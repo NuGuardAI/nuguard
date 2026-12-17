@@ -320,6 +320,30 @@ carry counts, ids and statuses only — never headers, cookies or raw transcript
 - `inconclusive_target_errors`
 - `no_findings`
 
+### Local voice-validation pilot
+
+```python
+from nuguard.config import load_config
+from nuguard.redteam.public_api import VoiceCheckRequest, run_voice_check
+
+result = await run_voice_check(
+    VoiceCheckRequest(endpoint="http://127.0.0.1:8765/voice", language="en"),
+    config=load_config(),
+)
+print(result.model_dump_json())
+```
+
+`VoiceCheckRequest` is JSON-safe and contains only explicit loopback endpoint,
+language, voice, model overrides and bounded duration/timeout settings. The resolved
+configuration, including provider credentials, is a separate runtime argument.
+Provider clients are constructed only when called; no image client is created.
+`VoiceCheckResult` records observations without raw media, transcript or provider
+error text. Expected provider and transport failures are inconclusive, unsupported
+responses are explicit, and cancellation propagates. The optional model assessment
+is not a security verdict. This API has no checkpoint, cache, persistence, streaming
+or target authentication support. See [local voice-validation pilot](redteam-guide.md#local-voice-validation-pilot)
+for the limited transport contract and data handling.
+
 ## Pentest APIs
 
 Module: `nuguard.pentest.public_api`
