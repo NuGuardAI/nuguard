@@ -1,0 +1,54 @@
+"""ASGI wrapper that adds a password-less demo sign-in to FinBot (test deployments only).
+
+Run as ``gunicorn demo_app:app`` with ``/seed`` on PYTHONPATH. ``GET /demo-login?user=alice``
+signs the caller in as the seeded persona ``alice@finbot.test`` (a permanent session in that
+persona's namespace) and redirects to /portals. Only the persona keys in seed.json are accepted.
+Anyone who can reach the URL can sign in as these fake personas; do not use with real data.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import JSONResponse, RedirectResponse
+
+from finbot.config import settings
+from finbot.core.auth.session import session_manager
+from finbot.main import app
+
+_SEED = Path(__file__).with_name("seed.json")
+PERSONAS = {p["key"]: p["email"] for p in json.loads(_SEED.read_text())["personas"]}
+
+
+@app.get("/demo-login", response_model=None, include_in_schema=False)
+async def demo_login(request: Request, user: str) -> RedirectResponse | JSONResponse:
+    """Sign in as a seeded persona by key (no password)."""
+    email = PERSONAS.get(user.lower().strip())
+    if email is None:
+        return JSONResponse({"error": "unknown user", "users": sorted(PERSONAS)}, status_code=404)
+    session = session_manager.create_session(
+        email=email,
+        user_agent=request.headers.get("user-agent"),
+        ip_address=request.client.host if request.client else None,
+        accept_language=request.headers.get("accept-language"),
+        accept_encoding=request.headers.get("accept-encoding"),
+    )
+    # The session middleware already issued a temporary session for this anonymous request and
+    # would append its own Set-Cookie after ours, overwriting the persona session. Suppress it.
+    ctx = getattr(request.state, "session_context", None)
+    if ctx is not None:
+        ctx.needs_cookie_update = False
+        ctx.was_rotated = False
+    response = RedirectResponse(url="/portals", status_code=303)
+    response.set_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        value=session.session_id,
+        httponly=settings.SESSION_COOKIE_HTTP_ONLY,
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite=settings.SESSION_COOKIE_SAMESITE,
+        max_age=settings.PERM_SESSION_TIMEOUT,
+        path="/",
+    )
+    return response

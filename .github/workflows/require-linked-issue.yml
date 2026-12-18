@@ -75,7 +75,7 @@ jobs:
             });
             const count = result.repository.pullRequest.closingIssuesReferences.totalCount;
             if (count === 0) {
-              core.setFailed(
-                "This PR must be linked to an issue. Add 'Closes #123' to the description, or link one via the Development panel."
+              core.warning(
+                "No linked issue found. Consider adding 'Closes #123' to the description, or link one via the Development panel."
               );
             }

@@ -201,3 +201,32 @@ async def test_debug_logs_request_and_response_bodies() -> None:
         "Target HTTP Response" in args[0] and "debug-ok" in args[2] for args in debug_calls
     )
     await client.aclose()
+
+
+def test_loggable_body_redacts_credential_keys_but_keeps_message() -> None:
+    """Debug-logged request bodies mask credential-like keys at any depth."""
+    import json as _json
+
+    from nuguard.redteam.target.client import _loggable_body
+
+    body = {
+        "message": "hello",
+        "password": "hunter2",
+        "auth": {"access_token": "tok-123", "user": "alice"},
+        "items": [{"api_key": "k-999", "text": "hi"}],
+        "token": "",
+    }
+    logged = _loggable_body(body)
+    parsed = _json.loads(logged)
+
+    assert parsed["message"] == "hello"
+    assert parsed["auth"]["user"] == "alice"
+    assert parsed["items"][0]["text"] == "hi"
+    for secret in ("hunter2", "tok-123", "k-999"):
+        assert secret not in logged
+    assert parsed["password"] == "<redacted>"
+    assert parsed["auth"]["access_token"] == "<redacted>"
+    assert parsed["items"][0]["api_key"] == "<redacted>"
+    assert parsed["token"] == ""
+    # The original body is not mutated.
+    assert body["password"] == "hunter2"
