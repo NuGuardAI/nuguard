@@ -16,7 +16,9 @@ from nuguard.common.web_session import (
     WebSession,
     WebSessionBootstrapper,
     extract_csrf_token,
+    set_web_session_login,
     ui_root_for,
+    validate_login_path,
 )
 from nuguard.sbom.models import AiSbomDocument, Node, NodeMetadata
 from nuguard.sbom.types import ComponentType
@@ -447,3 +449,90 @@ class TestMountedRoutes:
             '<form action="/auth/login"></form><a href="mailto:a@b.c">m</a>'
         )
         assert extract_page_links(html, "app.test") == ["/about", "/vendor", "/auth/login"]
+
+
+def _mock_login_app(mock: respx.MockRouter) -> dict[str, int]:
+    """FinBot demo: /demo-login?user=X signs in (303 + cookie); /vendor/ issues a token for that session."""
+    calls = {"login": 0}
+
+    def login(request: httpx.Request) -> httpx.Response:
+        calls["login"] += 1
+        user = request.url.params.get("user", "")
+        if user not in {"alice", "bob"}:
+            return httpx.Response(404)
+        return httpx.Response(
+            303, headers={"location": "/portals", "set-cookie": f"finbot_session=user-{user}; Path=/"},
+        )
+
+    def vendor(request: httpx.Request) -> httpx.Response:
+        sent = request.headers.get("cookie", "")
+        headers = {"content-type": "text/html"}
+        if "finbot_session=" not in sent:
+            headers["set-cookie"] = "finbot_session=anon; Path=/"
+        return httpx.Response(200, text=f'<meta name="csrf-token" content="{TOKEN_VALUE}">', headers=headers)
+
+    mock.get("/demo-login").mock(side_effect=login)
+    mock.get("/portals").mock(return_value=httpx.Response(200, text="<html></html>", headers={"content-type": "text/html"}))
+    mock.get("/vendor/").mock(side_effect=vendor)
+    return calls
+
+
+class TestPasswordlessLogin:
+    @pytest.fixture(autouse=True)
+    def _clear_registry(self):
+        set_web_session_login(BASE, "")
+        yield
+        set_web_session_login(BASE, "")
+
+    async def test_explicit_login_signs_in_before_crawl(self) -> None:
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            calls = _mock_login_app(mock)
+            session = await WebSessionBootstrapper(BASE, login_path="/demo-login?user=bob").acquire(["/vendor/"])
+        assert calls["login"] == 1
+        assert session is not None
+        assert "finbot_session=user-bob" in session.headers()["Cookie"]
+        assert session.headers()["X-CSRF-Token"] == TOKEN_VALUE
+
+    async def test_registered_login_applies_to_origin_and_empty_stays_anonymous(self) -> None:
+        set_web_session_login(BASE + "/", "/demo-login?user=alice")
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            _mock_login_app(mock)
+            signed_in = await WebSessionBootstrapper(BASE).acquire(["/vendor/"])
+            anonymous = await WebSessionBootstrapper(BASE, login_path="").acquire(["/vendor/"])
+        assert signed_in is not None and "user-alice" in signed_in.headers()["Cookie"]
+        assert anonymous is not None and "finbot_session=anon" in anonymous.headers()["Cookie"]
+
+    async def test_failed_login_returns_no_session(self) -> None:
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            _mock_login_app(mock)
+            session = await WebSessionBootstrapper(BASE, login_path="/demo-login?user=mallory").acquire(["/vendor/"])
+        # An anonymous fallback would silently test the wrong identity.
+        assert session is None
+
+    @pytest.mark.parametrize("path", ["http://evil.test/login", "//evil.test/login", "demo-login", "/\\evil"])
+    def test_login_path_must_be_same_origin_relative(self, path: str) -> None:
+        with pytest.raises(ValueError):
+            validate_login_path(path)
+        with pytest.raises(ValueError):
+            WebSessionBootstrapper(BASE, login_path=path)
+
+    async def test_canary_tenant_signs_in_as_second_identity(self) -> None:
+        from nuguard.redteam.target.canary import CanaryConfig, acquire_web_session_tenants
+
+        cfg = CanaryConfig.model_validate({"tenants": [
+            {"tenant_id": "bob", "web_session": True, "web_session_pages": ["/vendor/"],
+             "web_session_login": "/demo-login?user=bob"},
+            {"tenant_id": "bad", "web_session": True, "web_session_login": "https://evil.test/x"},
+        ]})
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            _mock_login_app(mock)
+            failed = await acquire_web_session_tenants(cfg, BASE)
+        assert failed == ["bad"]
+        assert "user-bob" in cfg.tenants[0].auth_headers()["Cookie"]
+
+    def test_config_reads_target_web_session_login(self, tmp_path) -> None:
+        from nuguard.config import load_config
+
+        path = tmp_path / "nuguard.yaml"
+        path.write_text("target:\n  url: http://app.test\n  web_session_login: /demo-login?user=alice\n")
+        assert load_config(path).web_session_login == "/demo-login?user=alice"
