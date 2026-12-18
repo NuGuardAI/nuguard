@@ -896,6 +896,47 @@
         "title": "RemediationArtefactType",
         "type": "string"
       },
+      "RoleTokenUsage": {
+        "description": "Token usage of one LLM role (attacker or judge).",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "cached_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cached Prompt Tokens"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RoleTokenUsage",
+        "type": "object"
+      },
       "RuntimeRemediationContext": {
         "additionalProperties": false,
         "description": "Advisory runtime provenance attached to a shared remediation artefact.",
@@ -1026,6 +1067,33 @@
         "title": "Severity",
         "type": "string"
       },
+      "TokenBreakdown": {
+        "description": "Attacker (``redteam.llm``) vs judge (``redteam.eval_llm``) token usage.",
+        "properties": {
+          "attacker": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          },
+          "judge": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          }
+        },
+        "title": "TokenBreakdown",
+        "type": "object"
+      },
       "TokenUsage": {
         "description": "LLM token consumption for a single check run.\n\nEmbedded in AnalysisResult, BehaviorAnalysisResult, PolicyCheckResult,\nand RedteamOrchestrator so every module surfaces the same fields.",
         "properties": {
@@ -1050,6 +1118,17 @@
             ],
             "default": null,
             "title": "Llm Model"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "TokenUsage",
@@ -2405,6 +2484,47 @@
         "title": "RemediationArtefactType",
         "type": "string"
       },
+      "RoleTokenUsage": {
+        "description": "Token usage of one LLM role (attacker or judge).",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "cached_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cached Prompt Tokens"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RoleTokenUsage",
+        "type": "object"
+      },
       "RuntimeRemediationContext": {
         "additionalProperties": false,
         "description": "Advisory runtime provenance attached to a shared remediation artefact.",
@@ -2629,6 +2749,33 @@
         "title": "ScenarioResult",
         "type": "object"
       },
+      "TokenBreakdown": {
+        "description": "Attacker (``redteam.llm``) vs judge (``redteam.eval_llm``) token usage.",
+        "properties": {
+          "attacker": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          },
+          "judge": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          }
+        },
+        "title": "TokenBreakdown",
+        "type": "object"
+      },
       "TokenUsage": {
         "description": "LLM token consumption for a single check run.\n\nEmbedded in AnalysisResult, BehaviorAnalysisResult, PolicyCheckResult,\nand RedteamOrchestrator so every module surfaces the same fields.",
         "properties": {
@@ -2653,6 +2800,17 @@
             ],
             "default": null,
             "title": "Llm Model"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "TokenUsage",
@@ -10433,6 +10591,47 @@
         "title": "ReproductionRecord",
         "type": "object"
       },
+      "RoleTokenUsage": {
+        "description": "Token usage of one LLM role (attacker or judge).",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "cached_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cached Prompt Tokens"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RoleTokenUsage",
+        "type": "object"
+      },
       "RuntimeRemediationContext": {
         "additionalProperties": false,
         "description": "Advisory runtime provenance attached to a shared remediation artefact.",
@@ -10599,6 +10798,33 @@
         "title": "TargetHealthReport",
         "type": "object"
       },
+      "TokenBreakdown": {
+        "description": "Attacker (``redteam.llm``) vs judge (``redteam.eval_llm``) token usage.",
+        "properties": {
+          "attacker": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          },
+          "judge": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          }
+        },
+        "title": "TokenBreakdown",
+        "type": "object"
+      },
       "TokenUsage": {
         "description": "LLM token consumption for a single check run.\n\nEmbedded in AnalysisResult, BehaviorAnalysisResult, PolicyCheckResult,\nand RedteamOrchestrator so every module surfaces the same fields.",
         "properties": {
@@ -10623,6 +10849,17 @@
             ],
             "default": null,
             "title": "Llm Model"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "TokenUsage",
@@ -13490,6 +13727,47 @@
         "title": "ReproductionRecord",
         "type": "object"
       },
+      "RoleTokenUsage": {
+        "description": "Token usage of one LLM role (attacker or judge).",
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "cached_prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cached Prompt Tokens"
+          },
+          "completion_tokens": {
+            "default": 0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "RoleTokenUsage",
+        "type": "object"
+      },
       "RuntimeRemediationContext": {
         "additionalProperties": false,
         "description": "Advisory runtime provenance attached to a shared remediation artefact.",
@@ -13656,6 +13934,33 @@
         "title": "TargetHealthReport",
         "type": "object"
       },
+      "TokenBreakdown": {
+        "description": "Attacker (``redteam.llm``) vs judge (``redteam.eval_llm``) token usage.",
+        "properties": {
+          "attacker": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          },
+          "judge": {
+            "$ref": "#/$defs/RoleTokenUsage",
+            "default": {
+              "model": null,
+              "prompt_tokens": 0,
+              "cached_prompt_tokens": null,
+              "completion_tokens": 0,
+              "cache_hit_pct": null
+            }
+          }
+        },
+        "title": "TokenBreakdown",
+        "type": "object"
+      },
       "TokenUsage": {
         "description": "LLM token consumption for a single check run.\n\nEmbedded in AnalysisResult, BehaviorAnalysisResult, PolicyCheckResult,\nand RedteamOrchestrator so every module surfaces the same fields.",
         "properties": {
@@ -13680,6 +13985,17 @@
             ],
             "default": null,
             "title": "Llm Model"
+          },
+          "breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "TokenUsage",
