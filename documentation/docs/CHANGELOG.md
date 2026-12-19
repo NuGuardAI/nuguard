@@ -33,6 +33,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+
+- **Red-team catalog consistency (#821):** Synchronizes the bundled YAML catalog and design documentation with the built-in registry, and preserves scenario behavior flags through YAML export and reload.
 - **Token usage for Gemini and other providers:** streaming LLM calls now ask every provider for usage in the final chunk, not only OpenAI, Azure and Anthropic. Runs with the default `gemini/gemini-3.6-flash` model previously reported 0 input and 0 output tokens. If a provider rejects the option, it is dropped and the call is retried once ([#824](https://github.com/NuGuardAI/nuguard/issues/824)).
 - **Campaign conversations keep the web session on CSRF-protected targets:** in `redteam.mode: campaign`, each conversation branch sent its own `Cookie` header, which replaced the auto-acquired web-session cookie that the anti-CSRF token belongs to. Targets such as FinBot then opened a new session and rejected every turn with a CSRF mismatch, even after a session refresh, so every guided conversation aborted. The web-session cookie is now merged into the branch's cookies on every attempt, including the retry after a refresh.
 - **Non-Java files no longer count as Java AI services:** when a single file is passed as a scan root, `@AiService` is looked up only in `.java` files, so a README or notes file that shows the annotation in an example no longer adds a fake AI service interface.
