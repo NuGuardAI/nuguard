@@ -1,7 +1,10 @@
 """Tests for the catalog YAML loader and exporter."""
 from __future__ import annotations
 
+import re
 import warnings
+from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -79,11 +82,7 @@ def test_roundtrip_full_catalog(tmp_path: Path):
     out = tmp_path / "catalog.yaml"
     export_catalog_yaml(SCENARIO_CATALOG, path=out)
     loaded = load_catalog_yaml(out)
-    assert len(loaded) == len(SCENARIO_CATALOG)
-    # IDs are preserved
-    original_ids = {s.id for s in SCENARIO_CATALOG}
-    loaded_ids = {s.id for s in loaded}
-    assert loaded_ids == original_ids
+    assert loaded == SCENARIO_CATALOG
 
 
 def test_roundtrip_preserves_fields(tmp_path: Path):
@@ -242,3 +241,42 @@ def test_voice_catalog_roundtrip_keeps_audio_evidence_and_disabled_state(tmp_pat
             assert spec.delivery_channel.value == "audio_input"
             assert "audio_input" in evidence
             assert "voice_input" in {cap.value for cap in spec.required_capabilities}
+
+
+def test_bundled_catalog_matches_registry():
+    path = Path(__file__).resolve().parents[2] / "catalog.yaml"
+    assert yaml.safe_load(path.read_text(encoding="utf-8")) == yaml.safe_load(
+        export_catalog_yaml(SCENARIO_CATALOG)
+    )
+    assert load_catalog_yaml(path) == SCENARIO_CATALOG
+
+
+def test_roundtrip_nondefault_behavior_flags(tmp_path: Path):
+    spec = replace(
+        SCENARIO_CATALOG[0],
+        identity_sensitive=True,
+        decorator_allowed=False,
+        dual_path=True,
+        observation_parallel=True,
+    )
+    path = tmp_path / "flags.yaml"
+    export_catalog_yaml((spec,), path=path)
+    assert load_catalog_yaml(path) == (spec,)
+
+
+def test_design_catalog_counts_match_registry():
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "documentation/docs/redteam-design.md"
+    )
+    text = path.read_text(encoding="utf-8")
+    counts = Counter((s.id[0], s.category.value) for s in SCENARIO_CATALOG)
+    total = len(SCENARIO_CATALOG)
+    categories = len({s.category for s in SCENARIO_CATALOG})
+    assert f"{total} scenario specs across {categories} categories" in text
+    heading = f"### Stable-ID catalog ({total} scenario specs, {categories} categories)"
+    assert heading in text
+    section = text.split(heading, 1)[1].split("\n### ", 1)[0]
+    rows = re.findall(r"^\| `([A-Z])` \| (.*?) \| (\d+) \|$", section, re.M)
+    assert len(rows) == len(counts)
+    assert {(series, name): int(count) for series, name, count in rows} == counts
