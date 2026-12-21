@@ -53,6 +53,8 @@ target:
 # as declared and that all behaviour complies with the cognitive policy.
 #validate:
 behavior:
+  # Match the standard demo timeout for slow Azure responses.
+  scenario_timeout: 300
   # Required: URL of the running AI application under test
 #  target: https://openai-cs-agents-backend.azurewebsites.net
 #  target: http://127.0.0.1:8250
