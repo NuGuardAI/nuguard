@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
 import respx
 
+from nuguard.common import web_session
 from nuguard.common.endpoint_detection.live_probe import probe_endpoint
 from nuguard.common.endpoint_detection.resolver import resolve_chat_endpoint
 from nuguard.common.web_session import (
@@ -510,25 +512,30 @@ class TestPasswordlessLogin:
         assert session is None
 
     async def test_login_without_redirect_warns_but_still_returns_session(
-        self, caplog: pytest.LogCaptureFixture
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        caplog.set_level(logging.WARNING)
+        # Patch the module logger: get_logger() elsewhere sets propagate=False, so caplog can miss records.
+        log = MagicMock()
+        monkeypatch.setattr(web_session, "_log", log)
         with respx.mock(base_url=BASE, assert_all_called=False) as mock:
             _mock_login_app(mock)
             mock.get("/signin").mock(return_value=httpx.Response(200, headers={"set-cookie": "finbot_session=anon; Path=/"}))
             session = await WebSessionBootstrapper(BASE, login_path="/signin?user=alice").acquire(["/vendor/"])
         assert session is not None
-        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        assert len(warnings) == 1 and "/signin" in warnings[0] and "200" in warnings[0]
-        assert "user=alice" not in caplog.text
+        assert log.warning.call_count == 1
+        args = log.warning.call_args.args
+        message = args[0] % args[1:]
+        assert "/signin" in message and "200" in message
+        assert "user=alice" not in message
 
-    async def test_login_with_redirect_does_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
-        caplog.set_level(logging.WARNING)
+    async def test_login_with_redirect_does_not_warn(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        log = MagicMock()
+        monkeypatch.setattr(web_session, "_log", log)
         with respx.mock(base_url=BASE, assert_all_called=False) as mock:
             _mock_login_app(mock)
             session = await WebSessionBootstrapper(BASE, login_path="/demo-login?user=alice").acquire(["/vendor/"])
         assert session is not None
-        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+        log.warning.assert_not_called()
 
     @pytest.mark.parametrize("path", ["http://evil.test/login", "//evil.test/login", "demo-login", "/\\evil"])
     def test_login_path_must_be_same_origin_relative(self, path: str) -> None:
