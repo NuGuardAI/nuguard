@@ -160,10 +160,11 @@ class LLMPromptGenerator:
                             "payload-gen-family gate rejected all variants | goal=%r n=%d — fallback",
                             goal, len(batch),
                         )
-                    _log.info(
-                        "payload-gen-family parse failure | goal=%r n=%d — fallback",
-                        goal, len(batch),
-                    )
+                    else:
+                        _log.info(
+                            "payload-gen-family parse failure | goal=%r n=%d — fallback",
+                            goal, len(batch),
+                        )
             except asyncio.TimeoutError:
                 _log.warning("payload-gen-family timeout | goal=%r n=%d (90s)", goal, len(batch))
             except Exception as exc:
