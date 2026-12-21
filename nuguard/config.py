@@ -266,6 +266,8 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
             flat["redteam_chat_payload_extras"] = shared_target["chat_payload_extras"]
         if "probe_llm" in shared_target:
             flat["probe_llm_enabled"] = bool(shared_target["probe_llm"])
+        if shared_target.get("web_session_login"):
+            flat["web_session_login"] = str(shared_target["web_session_login"])
         if "headers" in shared_target and isinstance(shared_target["headers"], dict):
             flat["redteam_headers"] = {
                 str(k): str(v)
@@ -1475,6 +1477,15 @@ class NuGuardConfig(BaseSettings):
         description=(
             "Legacy single-header auth for redteam requests, "
             "e.g. 'Authorization: Bearer ${TOKEN}' (yaml: redteam.auth_header)."
+        ),
+    )
+    web_session_login: str = Field(
+        default="",
+        description=(
+            "Passwordless sign-in path fetched before acquiring a cookie/CSRF web session, "
+            "e.g. '/demo-login?user=alice' (yaml: target.web_session_login). Relative to the "
+            "target URL; red-team runs then test as that signed-in user instead of anonymously. "
+            "Used by `nuguard redteam` only; behavior and `target verify` ignore it."
         ),
     )
     redteam_headers: dict[str, str] = Field(

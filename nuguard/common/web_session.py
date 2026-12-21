@@ -235,11 +235,52 @@ def candidate_pages(signals: SessionSignals | None, extra: list[str] | None = No
     return list(seen)[:_MAX_CANDIDATE_PAGES]
 
 
+# Passwordless sign-in path per target origin (``target.web_session_login``), e.g.
+# ``/demo-login?user=alice``. Set once per run so every bootstrapper for that origin —
+# discovery, mid-run refresh — signs in as the same user before crawling.
+_LOGIN_PATHS: dict[str, str] = {}
+
+
+def _origin(base_url: str) -> str:
+    parts = urlsplit(base_url)
+    return f"{parts.scheme}://{parts.netloc}".lower()
+
+
+def validate_login_path(path: str) -> str:
+    """Return *path* when it is a same-origin relative path; raise ``ValueError`` otherwise."""
+    if not path.startswith("/") or path.startswith("//") or "\\" in path:
+        raise ValueError(
+            f"web session login path must be a relative path starting with '/': {path!r}"
+        )
+    return path
+
+
+def set_web_session_login(base_url: str, path: str) -> None:
+    """Register (or clear, with an empty *path*) the passwordless sign-in path for *base_url*."""
+    if path:
+        _LOGIN_PATHS[_origin(base_url)] = validate_login_path(path)
+    else:
+        _LOGIN_PATHS.pop(_origin(base_url), None)
+
+
 class WebSessionBootstrapper:
     """Acquire a cookie/CSRF session by fetching the app's UI pages."""
 
-    def __init__(self, base_url: str, *, timeout: float = 15.0, headers: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 15.0,
+        headers: dict[str, str] | None = None,
+        login_path: str | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
+        # None: use the origin's registered sign-in path; "" : stay anonymous.
+        self._login_path = (
+            _LOGIN_PATHS.get(_origin(base_url), "")
+            if login_path is None
+            else (validate_login_path(login_path) if login_path else "")
+        )
         self._timeout = timeout
         # Reuse the caller's headers (UA/Accept-*) minus anything session-bearing.
         self._headers = {
@@ -273,6 +314,8 @@ class WebSessionBootstrapper:
             follow_redirects=True,
         ) as client:
             netloc = urlsplit(self._base_url).netloc
+            if self._login_path and not await self._sign_in(client):
+                return None
             while queue and fetched < _MAX_CRAWL_FETCHES:
                 page, depth = queue.popleft()
                 try:
@@ -305,6 +348,34 @@ class WebSessionBootstrapper:
             return fallback
         _log.debug("web_session: no usable session found (fetched %d pages)", fetched)
         return None
+
+    async def _sign_in(self, client: httpx.AsyncClient) -> bool:
+        """GET the passwordless sign-in path so the crawl continues as that user.
+
+        The session cookie it sets stays in *client*'s jar. Failure returns False
+        rather than an anonymous session, which would silently test the wrong identity.
+        A sign-in that does not redirect still succeeds but logs a warning (may be a mistyped path).
+        """
+        try:
+            resp = await client.get(self._login_path)
+        except Exception as exc:  # noqa: BLE001 - network errors degrade to "no session"
+            _log.warning("web_session: sign-in request failed: %s", type(exc).__name__)
+            return False
+        if resp.status_code >= 400 or not client.cookies:
+            _log.warning(
+                "web_session: sign-in at %s returned HTTP %d%s",
+                urlsplit(self._login_path).path, resp.status_code,
+                "" if client.cookies else " and set no cookie",
+            )
+            return False
+        if not resp.history:
+            _log.warning(
+                "web_session: sign-in at %s returned HTTP %d without a redirect; it may not be "
+                "a sign-in endpoint and the run could be testing an anonymous session",
+                urlsplit(self._login_path).path, resp.status_code,
+            )
+        _log.info("web_session: signed in via %s", urlsplit(self._login_path).path)
+        return True
 
     async def validate(
         self,
