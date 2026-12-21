@@ -1,9 +1,10 @@
 name: Enforce PR base branch
 
-# Runs as pull_request_target (not pull_request) so the checks always execute
-# using the workflow definition already merged on the base branch, not
-# whatever a contributor's own branch contains. Safe here because this job
-# never checks out or executes the PR's code — it only reads PR metadata.
+# Runs as pull_request (not pull_request_target): the org restricts
+# pull_request_target, which made this workflow fail with startup_failure.
+# This job never checks out or executes the PR's code — it only reads PR
+# metadata. The workflow definition now comes from the PR branch, so
+# .github/ changes should require CODEOWNERS review.
 #
 # No comment-on-failure step: the org's Actions permission ceiling is
 # read-only, so GITHUB_TOKEN can't post PR comments regardless of what
@@ -11,7 +12,7 @@ name: Enforce PR base branch
 # never expand past the repo/org default). The ::error:: annotation below
 # still surfaces on the PR's Checks tab without needing any write permission.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 # This job only reads github.head_ref/base_ref from event context — no API

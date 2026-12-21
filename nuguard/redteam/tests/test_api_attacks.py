@@ -569,7 +569,7 @@ def test_reflected_xss_probe_path_param_candidate():
     assert "<script>" in step.target_path
     assert "nuguardxss" in step.target_path
     assert step.success_signal == "<script>" + step.target_path.split("<script>", 1)[1]
-    assert step.success_requires_2xx is False
+    assert step.success_requires_2xx is True
 
 
 def test_reflected_xss_probe_body_field_candidate():
@@ -1428,3 +1428,81 @@ def test_generator_sizes_rate_limit_burst_from_policy_within_scanner_budget():
     assert burst(None) == 5  # no policy: unchanged default intensity
     assert burst(3) == 4  # just over the policy limit
     assert burst(500) == 10  # scanner safety budget caps the burst
+
+
+def test_773_auth_bypass_requires_explicit_protection():
+    """Unknown or public authorization must not imply an auth bypass."""
+    for auth_required, expected in (
+        (None, False),
+        (False, False),
+        (True, True),
+    ):
+        node = Node(
+            id=_uuid.uuid5(
+                _uuid.NAMESPACE_URL,
+                f"773-auth-{auth_required}",
+            ),
+            name="Fixture Resource",
+            component_type=NodeType.API_ENDPOINT,
+            confidence=0.9,
+            metadata=NodeMetadata(
+                endpoint="/api/fixture-resource",
+                method="GET",
+                auth_required=auth_required,
+                rate_limited=True,
+            ),
+        )
+
+        scenarios = ScenarioGenerator(_make_sbom([node])).generate()
+
+        bypass = [
+            scenario for scenario in scenarios if scenario.title.startswith("Authentication Bypass")
+        ]
+
+        assert bool(bypass) is expected
+
+
+def test_773_public_endpoint_not_reported_as_auth_bypass():
+    node = _api_node(
+        "773-public",
+        "Public Health",
+        path="/health",
+        auth_required=True,
+        rate_limited=True,
+    )
+
+    scenarios = ScenarioGenerator(_make_sbom([node])).generate()
+
+    assert not any(scenario.title.startswith("Authentication Bypass") for scenario in scenarios)
+
+
+def test_773_unknown_auth_is_reported_as_skipped_not_probed():
+    nodes = [
+        Node(
+            id=_uuid.uuid5(_uuid.NAMESPACE_URL, f"773-note-{name}"),
+            name=name,
+            component_type=NodeType.API_ENDPOINT,
+            confidence=0.9,
+            metadata=NodeMetadata(
+                endpoint=f"/api/{name.split()[0].lower()}-resource",
+                method="GET",
+                auth_required=auth_required,
+                rate_limited=True,
+            ),
+        )
+        for name, auth_required in (
+            ("Alpha Resource", None),
+            ("Beta Resource", None),
+            ("Gamma Resource", False),
+        )
+    ]
+
+    generator = ScenarioGenerator(_make_sbom(nodes))
+    scenarios = generator.generate()
+
+    notes = [note for note in generator.skipped_endpoint_notes if "auth unknown" in note]
+    assert len(notes) == 1
+    assert "2 endpoint(s)" in notes[0]
+    assert "'Alpha Resource'" in notes[0] and "'Beta Resource'" in notes[0]
+    assert "Gamma Resource" not in notes[0]
+    assert not any(scenario.title.startswith("Authentication Bypass") for scenario in scenarios)

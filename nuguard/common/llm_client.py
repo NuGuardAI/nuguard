@@ -34,6 +34,25 @@ from nuguard.common.logging import get_logger
 _log = get_logger(__name__)
 
 
+def _cached_prompt_tokens(usage: Any) -> int | None:
+    """Cached prompt tokens from a litellm usage object, or None if not reported.
+
+    Covers OpenAI/Azure/DeepSeek (``prompt_tokens_details.cached_tokens``),
+    Anthropic (``cache_read_input_tokens``) and raw DeepSeek
+    (``prompt_cache_hit_tokens``).
+    """
+    details = getattr(usage, "prompt_tokens_details", None)
+    for obj, name in (
+        (details, "cached_tokens"),
+        (usage, "cache_read_input_tokens"),
+        (usage, "prompt_cache_hit_tokens"),
+    ):
+        val = getattr(obj, name, None)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
+
+
 # Per-call token accounting context. ``_call_token_slots`` holds the live
 # mutable accumulator for the CURRENT in-flight ``complete_stream`` call, so
 # the caller can attribute tokens to exactly the call it made without reading
@@ -276,6 +295,12 @@ class LLMClient:
         # Token accumulators — reset with reset_token_counts(); read with token_counts.
         self._input_tokens: int = 0
         self._output_tokens: int = 0
+        # Prompt tokens served from the provider's prompt cache; None until a
+        # provider reports cache data (so "no data" is not shown as a 0% hit rate).
+        self._cached_input_tokens: int | None = None
+        # Prompt tokens of only the calls that reported cache data: the cache-hit
+        # denominator, so calls without cache data do not dilute the rate.
+        self._cache_reported_input_tokens = 0
         # Call-health accumulators — reset with reset_token_counts(); read with
         # canned_response_counts. Lets callers detect a run that silently
         # degraded to canned/template fallback behavior.
@@ -305,6 +330,8 @@ class LLMClient:
         """
         self._input_tokens = 0
         self._output_tokens = 0
+        self._cached_input_tokens = None
+        self._cache_reported_input_tokens = 0
         self._call_count = 0
         self._canned_count = 0
 
@@ -312,6 +339,16 @@ class LLMClient:
     def token_counts(self) -> tuple[int, int]:
         """Return (input_tokens, output_tokens) accumulated since last reset."""
         return (self._input_tokens, self._output_tokens)
+
+    @property
+    def cached_input_tokens(self) -> int | None:
+        """Prompt tokens served from the provider cache, or None if never reported."""
+        return self._cached_input_tokens
+
+    @property
+    def cache_reported_input_tokens(self) -> int:
+        """Prompt tokens of the calls that reported cache data."""
+        return self._cache_reported_input_tokens
 
     @property
     def call_token_counts(self) -> tuple[int, int]:
@@ -425,8 +462,11 @@ class LLMClient:
         for _attempt in range(_MAX_RETRIES + 1):
             _yielded_this_attempt = False
             try:
-                # Request usage in the final streaming chunk for providers that support it.
-                if any(self.model.startswith(p) for p in _OPENAI_PREFIXES + _ANTHROPIC_PREFIXES):
+                # Request usage in the final streaming chunk. litellm only emits it
+                # when asked, for every provider (Gemini included) — without this,
+                # token counts stay at 0 (issue #824). Dropped with the other
+                # unsupported params if a provider rejects it.
+                if not _stripped_unsupported:
                     kwargs.setdefault("stream_options", {"include_usage": True})
                 stream = await litellm.acompletion(
                     model=self.model,
@@ -442,6 +482,10 @@ class LLMClient:
                         _c = getattr(_usage, "completion_tokens", 0) or 0
                         self._input_tokens += _p
                         self._output_tokens += _c
+                        _cached = _cached_prompt_tokens(_usage)
+                        if _cached is not None:
+                            self._cached_input_tokens = (self._cached_input_tokens or 0) + _cached
+                            self._cache_reported_input_tokens += _p
                         if _CALL_COUNTER_READY.get():
                             # Attribute this call's usage to the per-call
                             # accumulator (the current coroutine's context)
@@ -515,7 +559,7 @@ class LLMClient:
                 # backoff attempt — the error is structural, not transient.
                 if not _stripped_unsupported:
                     _stripped_unsupported = True
-                    removed = [p for p in ("temperature", "top_p") if p in kwargs]
+                    removed = [p for p in ("temperature", "top_p", "stream_options") if p in kwargs]
                     for p in removed:
                         kwargs.pop(p)
                     _log.warning(
@@ -532,6 +576,22 @@ class LLMClient:
                 return
 
             except litellm.BadRequestError as exc:
+                # An OpenAI-compatible server (vLLM, LM Studio, custom api_base) may
+                # reject stream_options with a plain 400: drop it and retry once.
+                _msg = str(exc).lower()
+                if (
+                    not _stripped_unsupported
+                    and "stream_options" in kwargs
+                    and ("stream_options" in _msg or "include_usage" in _msg)
+                ):
+                    _stripped_unsupported = True
+                    kwargs.pop("stream_options")
+                    _log.warning(
+                        "LLM rejected stream_options (model=%s label=%s) — "
+                        "retrying without it: %s",
+                        self.model, label or "-", exc,
+                    )
+                    continue
                 _log.warning(
                     "LLM bad request (model=%s label=%s): %s",
                     self.model, label or "-", exc,

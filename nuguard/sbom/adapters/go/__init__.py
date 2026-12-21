@@ -21,9 +21,11 @@ from nuguard.sbom.adapters.go.mcp_server import MCPGoServerAdapter
 from nuguard.sbom.adapters.go.net_http import NetHTTPAdapter
 from nuguard.sbom.adapters.go.ollama_sdk import OllamaSDKGoAdapter
 from nuguard.sbom.adapters.go.prompts import extract_go_prompt_constants
+from nuguard.sbom.adapters.go.tool_registry import GoToolRegistryAdapter
 
 __all__ = [
     "GoFrameworkAdapter",
+    "GoToolRegistryAdapter",
     "MCPGoServerAdapter",
     "MCPGoClientAdapter",
     "GinAdapter",

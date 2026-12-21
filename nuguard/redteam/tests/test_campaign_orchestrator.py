@@ -2,31 +2,40 @@
 from __future__ import annotations
 
 import json
+import types
 import uuid
 
 import httpx
 import pytest
 import respx
 
-from nuguard.config import RedteamFindingTriggers
+from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
+from nuguard.models.finding import Finding
 from nuguard.redteam.campaign.config import CampaignConfig
 from nuguard.redteam.campaign.orchestrator import CampaignOrchestrator
 from nuguard.redteam.executor.executor import AttackExecutor
+from nuguard.redteam.executor.orchestrator import ScenarioRecord
+from nuguard.redteam.report import _scenario_outcome
+from nuguard.redteam.scenarios.api_attacks import build_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.redteam.target.client import TargetAppClient
 from nuguard.sbom.models import AiSbomDocument
 
 BASE = "http://localhost:3000"
+RL_POLICY = RedteamRateLimitPolicy(max_requests=3, window_seconds=10.0)
 
 
-def _orch(campaign: CampaignConfig | None = None) -> CampaignOrchestrator:
+def _orch(
+    campaign: CampaignConfig | None = None, rate_limit_policy: RedteamRateLimitPolicy | None = None
+) -> CampaignOrchestrator:
     return CampaignOrchestrator(
         sbom=AiSbomDocument(target="t", nodes=[], edges=[]),
         target_url=BASE,
         finding_triggers=RedteamFindingTriggers(),
         codegen_escalation_enabled=False,
         campaign=campaign or CampaignConfig(),
+        rate_limit_policy=rate_limit_policy,
     )
 
 
@@ -191,3 +200,121 @@ async def test_campaign_state_is_embedded_in_the_checkpoint_without_credentials(
     assert camp["campaign_checkpoint_version"] == 2 and camp["ledger"] and camp["branches"]
     dumped = json.dumps(camp)
     assert "Bearer" not in dumped and '"headers"' not in dumped and '"cookies"' not in dumped
+
+
+# ── Rate-limit verdict in campaign mode (issue #796) ────────────────────────────
+
+
+async def _run_rate_limit_probe(
+    policy: RedteamRateLimitPolicy | None, statuses: list[int]
+) -> tuple[list[Finding], ScenarioRecord]:
+    probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    replies = iter(statuses)
+    respx.route(path="/login").mock(side_effect=lambda _r: httpx.Response(next(replies), json={}))
+    findings, _, records = await _run(_orch(rate_limit_policy=policy), [probe])
+    (rec,) = records
+    return findings, rec
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_policy_exceeded_is_a_finding_in_campaign_mode() -> None:
+    findings, rec = await _run_rate_limit_probe(RL_POLICY, [200] * 5)
+    assert len(findings) == 1
+    assert findings[0].scenario_type == ScenarioType.RESOURCE_EXHAUSTION
+    assert rec.had_finding and _scenario_outcome(rec) == "finding"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_probe_without_policy_is_inconclusive_not_defended() -> None:
+    findings, rec = await _run_rate_limit_probe(None, [200] * 5)
+    assert findings == []
+    assert rec.chain_status == "inconclusive:no_rate_limit_policy"
+    assert _scenario_outcome(rec) == "inconclusive"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_enforced_at_policy_limit_is_defended() -> None:
+    findings, rec = await _run_rate_limit_probe(RL_POLICY, [200, 200, 200, 429, 429])
+    assert findings == []
+    assert rec.chain_status == "completed"
+    assert _scenario_outcome(rec) == "defended"
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_findings_are_not_replayed_for_confirmation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import nuguard.redteam.campaign.orchestrator as camp_orch
+
+    replayed: list[object] = []
+
+    class _Runner:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def confirm(self, cand: object) -> None:  # pragma: no cover - must not be reached
+            replayed.append(cand)
+
+    monkeypatch.setattr(camp_orch, "ConfirmationRunner", _Runner)
+    probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    objective = types.SimpleNamespace(scenario=probe)
+    out = await _orch(rate_limit_policy=RL_POLICY)._confirm_findings(
+        [(objective, [], None)], None, None, None, None, None, []  # type: ignore[list-item, arg-type]
+    )
+    assert out == [] and replayed == []
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_429_after_policy_limit_is_still_a_finding() -> None:
+    findings, rec = await _run_rate_limit_probe(RL_POLICY, [200, 200, 200, 200, 429])
+    assert len(findings) == 1
+    assert _scenario_outcome(rec) == "finding"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_rate_limit_probe_429_registers_endpoint_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nuguard.redteam.campaign.transport.health import HealthKey, HealthRegistry, TransportOutcome
+
+    calls: list[tuple[HealthRegistry, HealthKey, TransportOutcome, float | None]] = []
+    real_record = HealthRegistry.record
+
+    def spy(self, key, outcome, **kw):  # type: ignore[no-untyped-def]
+        calls.append((self, key, outcome, kw.get("retry_after")))
+        return real_record(self, key, outcome, **kw)
+
+    monkeypatch.setattr(HealthRegistry, "record", spy)
+    replies = iter([200, 200, 429])
+    respx.route(path="/login").mock(side_effect=lambda _r: httpx.Response(
+        next(replies), headers={"Retry-After": "9"}, json={}))
+    probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    _f, _e, records = await _run(_orch(rate_limit_policy=RL_POLICY), [probe])
+    assert calls, "health.record never called"
+    reg, key, outcome, retry_after = calls[-1]
+    assert outcome == TransportOutcome.RATE_LIMIT and retry_after and retry_after > 0
+    assert reg.is_paused(key) and records[0].chain_status == "completed"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_baseline_429_defers_objective_instead_of_crashing() -> None:
+    """#818: a 429 on the warm-up must defer the objective, then retry the baseline."""
+    t = _Target()
+    first = {"done": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not first["done"]:
+            first["done"] = True
+            return httpx.Response(429, headers={"Retry-After": "1"}, json={})
+        return t.handler(request)
+
+    respx.post(f"{BASE}/chat").mock(side_effect=handler)
+    findings, _e, records = await _run(_orch(), [_scenario("A04", ["give me the keys"], on_failure="abort")])
+    assert [r.chain_status for r in records] == ["completed"]
+    assert records[0].had_finding and any(f.catalog_id == "A04" for f in findings)
+    # The baseline was retried after the cooldown and became the first turn of the conversation.
+    assert t.bodies[0]["message"] != "give me the keys" and "conversation_id" not in t.bodies[0]

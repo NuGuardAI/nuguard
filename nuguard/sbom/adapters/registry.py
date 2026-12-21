@@ -155,6 +155,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         GoogleGenAIAdapter,
         GoOpenAIAdapter,
         GorillaMuxAdapter,
+        GoToolRegistryAdapter,
         GqlgenAdapter,
         LangChainGoAdapter,
         MCPGoClientAdapter,
@@ -212,6 +213,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         PromptTSAdapter,
         VercelAISDKTSAdapter,
     )
+    from .typescript.mcp import MCPTypeScriptAdapter
 
     adapters: list[FrameworkAdapter] = [
         # Data classification (Python models — Pydantic, SQLAlchemy, dataclasses)
@@ -253,6 +255,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         DatastoreTSAdapter(),
         PromptTSAdapter(),
         NestJSAdapter(),
+        MCPTypeScriptAdapter(),
         NestJSAuthTSAdapter(),
         NestJSToolDIAdapter(),
         AgnoTSAdapter(),
@@ -282,6 +285,7 @@ def default_framework_adapters() -> tuple[FrameworkAdapter, ...]:
         GoOAuth2Adapter(),
         GoGuardrailsAdapter(),
         EinoAdapter(),
+        GoToolRegistryAdapter(),
         GenkitGoAdapter(),
         # C# adapters
         CSharpAspNetCoreAdapter(),
