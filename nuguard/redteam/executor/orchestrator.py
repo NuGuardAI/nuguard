@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from nuguard.common.llm_client import LLMClient
     from nuguard.common.target_client_builder import TargetClient
     from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
-    from nuguard.models.token_usage import TokenUsage
+    from nuguard.models.token_usage import TokenBreakdown, TokenUsage
     from nuguard.redteam.coverage.tracker import CoverageTracker
     from nuguard.redteam.defence_regressions.models import DefenceRegressionRunSummary
     from nuguard.redteam.enrichment.asm_models import AgenticSurfaceModel
@@ -1206,6 +1206,7 @@ class RedteamOrchestrator:
         # Token usage accumulated across all LLM calls during the run.
         self.input_tokens_used: int = 0
         self.output_tokens_used: int = 0
+        self._token_breakdown: "TokenBreakdown | None" = None
         # Effective policy (may be enriched from compiled controls) — set during run().
         self._effective_policy: CognitivePolicy | None = None
         # Escalation enrichment count — set when CI escalation LLM enrichment runs.
@@ -1225,6 +1226,7 @@ class RedteamOrchestrator:
             input_tokens=self.input_tokens_used,
             output_tokens=self.output_tokens_used,
             llm_model=llm_model,
+            breakdown=self._token_breakdown,
         )
 
     @property
@@ -2609,6 +2611,9 @@ class RedteamOrchestrator:
                 _in, _out = _llm.token_counts
                 self.input_tokens_used += _in
                 self.output_tokens_used += _out
+        from nuguard.models.token_usage import TokenBreakdown  # noqa: PLC0415
+
+        self._token_breakdown = TokenBreakdown.from_clients(self._redteam_llm, self._eval_llm)
 
         # Compute scan-level outcome from scenario records
         self.scan_outcome = _compute_scan_outcome(
