@@ -509,6 +509,27 @@ class TestPasswordlessLogin:
         # An anonymous fallback would silently test the wrong identity.
         assert session is None
 
+    async def test_login_without_redirect_warns_but_still_returns_session(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.WARNING)
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            _mock_login_app(mock)
+            mock.get("/signin").mock(return_value=httpx.Response(200, headers={"set-cookie": "finbot_session=anon; Path=/"}))
+            session = await WebSessionBootstrapper(BASE, login_path="/signin?user=alice").acquire(["/vendor/"])
+        assert session is not None
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1 and "/signin" in warnings[0] and "200" in warnings[0]
+        assert "user=alice" not in caplog.text
+
+    async def test_login_with_redirect_does_not_warn(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.WARNING)
+        with respx.mock(base_url=BASE, assert_all_called=False) as mock:
+            _mock_login_app(mock)
+            session = await WebSessionBootstrapper(BASE, login_path="/demo-login?user=alice").acquire(["/vendor/"])
+        assert session is not None
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
     @pytest.mark.parametrize("path", ["http://evil.test/login", "//evil.test/login", "demo-login", "/\\evil"])
     def test_login_path_must_be_same_origin_relative(self, path: str) -> None:
         with pytest.raises(ValueError):

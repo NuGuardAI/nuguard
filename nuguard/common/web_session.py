@@ -354,6 +354,7 @@ class WebSessionBootstrapper:
 
         The session cookie it sets stays in *client*'s jar. Failure returns False
         rather than an anonymous session, which would silently test the wrong identity.
+        A sign-in that does not redirect still succeeds but logs a warning (may be a mistyped path).
         """
         try:
             resp = await client.get(self._login_path)
@@ -367,6 +368,12 @@ class WebSessionBootstrapper:
                 "" if client.cookies else " and set no cookie",
             )
             return False
+        if not resp.history:
+            _log.warning(
+                "web_session: sign-in at %s returned HTTP %d without a redirect; it may not be "
+                "a sign-in endpoint and the run could be testing an anonymous session",
+                urlsplit(self._login_path).path, resp.status_code,
+            )
         _log.info("web_session: signed in via %s", urlsplit(self._login_path).path)
         return True
 
