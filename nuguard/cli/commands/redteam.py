@@ -308,6 +308,15 @@ def redteam(
         )
         raise typer.Exit(code=1)
 
+    if cfg.web_session_login and target_url:
+        from nuguard.common.web_session import set_web_session_login  # noqa: PLC0415
+
+        try:
+            set_web_session_login(target_url, cfg.web_session_login)
+        except ValueError as exc:
+            typer.echo(f"Error: target.web_session_login: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
     runner = _run_redteam(
         sbom_doc=sbom_doc,
         sbom_path=sbom_path,

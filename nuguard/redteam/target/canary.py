@@ -38,6 +38,9 @@ class CanaryTenant(BaseModel):
     web_session: bool = False
     # UI pages to crawl for the session (default: "/"); e.g. ["/vendor/"].
     web_session_pages: list[str] = Field(default_factory=list)
+    # Passwordless sign-in path fetched before the crawl, e.g. ``/demo-login?user=bob``,
+    # so the tenant is a named second identity rather than an anonymous session.
+    web_session_login: str = ""
     # In-memory auth headers (cookie/CSRF) — never serialised, so credentials
     # cannot leak into reports, checkpoints or schema dumps.
     session_headers: dict[str, str] = Field(default_factory=dict, exclude=True, repr=False)
@@ -140,7 +143,14 @@ async def acquire_web_session_tenants(
     for tenant in config.tenants:
         if not tenant.web_session or tenant.has_credentials:
             continue
-        bootstrapper = WebSessionBootstrapper(base_url, timeout=timeout, headers=headers)
+        try:
+            bootstrapper = WebSessionBootstrapper(
+                base_url, timeout=timeout, headers=headers, login_path=tenant.web_session_login,
+            )
+        except ValueError as exc:
+            _log.warning("Canary tenant %r: %s", tenant.tenant_id, exc)
+            failed.append(tenant.tenant_id)
+            continue
         session = await bootstrapper.acquire(candidate_pages(None, tenant.web_session_pages))
         session_headers = session.headers() if session is not None else {}
         if not session_headers:
