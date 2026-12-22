@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,7 +18,7 @@ from nuguard.common.multimodal_provider import (
     MultimodalProvider,
     MultimodalProviderError,
 )
-from nuguard.common.voice_audio import wav_duration
+from nuguard.common.voice_audio import validate_local_voice_endpoint, wav_duration
 
 if TYPE_CHECKING:
     from nuguard.config import NuGuardConfig
@@ -66,24 +65,7 @@ class VoiceCheckRequest(BaseModel):
     @field_validator("endpoint")
     @classmethod
     def _local_endpoint(cls, value: str) -> str:
-        try:
-            url = urlsplit(value)
-            valid = (
-                url.scheme == "http"
-                and url.hostname in ("127.0.0.1", "::1")
-                and url.port is not None
-                and 1 <= url.port <= 65535
-                and url.netloc in (f"127.0.0.1:{url.port}", f"[::1]:{url.port}")
-                and url.path.startswith("/")
-                and not url.query
-                and not url.fragment
-                and not any(c.isspace() or ord(c) < 32 for c in value)
-            )
-        except ValueError:
-            valid = False
-        if not valid:
-            raise ValueError("Voice check requires an explicit numeric loopback HTTP endpoint")
-        return value
+        return validate_local_voice_endpoint(value)
 
     @field_validator("voice", "speech_model", "evaluation_model")
     @classmethod
