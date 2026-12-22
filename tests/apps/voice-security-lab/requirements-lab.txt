@@ -1,0 +1,7 @@
+# Known working versions from the Codespaces experiment; other transitive
+# dependencies are captured by record_environment.py, not a complete lock.
+faster-whisper==1.2.1
+ctranslate2==4.9.4
+av==19.1.0
+numpy==2.5.5
+scipy==1.18.1
