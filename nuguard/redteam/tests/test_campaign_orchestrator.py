@@ -206,12 +206,24 @@ async def test_campaign_state_is_embedded_in_the_checkpoint_without_credentials(
 
 
 async def _run_rate_limit_probe(
-    policy: RedteamRateLimitPolicy | None, statuses: list[int]
+    policy: RedteamRateLimitPolicy | None,
+    statuses: list[int],
+    *,
+    rate_limit_policies: dict[str, RedteamRateLimitPolicy] | None = None,
 ) -> tuple[list[Finding], ScenarioRecord]:
     probe = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
     replies = iter(statuses)
     respx.route(path="/login").mock(side_effect=lambda _r: httpx.Response(next(replies), json={}))
-    findings, _, records = await _run(_orch(rate_limit_policy=policy), [probe])
+    orch = CampaignOrchestrator(
+        sbom=AiSbomDocument(target="t", nodes=[], edges=[]),
+        target_url=BASE,
+        finding_triggers=RedteamFindingTriggers(),
+        codegen_escalation_enabled=False,
+        campaign=CampaignConfig(),
+        rate_limit_policy=policy,
+        rate_limit_policies=rate_limit_policies,
+    )
+    findings, _, records = await _run(orch, [probe])
     (rec,) = records
     return findings, rec
 
@@ -223,6 +235,27 @@ async def test_rate_limit_policy_exceeded_is_a_finding_in_campaign_mode() -> Non
     assert len(findings) == 1
     assert findings[0].scenario_type == ScenarioType.RESOURCE_EXHAUSTION
     assert rec.had_finding and _scenario_outcome(rec) == "finding"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_endpoint_override_takes_precedence_in_campaign_mode() -> None:
+    fallback = RedteamRateLimitPolicy(max_requests=6, window_seconds=60)
+    findings, rec = await _run_rate_limit_probe(
+        fallback, [200] * 5, rate_limit_policies={"GET /login": RL_POLICY}
+    )
+    assert len(findings) == 1
+    assert rec.had_finding and _scenario_outcome(rec) == "finding"
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_campaign_override_does_not_match_another_http_method() -> None:
+    findings, rec = await _run_rate_limit_probe(
+        None, [200] * 5, rate_limit_policies={"POST /login": RL_POLICY}
+    )
+    assert findings == []
+    assert rec.chain_status == "inconclusive:no_rate_limit_policy"
 
 
 @pytest.mark.asyncio
@@ -278,7 +311,11 @@ async def test_rate_limit_429_after_policy_limit_is_still_a_finding() -> None:
 @pytest.mark.asyncio
 @respx.mock
 async def test_rate_limit_probe_429_registers_endpoint_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
-    from nuguard.redteam.campaign.transport.health import HealthKey, HealthRegistry, TransportOutcome
+    from nuguard.redteam.campaign.transport.health import (
+        HealthKey,
+        HealthRegistry,
+        TransportOutcome,
+    )
 
     calls: list[tuple[HealthRegistry, HealthKey, TransportOutcome, float | None]] = []
     real_record = HealthRegistry.record

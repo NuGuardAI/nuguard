@@ -210,6 +210,11 @@ def observations_from_step_results(step_results: Sequence[Any]) -> list[RateLimi
     return out
 
 
+def rate_limit_endpoint_key(method: str, path: str) -> str:
+    """Return the exact method/route key used by endpoint policy overrides."""
+    return f"{method.upper()} {path}"
+
+
 def probe_burst_count(max_requests: int | None) -> int:
     """Requests per probe: just over the policy limit, capped by the scanner budget."""
     if max_requests is None:

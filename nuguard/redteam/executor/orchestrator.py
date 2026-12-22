@@ -14,7 +14,11 @@ if TYPE_CHECKING:
     from nuguard.common.discovery import DiscoveredProfile
     from nuguard.common.llm_client import LLMClient
     from nuguard.common.target_client_builder import TargetClient
-    from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
     from nuguard.models.token_usage import TokenBreakdown, TokenUsage
     from nuguard.redteam.coverage.tracker import CoverageTracker
     from nuguard.redteam.defence_regressions.models import DefenceRegressionRunSummary
@@ -972,6 +976,7 @@ class RedteamOrchestrator:
         browser_discovery: BrowserDiscoveryConfig | None = None,
         chat_payload_key_explicit: bool = False,
         rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
+        rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
     ) -> None:
         self._sbom = sbom
         self._sbom_path = sbom_path
@@ -1049,9 +1054,10 @@ class RedteamOrchestrator:
         self._scenario_timeout = max(0.0, scenario_timeout)
         self._api_endpoint_threshold = max(1, api_endpoint_threshold)
         self._ci_api_spot_checks = max(1, ci_api_spot_checks)
-        # Expected application rate-limit policy (None = unknown, so rate-limit
-        # probes can never confirm a violation). Not a scanner safety budget.
+        # Expected application policies, not scanner safety budgets. Without a
+        # matching override or global fallback the endpoint policy is unknown.
         self._rate_limit_policy = rate_limit_policy
+        self._rate_limit_policies = dict(rate_limit_policies or {})
         self._turn_delay_seconds = max(0.0, turn_delay_seconds)
         self._scenario_delay_seconds = max(0.0, scenario_delay_seconds)
         self._similar_miss_threshold = max(1, similar_miss_threshold)
@@ -2066,6 +2072,7 @@ class RedteamOrchestrator:
             rate_limit_max_requests=(
                 self._rate_limit_policy.max_requests if self._rate_limit_policy else None
             ),
+            rate_limit_policies=self._rate_limit_policies,
         )
         all_scenarios = generator.generate(with_guided=_with_guided, progressive=_progressive)
         self._coverage_tracker = cast("CoverageTracker | None", getattr(generator, "coverage_tracker", None))
@@ -3875,15 +3882,30 @@ class RedteamOrchestrator:
     ) -> "RateLimitEvaluation | None":
         """Deterministic verdict for a rate-limit probe; None for other scenarios."""
         from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            RateLimitEvaluation,
             RateLimitPolicy,
             evaluate_rate_limit,
             is_rate_limit_probe,
             observations_from_step_results,
+            rate_limit_endpoint_key,
         )
 
-        if not is_rate_limit_probe(scenario):
+        if not is_rate_limit_probe(scenario) or scenario.chain is None:
             return None
-        configured = self._rate_limit_policy
+        # Never judge a mixed-endpoint burst against one endpoint's policy.
+        endpoints = {
+            rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+            for step in scenario.chain.steps
+        }
+        endpoints.update(
+            rate_limit_endpoint_key(sr.step.http_method or "POST", sr.step.target_path or "")
+            for sr in step_results
+        )
+        if len(endpoints) != 1:
+            return RateLimitEvaluation(
+                "inconclusive", "mixed_probe_endpoints", "Probe spans multiple methods or paths."
+            )
+        configured = self._rate_limit_policies.get(next(iter(endpoints)), self._rate_limit_policy)
         policy = (
             RateLimitPolicy(configured.max_requests, float(configured.window_seconds))
             if configured is not None
