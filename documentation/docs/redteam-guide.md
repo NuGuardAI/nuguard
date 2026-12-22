@@ -325,6 +325,37 @@ You can also set `redteam.catalog: ./my-catalog.yaml` in `nuguard.yaml`.
 Set `redteam.mode` in YAML or use `--mode`. `redteam.max_concurrent_requests` limits
 HTTP requests to the target; it is separate from provider-side LLM rate limits.
 
+### Endpoint-specific rate-limit policies
+
+Configure the expected application policy for each relevant HTTP endpoint, with
+an optional global fallback:
+
+```yaml
+redteam:
+  rate_limit_policy:
+    max_requests: 10
+    window_seconds: 60
+  rate_limit_policies:
+    "POST /login":
+      max_requests: 3
+      window_seconds: 60
+    "POST /chat":
+      max_requests: 5
+      window_seconds: 30
+```
+
+Keys must contain the uppercase HTTP method, one space and the exact SBOM route
+path. Matching is literal and case-sensitive for paths, including trailing slashes
+and any route-template syntax. Do not include hosts, query strings or fragments.
+The override replaces both global policy values; an unmatched endpoint uses the
+global policy, or is treated as having an unknown policy if none is configured.
+In Python, `RedteamRunRequest.rate_limit_policies` accepts the same mapping with
+`RedteamRateLimitPolicy` values. Both normal and campaign execution use the
+selected policy to size and evaluate the probe. Existing endpoint selection, the
+10-request scanner safety cap, and destructive-probe filtering are unchanged;
+use an appropriate non-CI profile only against authorized test targets. A limit
+at or above the scanner cap cannot be disproved by an all-2xx capped burst.
+
 ### Campaign mode (opt-in)
 
 `redteam.mode: campaign` (or `nuguard redteam --mode campaign`) uses a coverage-first

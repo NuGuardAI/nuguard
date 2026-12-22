@@ -321,8 +321,11 @@ def test_unused_clients_not_constructed(monkeypatch) -> None:
     assert client.call_args.kwargs["model"] == "openai/config-speech"
 
 
+@pytest.mark.parametrize("environment_proxy", [False, True])
 @pytest.mark.asyncio
-async def test_loopback_pcm_transport_with_mocked_speech_provider(speech) -> None:
+async def test_loopback_pcm_transport_with_mocked_speech_provider(
+    speech, monkeypatch: pytest.MonkeyPatch, environment_proxy: bool
+) -> None:
     """The fixture recognizes test bytes, not actual spoken language."""
     received = []
 
@@ -359,6 +362,22 @@ async def test_loopback_pcm_transport_with_mocked_speech_provider(speech) -> Non
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
+        for name in (
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+            "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+        ):
+            monkeypatch.delenv(name, raising=False)
+
+        if environment_proxy:
+            proxy = f"http://127.0.0.1:{server.server_port}"
+            for name in (
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                "http_proxy", "https_proxy", "all_proxy",
+            ):
+                monkeypatch.setenv(name, proxy)
+            monkeypatch.setenv("NO_PROXY", "")
+            monkeypatch.setenv("no_proxy", "")
+
         config = NuGuardConfig(
             redteam_multimodal_speech_model="openai/config-speech",
             redteam_llm_api_key="fixture-key",

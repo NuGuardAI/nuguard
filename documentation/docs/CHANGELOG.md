@@ -8,6 +8,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Local U01 voice security execution (#793, #821):** The opt-in `nuguard redteam voice-u01-check` command sends distinct bounded PCM WAV control and synthetic-marker disclosure requests to a stateless local WAV-to-text fixture. It records deterministic canary observations, unsupported responses and inconclusive execution without sending the protected marker or falling back to text. This is separate from ordinary catalog scans; U01–U05 remain disabled pending runtime integration and live validation.
 
+- **Per-endpoint rate-limit policies (#797):** Red-team scans support endpoint-specific rate-limit policies with global fallback in both default and campaign modes. The existing ten-request safety cap and inconclusive handling remain unchanged.
+
 - **Voice-specific source security checks (#820):** The bundled Opengrep/Semgrep AI-security rules detect local transcription-derived flows into privileged chat message roles and conventional application logs in Python and JS/TS, mapped to NGA-002 and NGA-009. Voice detection alone does not produce a finding; matches are potential weaknesses, not runtime proof.
 
 - **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
