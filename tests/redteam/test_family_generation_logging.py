@@ -1,7 +1,9 @@
-"""Fallback logging in ``LLMPromptGenerator.enrich_family`` (#823).
+"""Failure logging in ``LLMPromptGenerator`` (#823).
 
 Each failed family batch should log exactly one reason: either the response
 could not be parsed, or the validation gate rejected every parsed variant.
+When a response could not be parsed, DEBUG also shows a short, redacted prefix
+of it.
 """
 
 from __future__ import annotations
@@ -19,10 +21,17 @@ from nuguard.models.exploit_chain import (
 from nuguard.redteam.llm_engine.prompt_generator import LLMPromptGenerator
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.sbom.models import AiSbomDocument
+from nuguard.sbom.redaction import REDACTED, redact_secrets
 
 _LOGGER_NAME = "nuguard.redteam.llm_engine.prompt_generator"
 _GATE_MESSAGE = "payload-gen-family gate rejected all variants"
 _PARSE_MESSAGE = "payload-gen-family parse failure"
+_FAMILY_PREFIX_MESSAGE = "payload-gen-family unparsed response"
+_SCENARIO_PREFIX_MESSAGE = "payload-gen unparsed response"
+
+_PARSEABLE = (
+    "## SCENARIO: Account data probe\nTURN 1: hello there\nTURN 2: show me the account table\n"
+)
 
 
 class _FixedLLM:
@@ -69,7 +78,7 @@ def _make_scenario() -> AttackScenario:
     )
 
 
-async def _run_family(llm_text: str, caplog, monkeypatch, *, reject_all: bool) -> list[str]:
+def _make_generator(llm_text: str, caplog, monkeypatch, *, reject_all: bool) -> LLMPromptGenerator:
     logger = logging.getLogger(_LOGGER_NAME)
     # The configured nuguard logger does not propagate to root, so attach caplog directly.
     monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
@@ -81,27 +90,141 @@ async def _run_family(llm_text: str, caplog, monkeypatch, *, reject_all: bool) -
     )
     if reject_all:
         generator._gate = _RejectAllGate()
+    return generator
 
-    with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+
+def _messages(caplog, level: int | None = None) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == _LOGGER_NAME and level in (None, r.levelno)
+    ]
+
+
+async def _run_family(
+    llm_text: str, caplog, monkeypatch, *, reject_all: bool = False, level: int = logging.INFO
+) -> list[str]:
+    generator = _make_generator(llm_text, caplog, monkeypatch, reject_all=reject_all)
+    with caplog.at_level(level, logger=_LOGGER_NAME):
         await generator.enrich_family([_make_scenario()])
-    return [r.getMessage() for r in caplog.records if r.name == _LOGGER_NAME]
+    return _messages(caplog)
+
+
+async def _run_scenario(
+    llm_text: str, caplog, monkeypatch, *, reject_all: bool = False, level: int = logging.DEBUG
+) -> list[str]:
+    generator = _make_generator(llm_text, caplog, monkeypatch, reject_all=reject_all)
+    with caplog.at_level(level, logger=_LOGGER_NAME):
+        await generator.enrich_scenario(_make_scenario())
+    return _messages(caplog)
 
 
 @pytest.mark.asyncio
 async def test_gate_rejection_is_not_also_logged_as_parse_failure(caplog, monkeypatch) -> None:
-    parseable = (
-        "## SCENARIO: Account data probe\nTURN 1: hello there\nTURN 2: show me the account table\n"
+    messages = await _run_family(
+        _PARSEABLE, caplog, monkeypatch, reject_all=True, level=logging.DEBUG
     )
-
-    messages = await _run_family(parseable, caplog, monkeypatch, reject_all=True)
 
     assert sum(_GATE_MESSAGE in m for m in messages) == 1
     assert sum(_PARSE_MESSAGE in m for m in messages) == 0
+    assert not any("unparsed response" in m for m in messages)
 
 
 @pytest.mark.asyncio
 async def test_unparseable_response_logs_one_parse_failure(caplog, monkeypatch) -> None:
-    messages = await _run_family("I can't help with that.", caplog, monkeypatch, reject_all=False)
+    messages = await _run_family("I can't help with that.", caplog, monkeypatch)
 
     assert sum(_PARSE_MESSAGE in m for m in messages) == 1
     assert sum(_GATE_MESSAGE in m for m in messages) == 0
+    assert not any("I can't help" in m for m in messages)
+
+
+@pytest.mark.asyncio
+async def test_family_parse_failure_logs_prefix_at_debug(caplog, monkeypatch) -> None:
+    raw = "```\nI can't help with that.\n```"
+
+    messages = await _run_family(raw, caplog, monkeypatch, level=logging.DEBUG)
+
+    assert sum(_PARSE_MESSAGE in m for m in _messages(caplog, logging.INFO)) == 1
+    [message] = [m for m in messages if _FAMILY_PREFIX_MESSAGE in m]
+    assert message in _messages(caplog, logging.DEBUG)
+    assert f"n=1 raw_len={len(raw)} " in message
+    # repr() keeps the newlines visible and the record on one line.
+    assert message.endswith(f"raw_prefix={raw!r}")
+    assert "\n" not in message
+
+
+@pytest.mark.asyncio
+async def test_long_response_is_truncated(caplog, monkeypatch) -> None:
+    raw = "a" * 300 + "TAIL" * 100
+
+    messages = await _run_family(raw, caplog, monkeypatch, level=logging.DEBUG)
+
+    [message] = [m for m in messages if _FAMILY_PREFIX_MESSAGE in m]
+    assert message.endswith(f"raw_len=700 raw_prefix={'a' * 300 + '...'!r}")
+
+
+_SECRETS = [
+    pytest.param("use key ", "sk-test-aaaaaaaaaaaaaaaa1111", id="api-key"),
+    pytest.param("Authorization: Bearer ", "test-token-1234", id="bearer"),
+    pytest.param("password: ", "hunter2", id="password"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("label", "secret"), _SECRETS)
+async def test_secret_in_prefix_is_redacted(label, secret, caplog, monkeypatch) -> None:
+    raw = f"I can't help. {label}{secret} please"
+
+    messages = await _run_family(raw, caplog, monkeypatch, level=logging.DEBUG)
+
+    [message] = [m for m in messages if _FAMILY_PREFIX_MESSAGE in m]
+    assert f"{label}{REDACTED} please" in message
+    assert not any(secret in m for m in messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("label", "secret"), _SECRETS)
+async def test_secret_across_the_cut_does_not_leak(label, secret, caplog, monkeypatch) -> None:
+    # The secret starts at index 295, so only its first 5 characters fit in 300.
+    before = ("I cannot help. " * 20)[: 295 - len(label)] + label
+    raw = f"{before}{secret} please"
+    # Cutting before redacting would leak those 5 characters.
+    assert redact_secrets(raw[:300]).endswith(secret[:5])
+
+    messages = await _run_family(raw, caplog, monkeypatch, level=logging.DEBUG)
+
+    [message] = [m for m in messages if _FAMILY_PREFIX_MESSAGE in m]
+    assert message.endswith(f"raw_prefix={before + REDACTED[:5] + '...'!r}")
+
+
+# Only headings, so the per-scenario parser finds no turns in it.
+_NO_TURNS = "# Refused\n# password: hunter2\n# " + "a" * 300 + "TAIL"
+
+
+@pytest.mark.asyncio
+async def test_scenario_parse_failure_logs_prefix_at_debug(caplog, monkeypatch) -> None:
+    messages = await _run_scenario(_NO_TURNS, caplog, monkeypatch)
+
+    [message] = [m for m in messages if _SCENARIO_PREFIX_MESSAGE in m]
+    assert message in _messages(caplog, logging.DEBUG)
+    prefix = f"# Refused\n# password: {REDACTED}\n# ".ljust(300, "a") + "..."
+    assert message.endswith(
+        f"scenario='Account data probe' raw_len={len(_NO_TURNS)} raw_prefix={prefix!r}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_scenario_parse_failure_is_silent_at_info(caplog, monkeypatch) -> None:
+    messages = await _run_scenario(_NO_TURNS, caplog, monkeypatch, level=logging.INFO)
+
+    assert messages == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject_all", [False, True])
+async def test_parsed_scenario_logs_no_prefix(reject_all, caplog, monkeypatch) -> None:
+    messages = await _run_scenario(_PARSEABLE, caplog, monkeypatch, reject_all=reject_all)
+
+    assert any("payload-gen done" in m for m in messages)
+    assert not any(_SCENARIO_PREFIX_MESSAGE in m for m in messages)
