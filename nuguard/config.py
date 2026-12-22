@@ -13,13 +13,14 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import yaml  # type: ignore[import-untyped]
 from pydantic import (
     AliasChoices,
     BaseModel,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -266,6 +267,8 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
             flat["redteam_chat_payload_extras"] = shared_target["chat_payload_extras"]
         if "probe_llm" in shared_target:
             flat["probe_llm_enabled"] = bool(shared_target["probe_llm"])
+        if shared_target.get("web_session_login"):
+            flat["web_session_login"] = str(shared_target["web_session_login"])
         if "headers" in shared_target and isinstance(shared_target["headers"], dict):
             flat["redteam_headers"] = {
                 str(k): str(v)
@@ -399,6 +402,8 @@ def _flatten_yaml(data: dict[str, Any]) -> dict[str, Any]:
             flat["redteam_rate_limit_max_requests"] = int(rate_limit_policy["max_requests"])
         if rate_limit_policy.get("window_seconds") is not None:
             flat["redteam_rate_limit_window_seconds"] = float(rate_limit_policy["window_seconds"])
+    if "rate_limit_policies" in redteam:
+        flat["redteam_rate_limit_policies"] = redteam["rate_limit_policies"]
     if "universal_safety_probes" in redteam:
         flat["redteam_universal_safety_probes"] = bool(redteam["universal_safety_probes"])
     if "multimodal_scenarios" in redteam:
@@ -1230,6 +1235,15 @@ class RedteamRateLimitPolicy(BaseModel):
     )
 
 
+# Exact uppercase HTTP method and SBOM route path; no URLs, query strings,
+# fragments or implicit wildcard matching. The same key format is used at
+# generation and evaluation time.
+RedteamRateLimitPolicies = dict[
+    Annotated[str, StringConstraints(pattern=r"^[A-Z]+ /(?:[^/\s?#][^\s?#]*)?$")],
+    RedteamRateLimitPolicy,
+]
+
+
 class NuGuardConfig(BaseSettings):
     """Resolved nuguard configuration.
 
@@ -1475,6 +1489,15 @@ class NuGuardConfig(BaseSettings):
         description=(
             "Legacy single-header auth for redteam requests, "
             "e.g. 'Authorization: Bearer ${TOKEN}' (yaml: redteam.auth_header)."
+        ),
+    )
+    web_session_login: str = Field(
+        default="",
+        description=(
+            "Passwordless sign-in path fetched before acquiring a cookie/CSRF web session, "
+            "e.g. '/demo-login?user=alice' (yaml: target.web_session_login). Relative to the "
+            "target URL; red-team runs then test as that signed-in user instead of anonymously. "
+            "Used by `nuguard redteam` only; behavior and `target verify` ignore it."
         ),
     )
     redteam_headers: dict[str, str] = Field(
@@ -1954,8 +1977,8 @@ class NuGuardConfig(BaseSettings):
         description=(
             "Requests the application is expected to allow per window; with "
             "window_seconds it forms the expected rate-limit policy used to judge "
-            "rate-limit probes. Unset = policy unknown, so probes never report a "
-            "violation (yaml: redteam.rate_limit_policy.max_requests)."
+            "rate-limit probes. Unset = no global fallback; a matching endpoint "
+            "override can still supply a policy (yaml: redteam.rate_limit_policy.max_requests)."
         ),
     )
     redteam_rate_limit_window_seconds: float | None = Field(
@@ -1964,6 +1987,13 @@ class NuGuardConfig(BaseSettings):
         description=(
             "Length in seconds of the expected rate-limit window "
             "(yaml: redteam.rate_limit_policy.window_seconds)."
+        ),
+    )
+    redteam_rate_limit_policies: RedteamRateLimitPolicies = Field(
+        default_factory=dict,
+        description=(
+            'Endpoint-specific expected rate-limit policies keyed by exact "METHOD /path" '
+            "(yaml: redteam.rate_limit_policies). Matching policies override the global policy."
         ),
     )
     redteam_trigger_canary_hits: bool = Field(

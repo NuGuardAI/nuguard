@@ -11432,6 +11432,11 @@
             "title": "Web Session Pages",
             "type": "array"
           },
+          "web_session_login": {
+            "default": "",
+            "title": "Web Session Login",
+            "type": "string"
+          },
           "session_headers": {
             "additionalProperties": {
               "type": "string"
@@ -12123,6 +12128,16 @@
           }
         ],
         "default": null
+      },
+      "rate_limit_policies": {
+        "description": "Expected rate-limit policy overrides keyed by exact \"METHOD /path\".",
+        "patternProperties": {
+          "^[A-Z]+ /(?:[^/\\s?#][^\\s?#]*)?$": {
+            "$ref": "#/$defs/RedteamRateLimitPolicy"
+          }
+        },
+        "title": "Rate Limit Policies",
+        "type": "object"
       },
       "turn_delay_seconds": {
         "default": 5.0,

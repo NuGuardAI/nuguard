@@ -67,6 +67,11 @@ sbom_generation:
 # Override in the behavior: or redteam: sections below for per-command differences.
 target:
   url: https://your-app.example.com
+  # Passwordless sign-in for cookie/CSRF apps (optional). NuGuard GETs this path before it
+  # acquires the web session, so the run tests as that signed-in user instead of an anonymous
+  # session. A second identity goes on a canary tenant as `web_session_login`.
+  # Used by `nuguard redteam` only; behavior and `target verify` ignore it.
+  # web_session_login: /demo-login?user=alice
 
   # Optional browser fallback settings; these do not activate a new browser mode.
   # behavior.browser_discovery and redteam.browser_discovery override shared fields.
@@ -596,10 +601,19 @@ redteam:
   # Probes are skipped by the default `ci` profile (use e.g. `--profile full`).
   # Probe steps ignore turn_delay_seconds and go out back to back, so the window
   # is judged against a real burst.
-  # One policy applies to every probed endpoint (per-endpoint policies: see #797).
+  # Global fallback for endpoints without an exact override:
   # rate_limit_policy:
   #   max_requests: 5       # requests the application allows per window
   #   window_seconds: 60    # window length in seconds
+  # Optional endpoint overrides (uppercase method, exact SBOM route path).
+  # With no matching override or global policy, the policy is unknown.
+  # rate_limit_policies:
+  #   "POST /login":
+  #     max_requests: 3
+  #     window_seconds: 60
+  #   "GET /products":
+  #     max_requests: 100
+  #     window_seconds: 60
 
   # LLM for attack-payload generation (NOTE: must tolerate adversarial content)
   llm:

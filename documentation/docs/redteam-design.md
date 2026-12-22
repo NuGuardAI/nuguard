@@ -753,8 +753,9 @@ Finding creation is controlled by `redteam.finding_triggers`:
 Rate-limit probes (`Rate-Limit Probe - <endpoint>`, `RESOURCE_EXHAUSTION`, destructive)
 only observe: no step carries a success signal or an LLM judge, so a burst of 2xx
 responses is never a finding on its own. `executor/rate_limit_eval.py` judges the
-recorded responses against `redteam.rate_limit_policy` (`max_requests` per
-`window_seconds`) and returns one of three outcomes:
+recorded responses against the matching endpoint override in
+`redteam.rate_limit_policies`, or the fallback `redteam.rate_limit_policy`
+(`max_requests` per `window_seconds`), and returns one of three outcomes:
 
 - `finding`: more than `max_requests` requests were accepted inside the window with
   no HTTP 429 (or the first 429 came after the limit).
@@ -771,9 +772,13 @@ back (at most 10 requests), so the burst is judged against the window as sent. A
 response stays inconclusive even with `Retry-After`, because servers also use it for
 overload and maintenance. Rate-limit probes are destructive, so the default `ci`
 profile skips them; run with another profile (for example `--profile full`) to
-include them. One policy applies to every probed endpoint; per-endpoint policies are
-tracked in #797. Recorded evidence includes per-request status, send offset, retried
-429 count and rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
+include them. Endpoint overrides use exact uppercase HTTP method and SBOM route
+path (for example `"POST /login"`); the path is case-sensitive, with no wildcard,
+prefix, or URL/query matching. The same override sizes the burst and judges its
+observations in all execution modes. Unmatched endpoints use the global fallback,
+or have unknown policy if it is absent. A mixed-method/path probe is inconclusive.
+Recorded evidence includes per-request status, send offset, retried 429 count and
+rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
 
 Campaign mode (`redteam.mode: campaign`) applies the same verdict. A 429 during a
 probe is recorded as enforcement and ends the burst, instead of being deferred and

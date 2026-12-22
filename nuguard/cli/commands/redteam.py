@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any, Literal, Optional
 if TYPE_CHECKING:
     from nuguard.common.auth import AuthConfig
     from nuguard.common.llm_client import LLMClient
-    from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
     from nuguard.models.token_usage import TokenUsage
     from nuguard.redteam.scenarios.multimodal_injection import MultimodalMode
 
@@ -307,6 +311,15 @@ def redteam(
         )
         raise typer.Exit(code=1)
 
+    if cfg.web_session_login and target_url:
+        from nuguard.common.web_session import set_web_session_login  # noqa: PLC0415
+
+        try:
+            set_web_session_login(target_url, cfg.web_session_login)
+        except ValueError as exc:
+            typer.echo(f"Error: target.web_session_login: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
     runner = _run_redteam(
         sbom_doc=sbom_doc,
         sbom_path=sbom_path,
@@ -354,6 +367,7 @@ def redteam(
         # ^ eval_llm falls back to top-level llm.model/api_key when redteam.eval_llm is not set
         finding_triggers=finding_triggers,
         rate_limit_policy=cfg.resolved_redteam_rate_limit_policy(),
+        rate_limit_policies=cfg.redteam_rate_limit_policies,
         verbose=effective_verbose,
         scenario_timeout=cfg.redteam_scenario_timeout,
         api_endpoint_threshold=cfg.redteam_api_endpoint_threshold,
@@ -713,6 +727,7 @@ async def _run_redteam(
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from nuguard.models.policy import CognitivePolicy
     from nuguard.redteam.target.canary import CanaryConfig
@@ -840,6 +855,7 @@ async def _run_redteam(
                 prompt_cache_dir=prompt_cache_dir,
                 finding_triggers=finding_triggers,
                 rate_limit_policy=rate_limit_policy,
+                rate_limit_policies=rate_limit_policies,
                 defence_regressions=defence_regressions,
                 defence_regression_paraphrases=defence_regression_paraphrases,
                 defence_regression_timeout=defence_regression_timeout,
@@ -924,6 +940,7 @@ async def _run_redteam(
         prompt_cache_dir=prompt_cache_dir,
         finding_triggers=finding_triggers,
         rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies,
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
@@ -1048,6 +1065,7 @@ async def _run_orchestrator(  # noqa: C901
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from pydantic import SecretStr
 
@@ -1108,6 +1126,7 @@ async def _run_orchestrator(  # noqa: C901
         ),
         finding_triggers=finding_triggers,
         rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies or {},
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
