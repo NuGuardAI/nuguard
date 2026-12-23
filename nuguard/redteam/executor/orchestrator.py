@@ -2249,6 +2249,7 @@ class RedteamOrchestrator:
         self._publish_scenarios(scenarios)
 
         if not scenarios:
+            self._warn_unmatched_rate_limit_policies(scenarios)
             if self.findings:
                 # Resume (issue #508): every remaining scenario was already
                 # completed in the checkpointed pass — nothing left to run,
@@ -2356,6 +2357,10 @@ class RedteamOrchestrator:
                     )
             except Exception as exc:
                 _log.warning("Redteam: endpoint liveness check failed (non-fatal): %s", exc)
+
+            # Keep the selected plan, including any later escalation pass. An
+            # override used by escalation must not be reported as unmatched.
+            selected_rate_limit_plan = list(scenarios)
 
             # W5 defence-regression pre-pass (redteam-proposal.md): evaluate every
             # configured redteam.defence_regressions entry plus its paraphrase
@@ -2573,6 +2578,7 @@ class RedteamOrchestrator:
                             "Escalation LLM enrichment: %d/%d scenarios enriched",
                             self.enriched_escalation_count, len(escalation_scenarios),
                         )
+                    selected_rate_limit_plan.extend(escalation_scenarios)
                     self.scenarios_run += len(escalation_scenarios)
                     findings, escalation_executed, escalation_records = await self._run_scenarios(
                         escalation_scenarios,
@@ -2588,6 +2594,8 @@ class RedteamOrchestrator:
                     self.scenarios_executed.extend(escalation_executed)
                     self.scenario_records.extend(escalation_records)
                     self.findings.extend(findings)
+
+        self._warn_unmatched_rate_limit_policies(selected_rate_limit_plan)
 
         # W5 defence-regression findings ride along with whatever this pass
         # returns (initial or escalation) — they come from an independent
@@ -3876,6 +3884,40 @@ class RedteamOrchestrator:
                 status_str = f" → HTTP {status}" if status is not None else " → no response"
                 parts.append(f"Step {i} ({stype} {ok}): {prefix}{status_str}" if prefix else f"Step {i} ({stype} {ok}){status_str}")
         return "; ".join(parts) if parts else "no steps executed"
+
+    def _warn_unmatched_rate_limit_policies(self, scenarios: list[AttackScenario]) -> None:
+        """Report overrides unused by the selected rate-limit probes, not execution outcomes."""
+        if not self._rate_limit_policies:
+            return
+
+        from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            is_rate_limit_probe,
+            rate_limit_endpoint_key,
+        )
+
+        matched: set[str] = set()
+        for scenario in scenarios:
+            if not is_rate_limit_probe(scenario) or scenario.chain is None:
+                continue
+            keys = {
+                rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+                for step in scenario.chain.steps
+            }
+            # Mixed-endpoint bursts cannot be judged against any one override.
+            if len(keys) == 1:
+                matched.update(keys)
+
+        unmatched = sorted(self._rate_limit_policies.keys() - matched)
+        if unmatched:
+            note = (
+                "redteam.rate_limit_policies: no selected rate-limit probe matched "
+                f"override(s) {unmatched!r}. Check exact METHOD /path spelling and scan "
+                "selection (profile, filters, resume or endpoint liveness). Endpoints "
+                "without a matching override use the global policy if configured, "
+                "otherwise their policy is unknown."
+            )
+            _log.warning(note)
+            self.config_notes.append(note)
 
     def _rate_limit_evaluation(
         self, scenario: AttackScenario, step_results: list[StepResult]

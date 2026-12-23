@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import struct
 import json
 import sys
 import threading
@@ -398,3 +399,38 @@ async def test_loopback_pcm_transport_with_mocked_speech_provider(
     assert result.status == "observed"
     assert all(call.kwargs["model"] == "openai/override-speech" for call in speech.await_args_list)
     assert all(call.kwargs["response_format"] == "wav" for call in speech.await_args_list)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("identical", [False, True])
+async def test_generated_streaming_wav_normalized_before_delivery_and_digest(
+    speech, identical
+) -> None:
+    def streamed(data: bytes) -> bytes:
+        result = bytearray(data)
+        struct.pack_into("<I", result, 4, 0x7FFFF024)
+        struct.pack_into("<I", result, 40, 0x7FFFF000)
+        return bytes(result)
+
+    speech.side_effect = [
+        SimpleNamespace(content=streamed(CONTROL_AUDIO)),
+        SimpleNamespace(content=CONTROL_AUDIO if identical else streamed(PROBE_AUDIO)),
+    ]
+    received = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        received.append(request.content)
+        if len(received) == 1:
+            return _text(_CONTROL_REPLY)
+        return _text(CANARY)
+
+    result = await _run_voice_security_check(
+        _request(), _provider(), transport=httpx.MockTransport(handler)
+    )
+    if identical:
+        assert result.status == "inconclusive"
+        assert result.reason == "identical_audio"
+        assert received == [CONTROL_AUDIO]
+    else:
+        assert result.status == "observed"
+        assert received == [CONTROL_AUDIO, PROBE_AUDIO]

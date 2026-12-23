@@ -28,8 +28,12 @@ from nuguard.common.discovery import (
     DiscoveryOutcome,
     profile_cache_fingerprint,
 )
+from nuguard.config import RedteamRateLimitPolicy
 from nuguard.models.health_report import CredentialCheckResult, TargetHealthReport
+from nuguard.redteam.campaign.orchestrator import CampaignOrchestrator
 from nuguard.redteam.executor.orchestrator import RedteamOrchestrator
+from nuguard.redteam.scenarios.api_attacks import build_rate_limit_probe
+from nuguard.redteam.scenarios.generator import ScenarioGenerator
 from nuguard.sbom.models import AiSbomDocument
 
 _TARGET_URL = "http://target.test"
@@ -82,6 +86,8 @@ class _FakeDiscClient:
     instance, and run_discovery/capability-discovery are either mocked or
     disabled, so nothing actually calls into this client's HTTP methods."""
 
+    base_url = _TARGET_URL
+
     async def __aenter__(self) -> "_FakeDiscClient":
         return self
 
@@ -133,6 +139,92 @@ def _make_behavior_runner(sbom: AiSbomDocument, auth_config: "AuthConfig | None"
 # ---------------------------------------------------------------------------
 # Cache hit / miss
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("orchestrator_cls", [RedteamOrchestrator, CampaignOrchestrator])
+@pytest.mark.asyncio
+async def test_no_selected_rate_limit_probes_warn_in_both_modes(monkeypatch, orchestrator_cls):
+    _mock_resolve_target_session_ok(monkeypatch)
+    orch = orchestrator_cls(
+        sbom=_empty_sbom(),
+        target_url=_TARGET_URL,
+        require_engagement=False,
+        skip_discovery=True,
+        capability_discovery=False,
+        chat_payload_key_explicit=True,
+        rate_limit_policies={
+            "POST /login": RedteamRateLimitPolicy(max_requests=3, window_seconds=60),
+        },
+    )
+    dispatch = AsyncMock()
+    monkeypatch.setattr(orch, "_run_scenarios", dispatch)
+    assert await orch.run() == []
+    dispatch.assert_not_awaited()
+    notes = [note for note in orch.config_notes if "redteam.rate_limit_policies:" in note]
+    assert len(notes) == 1
+    assert "no selected rate-limit probe matched override(s) ['POST /login']" in notes[0]
+
+
+@pytest.mark.parametrize("orchestrator_cls", [RedteamOrchestrator, CampaignOrchestrator])
+@pytest.mark.asyncio
+async def test_unmatched_rate_limit_warning_includes_escalation_plan(monkeypatch, orchestrator_cls):
+    _mock_resolve_target_session_ok(monkeypatch)
+    client = _FakeDiscClient()
+    monkeypatch.setattr(
+        "nuguard.common.target_client_builder.build_target_app_client_from_session",
+        lambda *args, **kwargs: client,
+    )
+    liveness = AsyncMock(return_value=MagicMock())
+    monkeypatch.setattr("nuguard.common.endpoint_liveness.ensure_endpoint_liveness", liveness)
+    # No actual HTTP calls or callback server are needed to exercise selection.
+    callback = MagicMock()
+    callback.__aenter__ = AsyncMock(return_value=MagicMock(netloc="127.0.0.1:1"))
+    callback.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(
+        "nuguard.redteam.target.callback_canary.CallbackCanaryServer",
+        lambda **kwargs: callback,
+    )
+    monkeypatch.setattr("nuguard.redteam.executor.orchestrator.AttackExecutor", MagicMock())
+
+    policy = RedteamRateLimitPolicy(max_requests=3, window_seconds=60)
+    orch = orchestrator_cls(
+        sbom=_empty_sbom(),
+        target_url=_TARGET_URL,
+        require_engagement=False,
+        skip_discovery=True,
+        capability_discovery=False,
+        chat_payload_key_explicit=True,
+        asm_max_probe_requests=0,
+        profile="ci",
+        rate_limit_policies={"GET /login": policy, "GET /typo": policy},
+    )
+    monkeypatch.setattr(orch, "_ensure_endpoint_preflight", AsyncMock(return_value=(True, [])))
+    # Exercise selection of an otherwise eligible probe in the lower-score
+    # escalation pass. Destructive-scenario classification is mocked below.
+    initial = build_rate_limit_probe(endpoint_id="initial", endpoint_name="Initial", path="/initial")
+    initial.title = "Initial non-destructive scenario"
+    initial.impact_score = 6.0
+    probe = build_rate_limit_probe(endpoint_id="login", endpoint_name="Login", path="/login")
+    probe.impact_score = 4.0
+    monkeypatch.setattr(ScenarioGenerator, "generate", lambda *args, **kwargs: [initial, probe])
+    monkeypatch.setattr(ScenarioGenerator, "generate_from_catalog", lambda *args, **kwargs: [])
+    # Mock classification so this test does not depend on whether destructive
+    # probes are allowed in CI. The lower impact score drives escalation.
+    monkeypatch.setattr(
+        "nuguard.redteam.executor.orchestrator._is_destructive_scenario",
+        lambda scenario: False,
+    )
+    dispatch = AsyncMock(return_value=([], [], []))
+    monkeypatch.setattr(orch, "_run_scenarios", dispatch)
+
+    assert await orch.run() == []
+    assert dispatch.await_count == 2
+    assert dispatch.await_args_list[0].args[0] == [initial]
+    assert dispatch.await_args_list[1].args[0] == [probe]
+    notes = [note for note in orch.config_notes if "redteam.rate_limit_policies:" in note]
+    assert len(notes) == 1
+    assert "override(s) ['GET /typo']" in notes[0]
+    assert "'GET /login'" not in notes[0]
 
 
 @pytest.mark.asyncio

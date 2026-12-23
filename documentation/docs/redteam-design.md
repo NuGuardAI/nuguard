@@ -755,7 +755,12 @@ only observe: no step carries a success signal or an LLM judge, so a burst of 2x
 responses is never a finding on its own. `executor/rate_limit_eval.py` judges the
 recorded responses against the matching endpoint override in
 `redteam.rate_limit_policies`, or the fallback `redteam.rate_limit_policy`
-(`max_requests` per `window_seconds`), and returns one of three outcomes:
+(`max_requests` per `window_seconds`), and returns one of three outcomes.
+Override keys are exact `METHOD /path` values; wildcard keys are rejected and
+unused overrides generate a configuration warning against the selected probe
+plan, not against successful executions.
+
+The outcomes are:
 
 - `finding`: more than `max_requests` requests were accepted inside the window with
   no HTTP 429 (or the first 429 came after the limit).

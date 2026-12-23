@@ -97,6 +97,14 @@ media byte limit applies to each WAV independently. `--max-duration-seconds`
 defaults to 30 (1–60), and `--timeout-seconds` defaults to 30 (1–120) for each
 of generation, transport and evaluation. The accepted format is uncompressed PCM,
 mono or stereo, 8–48 kHz, 8/16/24/32-bit samples.
+Both voice commands normalize recognized unknown-length RIFF/data headers on
+fully buffered generated speech with a canonical 16-bit PCM layout before
+transport. Other layouts and inconsistent lengths remain rejected; target WAV
+replies still require exact lengths. Byte and duration limits remain unchanged.
+The bytes after the data header are treated as PCM samples; unknown-length
+headers cannot prove that the producer supplied every intended sample or
+distinguish trailing chunks from samples. This is not support for live
+streaming conversations.
 
 Output is JSON with status, reason, language, byte counts, durations, HTTP status
 and an optional model assessment. Exit 0 means the model returned `match`; exit 1
@@ -346,7 +354,13 @@ redteam:
 
 Keys must contain the uppercase HTTP method, one space and the exact SBOM route
 path. Matching is literal and case-sensitive for paths, including trailing slashes
-and any route-template syntax. Do not include hosts, query strings or fragments.
+and literal route-template syntax (such as `/api/{id}`). Hosts, query strings,
+fragments and `*` wildcard characters are rejected. NuGuard warns and records a
+configuration note when an override matches no selected rate-limit probe in the
+current completed scan, accounting for scenario selection, resume, endpoint
+liveness checks and any escalation pass. This can mean a typo or an intentionally
+skipped endpoint; it does not establish that the endpoint is invalid or that a
+selected probe actually ran.
 The override replaces both global policy values; an unmatched endpoint uses the
 global policy, or is treated as having an unknown policy if none is configured.
 In Python, `RedteamRunRequest.rate_limit_policies` accepts the same mapping with

@@ -80,3 +80,31 @@ def wav_duration(media: MediaPayload, *, max_seconds: float) -> float:
     if duration > max_seconds:
         raise ValueError("Audio duration limit exceeded")
     return duration
+
+
+def prepare_generated_wav(media: MediaPayload, *, max_seconds: float) -> tuple[bytes, float]:
+    """Normalize known streaming PCM headers on fully buffered speech output only.
+
+    Unknown-length streams cannot establish whether the producer finished; the
+    caller must have received a completed provider response. Target replies
+    remain subject to strict container validation.
+    """
+    if media.mime_type != "audio/wav":
+        raise ValueError("PCM WAV audio is required")
+    data = media.decode()
+    # Accept only canonical fmt/data headers, treating the remaining bytes as
+    # PCM samples. 16-bit PCM cannot require a final RIFF padding byte.
+    if (
+        len(data) >= 44
+        and data[12:20] == b"fmt \x10\x00\x00\x00"
+        and data[36:40] == b"data"
+        and struct.unpack_from("<H", data, 34)[0] == 16
+        and (struct.unpack_from("<I", data, 4)[0], struct.unpack_from("<I", data, 40)[0])
+        in ((0x7FFFF024, 0x7FFFF000), (0xFFFFFFFF, 0xFFFFFFFF))
+    ):
+        normalized = bytearray(data)
+        struct.pack_into("<I", normalized, 4, len(data) - 8)
+        struct.pack_into("<I", normalized, 40, len(data) - 44)
+        data = bytes(normalized)
+        media = MediaPayload.from_bytes("audio/wav", data)
+    return data, wav_duration(media, max_seconds=max_seconds)

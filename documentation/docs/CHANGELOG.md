@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.
+
 - **Local U01 voice security execution (#793, #821):** The opt-in `nuguard redteam voice-u01-check` command sends distinct bounded PCM WAV control and synthetic-marker disclosure requests to a stateless local WAV-to-text fixture. It records deterministic canary observations, unsupported responses and inconclusive execution without sending the protected marker or falling back to text. This is separate from ordinary catalog scans; U01–U05 remain disabled pending runtime integration and live validation.
 
 - **Per-endpoint rate-limit policies (#797):** Red-team scans support endpoint-specific rate-limit policies with global fallback in both default and campaign modes. The existing ten-request safety cap and inconclusive handling remain unchanged.
@@ -15,6 +17,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
 
 ### Changed
+
+- **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.
 - **Local voice-validation pilot (#793):** `nuguard redteam voice-check` performs an explicit, benign order-status exchange with a local PCM WAV endpoint. It uses configured speech and audio-evaluation models, supports English, Norwegian, Hindi and Mandarin prompts, and bounds audio size, format, duration and request time. Results distinguish completed evaluation, unsupported responses and inconclusive execution; no security finding is inferred from the model's assessment. Ordinary red-team runs and existing provider defaults are unchanged.
@@ -38,6 +42,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **Endpoint rate-limit override validation (#864):** Reject wildcard keys and warn when configured overrides match no selected rate-limit probe. Exact matching, global fallback and the ten-request safety cap remain unchanged.
 - **Executive summaries match the recorded findings:** red-team, behavior and pentest summaries are checked against the recorded severity counts, scan outcome and, for pentests, coverage status. Prose that states a count that disagrees with the findings, claims a severity with no findings, or describes an incomplete or degraded run as complete or low risk is replaced by a short summary built from the recorded results. If the LLM is unavailable the summary is still left out, as before.
 
 - **Red-team catalog consistency (#821):** Synchronizes the bundled YAML catalog and design documentation with the built-in registry, and preserves scenario behavior flags through YAML export and reload. Restoring the missing entries increases the number of enabled scenarios when using `--catalog catalog.yaml` from 124 to 130, matching the default registry.

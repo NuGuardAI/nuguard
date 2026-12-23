@@ -158,6 +158,29 @@ A match is a potential weakness requiring review; no match is not proof of secur
 handling. Voice capability flags alone do not trigger either rule. Image, raw-audio
 logging, and broader authorization checks remain outside this initial source-rule scope.
 
+**Image OCR source checks**
+
+The bundled AI-security rule pack tracks local flows from Python
+`pytesseract.image_to_string(...)` and JS/TS `await Tesseract.recognize(...)`.
+These checks extend existing NGA control mappings rather than introduce new graph rules.
+
+| Source rule suffix (Python or JS/TS) | Security objective | NGA / OWASP mapping |
+|---|---|---|
+| `image-ocr-privileged-prompt` | OCR-derived content reaches an inline `system` or `developer` chat-completions message | NGA-002 / LLM01 |
+| `image-ocr-logging` | OCR-derived content reaches conventional Python logging or JS/TS console logging | NGA-009 / LLM02 (CWE-532) |
+
+Keep privileged instructions application-controlled and treat extracted text as untrusted
+user data. Prefer status metadata to content logging. The logging checks exempt Python
+`len(...)` and JS/TS direct `result.data.text.length` expressions only, not a separate raw
+content argument in the same call. These are syntactic heuristics, not proof of sanitization.
+
+Coverage is limited to the specified OCR call shapes and local data flows. Other OCR APIs,
+Tesseract worker recognition, promise callbacks, custom loggers, dynamically constructed
+messages, Responses API instructions, cross-function flows, raw image uploads, image decoding
+resource limits and native vision responses are outside scope. SDK identity is not verified.
+A match indicates a potential weakness, not a demonstrated exploit or proof that sensitive
+information was disclosed. Image capability flags alone do not trigger these rules.
+
 pip-audit reports no severity, so its findings are rated MEDIUM unless another scanner rates the
 same advisory. Advisories reported by several scanners under different IDs (for example OSV's
 `PYSEC-…` and Trivy's `CVE-…`, linked by the advisory's aliases) are merged into one finding. The

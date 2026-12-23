@@ -18,7 +18,11 @@ from nuguard.common.multimodal_provider import (
     MultimodalProvider,
     MultimodalProviderError,
 )
-from nuguard.common.voice_audio import validate_local_voice_endpoint, wav_duration
+from nuguard.common.voice_audio import (
+    prepare_generated_wav,
+    validate_local_voice_endpoint,
+    wav_duration,
+)
 
 if TYPE_CHECKING:
     from nuguard.config import NuGuardConfig
@@ -168,8 +172,7 @@ async def _run_voice_check(
         return failure("speech_failed")
     try:
         provider.limits.validate_media([audio])
-        duration = wav_duration(audio, max_seconds=request.max_duration_seconds)
-        body = audio.decode()
+        body, duration = prepare_generated_wav(audio, max_seconds=request.max_duration_seconds)
     except ValueError:
         return failure("invalid_input_audio")
     observed.update(input_bytes=len(body), input_duration_seconds=duration)

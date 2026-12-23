@@ -605,7 +605,8 @@ redteam:
   # rate_limit_policy:
   #   max_requests: 5       # requests the application allows per window
   #   window_seconds: 60    # window length in seconds
-  # Optional endpoint overrides (uppercase method, exact SBOM route path).
+  # Optional endpoint overrides (uppercase method, exact SBOM route path; no *).
+  # Unused overrides produce a warning for the current selected probe plan.
   # With no matching override or global policy, the policy is unknown.
   # rate_limit_policies:
   #   "POST /login":
