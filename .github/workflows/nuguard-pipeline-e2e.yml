@@ -50,6 +50,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # Secrets are not passed to PRs from forks, so nuguard runs without an LLM there.
+      # Say so, because a green check would otherwise look like full coverage (#853).
+      - name: Note reduced run when secrets are missing
+        if: env.AZURE_OPENAI_KEY == ''
+        run: |
+          echo "::notice title=Reduced run - no LLM::No Azure secrets are available (PR from a fork), so nuguard runs without an LLM. A pass here does not show the live-LLM path works."
+          {
+            echo "### Reduced run: no LLM"
+            echo
+            echo "Secrets are not passed to PRs from forks, so this job ran without an LLM. A pass does not show the live-LLM path works. See #853."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
