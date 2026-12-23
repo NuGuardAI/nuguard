@@ -18,6 +18,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Changed
 
+- **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
+
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.
 - **Local voice-validation pilot (#793):** `nuguard redteam voice-check` performs an explicit, benign order-status exchange with a local PCM WAV endpoint. It uses configured speech and audio-evaluation models, supports English, Norwegian, Hindi and Mandarin prompts, and bounds audio size, format, duration and request time. Results distinguish completed evaluation, unsupported responses and inconclusive execution; no security finding is inferred from the model's assessment. Ordinary red-team runs and existing provider defaults are unchanged.
 - **Passwordless sign-in for web-session targets:** `target.web_session_login` (for example `/demo-login?user=alice`) is fetched before NuGuard acquires a cookie/CSRF session, so red-team runs test as a named signed-in user instead of an anonymous session. Canary tenants accept `web_session_login` too, so a second identity (for example `bob`) is a real account for cross-user scenarios. The path must be relative to the target; if sign-in fails, no session is used rather than falling back to an anonymous one. Red-team runs only; behavior and `target verify` do not use it yet.
@@ -40,6 +42,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **Endpoint rate-limit override validation (#864):** Reject wildcard keys and warn when configured overrides match no selected rate-limit probe. Exact matching, global fallback and the ten-request safety cap remain unchanged.
 - **Executive summaries match the recorded findings:** red-team, behavior and pentest summaries are checked against the recorded severity counts, scan outcome and, for pentests, coverage status. Prose that states a count that disagrees with the findings, claims a severity with no findings, or describes an incomplete or degraded run as complete or low risk is replaced by a short summary built from the recorded results. If the LLM is unavailable the summary is still left out, as before.
 
 - **Red-team catalog consistency (#821):** Synchronizes the bundled YAML catalog and design documentation with the built-in registry, and preserves scenario behavior flags through YAML export and reload. Restoring the missing entries increases the number of enabled scenarios when using `--catalog catalog.yaml` from 124 to 130, matching the default registry.
