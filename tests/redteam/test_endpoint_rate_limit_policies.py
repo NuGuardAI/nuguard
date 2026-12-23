@@ -2,14 +2,17 @@
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
 from nuguard.config import NuGuardConfig, RedteamRateLimitPolicy, load_config
+from nuguard.redteam.campaign.orchestrator import CampaignOrchestrator
 from nuguard.redteam.executor.executor import StepResult
 from nuguard.redteam.executor.orchestrator import RedteamOrchestrator
+from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe, rate_limit_endpoint_key
 from nuguard.redteam.public_api import RedteamRunRequest
 from nuguard.redteam.scenarios.api_attacks import build_rate_limit_probe
 from nuguard.redteam.scenarios.generator import ScenarioGenerator
@@ -63,6 +66,9 @@ def test_endpoint_only_configuration_and_legacy_defaults() -> None:
         "GET /login?token=synthetic",
         "GET /login#fragment",
         "GET /login ",
+        "POST /api/*",
+        "GET /*",
+        "GET /api/v*/items",
     ],
 )
 def test_invalid_endpoint_policy_keys_are_rejected(key: str) -> None:
@@ -136,6 +142,80 @@ def test_generation_sizes_each_endpoint_independently_and_preserves_cap() -> Non
         ("GET", "/products"): 10,
         ("GET", "/other"): 5,
     }
+
+
+def test_lowercase_sbom_method_matches_uppercase_override() -> None:
+    sbom_method = "post"
+    node = _node(sbom_method, "/Login")
+    # The generator already uppercases the method, so assert the shared key
+    # function with the raw SBOM method as well: removing upper() must fail.
+    assert rate_limit_endpoint_key(sbom_method, "/Login") == "POST /Login"
+    generator = ScenarioGenerator(
+        AiSbomDocument(target="unit-test", nodes=[node], edges=[]),
+        rate_limit_max_requests=6,
+        rate_limit_policies={"POST /Login": LOW},
+    )
+    probes = [scenario for scenario in generator.generate() if is_rate_limit_probe(scenario)]
+    assert len(probes) == 1
+    assert probes[0].chain is not None
+    assert len(probes[0].chain.steps) == 4
+    assert probes[0].chain.steps[0].http_method == "POST"
+    assert probes[0].chain.steps[0].target_path == "/Login"
+
+
+@pytest.mark.parametrize("key", ["GET /", "GET /api/{id}", "POST /api/<id>"])
+def test_literal_route_templates_remain_valid(key: str) -> None:
+    assert NuGuardConfig(redteam_rate_limit_policies={key: LOW}).redteam_rate_limit_policies == {
+        key: LOW
+    }
+    req = RedteamRunRequest(target_url="http://target.test", rate_limit_policies={key: LOW})
+    assert RedteamRunRequest.model_validate_json(req.model_dump_json()).rate_limit_policies == {
+        key: LOW
+    }
+
+
+@pytest.mark.parametrize("orchestrator_cls", [RedteamOrchestrator, CampaignOrchestrator])
+def test_unmatched_overrides_warn_only_for_unselected_rate_limit_probes(orchestrator_cls) -> None:
+    orch = orchestrator_cls(
+        sbom=AiSbomDocument(target="unit-test", nodes=[], edges=[]),
+        target_url="http://target.test",
+        rate_limit_policy=HIGH,
+        rate_limit_policies={
+            "GET /login": LOW,
+            "POST /login": LOW,
+            "GET /Login": LOW,
+            "GET /other": LOW,
+        },
+    )
+    selected = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    non_probe = build_rate_limit_probe(
+        endpoint_id="ep", endpoint_name="Login", path="/login", method="POST"
+    )
+    non_probe.title = "Not a rate-limit probe"
+    mixed = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Other", path="/other")
+    assert mixed.chain is not None
+    mixed.chain.steps[-1].target_path = "/different"
+
+    with patch("nuguard.redteam.executor.orchestrator._log.warning") as warning:
+        orch._warn_unmatched_rate_limit_policies([selected, selected, non_probe, mixed])
+    warning.assert_called_once()
+    note = warning.call_args.args[0]
+    assert "no selected rate-limit probe matched" in note
+    assert "'GET /login'" not in note
+    assert "['GET /Login', 'GET /other', 'POST /login']" in note
+    assert "global policy" in note
+    assert note in orch.config_notes
+
+
+@pytest.mark.parametrize("overrides", [{}, {"GET /login": LOW}])
+def test_no_warning_when_all_overrides_match_or_none_configured(overrides) -> None:
+    orch = _orchestrator(HIGH, overrides)
+    selected = build_rate_limit_probe(endpoint_id="ep", endpoint_name="Login", path="/login")
+    before = list(orch.config_notes)
+    with patch("nuguard.redteam.executor.orchestrator._log.warning") as warning:
+        orch._warn_unmatched_rate_limit_policies([selected])
+    warning.assert_not_called()
+    assert orch.config_notes == before
 
 
 def _orchestrator(

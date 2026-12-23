@@ -12132,7 +12132,7 @@
       "rate_limit_policies": {
         "description": "Expected rate-limit policy overrides keyed by exact \"METHOD /path\".",
         "patternProperties": {
-          "^[A-Z]+ /(?:[^/\\s?#][^\\s?#]*)?$": {
+          "^[A-Z]+ /(?:[^/\\s?#*][^\\s?#*]*)?$": {
             "$ref": "#/$defs/RedteamRateLimitPolicy"
           }
         },
