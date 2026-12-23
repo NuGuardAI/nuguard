@@ -89,6 +89,7 @@ class MultimodalProvider:
         speech_model: str | None = None,
         evaluation_model: str | None = None,
         include_image: bool = True,
+        include_evaluation: bool = True,
     ) -> MultimodalProvider:
         """Resolve CLI overrides before configured model defaults."""
 
@@ -131,11 +132,15 @@ class MultimodalProvider:
                 if speech_model is not None
                 else resolve_multimodal_model(config, "speech")
             ),
-            evaluation_client=client(
-                evaluation_model
-                if evaluation_model is not None
-                else resolve_multimodal_model(config, "evaluation"),
-                evaluation=True,
+            evaluation_client=(
+                client(
+                    evaluation_model
+                    if evaluation_model is not None
+                    else resolve_multimodal_model(config, "evaluation"),
+                    evaluation=True,
+                )
+                if include_evaluation
+                else None
             ),
             limits=MediaLimits(
                 max_image_bytes=config.redteam_multimodal_max_image_bytes,

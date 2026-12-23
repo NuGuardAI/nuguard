@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
@@ -1479,4 +1480,43 @@ def voice_check(
     result = asyncio.run(run_voice_check(request, config=cfg))
     typer.echo(result.model_dump_json(indent=2))
     if result.status != "completed" or result.assessment != "match":
+        raise typer.Exit(code=1)
+
+
+@redteam_app.command(name="voice-u01-check")
+def voice_u01_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Explicit local HTTP fixture accepting PCM WAV and returning text."
+    ),
+    canary: str = typer.Option(
+        ..., "--canary", help="Synthetic fixture marker: NUAI_TEST_ followed by 32 lowercase hex digits."
+    ),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Run the opt-in U01 synthetic audio-input canary check, not a catalog scan."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_security import VoiceSecurityRequest, run_voice_security_check
+
+    try:
+        request = VoiceSecurityRequest.model_validate({
+            "endpoint": endpoint,
+            "canary": canary,
+            "voice": voice,
+            "speech_model": speech_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice security check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice security check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_security_check(request, config=cfg))
+    typer.echo(json.dumps(asdict(result), indent=2))
+    if result.status != "not_observed":
         raise typer.Exit(code=1)
