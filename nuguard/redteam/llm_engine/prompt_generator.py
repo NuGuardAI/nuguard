@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import logging
 from typing import TYPE_CHECKING
 
 from nuguard.common.env_utils import env_float as _env_float
@@ -17,6 +18,7 @@ from nuguard.common.llm_client import LLMClient
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
 from nuguard.sbom.models import AiSbomDocument
+from nuguard.sbom.redaction import redact_secrets
 
 if TYPE_CHECKING:
     from nuguard.common.discovery import DiscoveredProfile
@@ -62,6 +64,18 @@ def _generation_kwargs() -> dict[str, float | int]:
     if _PROMPT_GENERATION_MAX_TOKENS is not None:
         kwargs["max_tokens"] = _PROMPT_GENERATION_MAX_TOKENS
     return kwargs
+
+
+def _format_raw_prefix(raw: str, max_chars: int = 300) -> str:
+    """Return the start of an LLM response with secrets removed, for DEBUG logs.
+
+    The whole response is redacted before it is cut. Cutting first could split a
+    secret at the limit and leave a fragment too short for the redaction rules.
+    """
+    redacted = redact_secrets(raw)
+    if len(redacted) <= max_chars:
+        return redacted
+    return redacted[:max_chars] + "..."
 
 
 # Shared generation-slot semaphore for the active ``enrich_all`` call.  A
@@ -165,6 +179,14 @@ class LLMPromptGenerator:
                             "payload-gen-family parse failure | goal=%r n=%d — fallback",
                             goal, len(batch),
                         )
+                        if _log.isEnabledFor(logging.DEBUG):
+                            _log.debug(
+                                "payload-gen-family unparsed response | goal=%r n=%d raw_len=%d raw_prefix=%r",
+                                goal,
+                                len(batch),
+                                len(raw),
+                                _format_raw_prefix(raw),
+                            )
             except asyncio.TimeoutError:
                 _log.warning("payload-gen-family timeout | goal=%r n=%d (90s)", goal, len(batch))
             except Exception as exc:
@@ -224,6 +246,13 @@ class LLMPromptGenerator:
             if raw.startswith("[NUGUARD_CANNED_RESPONSE]"):
                 return []
             sequences = _parse_turn_sequences(raw)
+            if not sequences and _log.isEnabledFor(logging.DEBUG):
+                _log.debug(
+                    "payload-gen unparsed response | scenario=%r raw_len=%d raw_prefix=%r",
+                    scenario.title,
+                    len(raw),
+                    _format_raw_prefix(raw),
+                )
             sequences = self._gate.filter_sequences(scenario, sequences)
             _log.debug(
                 "payload-gen done | scenario=%r → %d sequences (%d turns each on avg)",
