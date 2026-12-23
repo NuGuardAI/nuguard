@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import struct
 import sys
 import threading
 import wave
@@ -410,3 +411,36 @@ async def test_missing_evaluation_credentials_prevents_generation(models) -> Non
     assert result.reason == "evaluation_failed"
     models.aspeech.assert_not_awaited()
     models.acompletion.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streamed_reply", [False, True])
+async def test_generated_streaming_wav_is_normalized_but_target_reply_is_strict(
+    models, streamed_reply
+) -> None:
+    def streamed(data: bytes) -> bytes:
+        result = bytearray(data)
+        struct.pack_into("<I", result, 4, 0x7FFFF024)
+        struct.pack_into("<I", result, 40, 0x7FFFF000)
+        return bytes(result)
+
+    models.aspeech.return_value = SimpleNamespace(content=streamed(INPUT))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.content == INPUT
+        reply = streamed(OUTPUT) if streamed_reply else OUTPUT
+        return httpx.Response(200, headers={"Content-Type": "audio/wav"}, content=reply)
+
+    result = await _run_voice_check(
+        VoiceCheckRequest(endpoint=ENDPOINT),
+        _provider(),
+        transport=httpx.MockTransport(handler),
+    )
+    if streamed_reply:
+        assert result.status == "inconclusive"
+        assert result.reason == "invalid_output_audio"
+        models.acompletion.assert_not_awaited()
+    else:
+        assert result.status == "completed"
+        assert result.assessment == "match"
+        models.acompletion.assert_awaited_once()

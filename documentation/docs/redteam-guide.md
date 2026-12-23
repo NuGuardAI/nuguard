@@ -97,6 +97,14 @@ media byte limit applies to each WAV independently. `--max-duration-seconds`
 defaults to 30 (1–60), and `--timeout-seconds` defaults to 30 (1–120) for each
 of generation, transport and evaluation. The accepted format is uncompressed PCM,
 mono or stereo, 8–48 kHz, 8/16/24/32-bit samples.
+Both voice commands normalize recognized unknown-length RIFF/data headers on
+fully buffered generated speech with a canonical 16-bit PCM layout before
+transport. Other layouts and inconsistent lengths remain rejected; target WAV
+replies still require exact lengths. Byte and duration limits remain unchanged.
+The bytes after the data header are treated as PCM samples; unknown-length
+headers cannot prove that the producer supplied every intended sample or
+distinguish trailing chunks from samples. This is not support for live
+streaming conversations.
 
 Output is JSON with status, reason, language, byte counts, durations, HTTP status
 and an optional model assessment. Exit 0 means the model returned `match`; exit 1
