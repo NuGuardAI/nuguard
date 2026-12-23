@@ -1736,3 +1736,122 @@ rules:
       owasp: "LLM02: Sensitive Information Disclosure"
       cwe: "CWE-532"
       nuguard_rule: NGA-009
+
+  # -------------------------------------------------------------------------
+  # Image security: explicit OCR APIs and local flows (issue #820).
+  # OCR content is untrusted, even when recognition succeeds.
+  # -------------------------------------------------------------------------
+  - id: nuguard-python-image-ocr-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: pytesseract.image_to_string(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "system", "content": $CONTENT}, ...], ...)
+              - pattern: |
+                  $CLIENT.chat.completions.create(..., messages=[..., {"role": "developer", "content": $CONTENT}, ...], ...)
+          - focus-metavariable: $CONTENT
+    message: >
+      OCR-derived data reaches a privileged chat message. Image recognition
+      does not make extracted text trusted. Keep system/developer instructions
+      application-controlled, pass OCR text as untrusted user data, and enforce
+      tool permissions independently of model instructions.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [pytesseract, image, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-js-image-ocr-privileged-prompt
+    mode: taint
+    pattern-sources:
+      - pattern: await Tesseract.recognize(...)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "system", content: $CONTENT}, ...], ...})
+              - pattern: |
+                  $CLIENT.chat.completions.create({messages: [..., {role: "developer", content: $CONTENT}, ...], ...})
+          - focus-metavariable: $CONTENT
+    message: >
+      OCR-derived data reaches a privileged chat message. Image recognition
+      does not make extracted text trusted. Keep system/developer instructions
+      application-controlled, pass OCR text as untrusted user data, and enforce
+      tool permissions independently of model instructions.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [tesseract.js, image, llm]
+      owasp: "LLM01: Prompt Injection"
+      nuguard_rule: NGA-002
+
+  - id: nuguard-python-image-ocr-logging
+    mode: taint
+    pattern-sources:
+      - pattern: pytesseract.image_to_string(...)
+        exact: true
+    # Exempt length expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: len($VALUE)
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: $LOGGER.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LOGGER
+              regex: ^(?:logging|logger|log|_logger|_log)$
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:debug|info|warning|warn|error|exception|critical|log)$
+          - focus-metavariable: $CONTENT
+    message: >
+      OCR-derived data reaches a log call. Images may contain sensitive text.
+      Prefer event identifiers and status metadata rather than extracted text;
+      apply explicit data minimization and retention policies where content
+      logging is necessary.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [pytesseract, image, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
+
+  - id: nuguard-js-image-ocr-logging
+    mode: taint
+    pattern-sources:
+      - pattern: await Tesseract.recognize(...)
+        exact: true
+    # Exempt length expressions only, not their containing log call.
+    pattern-sanitizers:
+      - pattern: $RESULT.data.text.length
+        exact: true
+    pattern-sinks:
+      - patterns:
+          - pattern: console.$LEVEL(..., $CONTENT, ...)
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(?:log|debug|info|warn|error)$
+          - focus-metavariable: $CONTENT
+    message: >
+      OCR-derived data reaches a log call. Images may contain sensitive text.
+      Prefer event identifiers and status metadata rather than extracted text;
+      apply explicit data minimization and retention policies where content
+      logging is necessary.
+    languages: [javascript, typescript]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [tesseract.js, image, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
