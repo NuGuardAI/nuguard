@@ -1239,7 +1239,7 @@ class RedteamRateLimitPolicy(BaseModel):
 # fragments or implicit wildcard matching. The same key format is used at
 # generation and evaluation time.
 RedteamRateLimitPolicies = dict[
-    Annotated[str, StringConstraints(pattern=r"^[A-Z]+ /(?:[^/\s?#][^\s?#]*)?$")],
+    Annotated[str, StringConstraints(pattern=r"^[A-Z]+ /(?:[^/\s?#*][^\s?#*]*)?$")],
     RedteamRateLimitPolicy,
 ]
 
