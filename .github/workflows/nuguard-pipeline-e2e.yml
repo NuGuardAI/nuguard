@@ -55,7 +55,7 @@ jobs:
       - name: Note reduced run when secrets are missing
         if: env.AZURE_OPENAI_KEY == ''
         run: |
-          echo "::notice title=Reduced run, no LLM::No Azure secrets are available (PR from a fork), so nuguard runs without an LLM. A pass here does not show the live-LLM path works."
+          echo "::notice title=Reduced run - no LLM::No Azure secrets are available (PR from a fork), so nuguard runs without an LLM. A pass here does not show the live-LLM path works."
           {
             echo "### Reduced run: no LLM"
             echo
