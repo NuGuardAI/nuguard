@@ -42,6 +42,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **OCR logging checks (#872, #873):** Exempt specific non-text OCR metadata in JS/TS logs and document the Python OCR slice detection limitation. Raw text and mixed metadata/content logging remain in scope.
 - **Endpoint rate-limit override validation (#864):** Reject wildcard keys and warn when configured overrides match no selected rate-limit probe. Exact matching, global fallback and the ten-request safety cap remain unchanged.
 - **Executive summaries match the recorded findings:** red-team, behavior and pentest summaries are checked against the recorded severity counts, scan outcome and, for pentests, coverage status. Prose that states a count that disagrees with the findings, claims a severity with no findings, or describes an incomplete or degraded run as complete or low risk is replaced by a short summary built from the recorded results. If the LLM is unavailable the summary is still left out, as before.
 

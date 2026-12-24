@@ -13,6 +13,15 @@ async function logged(image) {
   // ruleid: nuguard-js-image-ocr-logging
   console.log("OCR:", result.data.text);
   console.info("length:", result.data.text.length);
+  console.log(result.data.confidence); // metadata-confidence
+  console.log(result.data.words.length); // metadata-word-count
+  // ruleid: nuguard-js-image-ocr-logging
+  console.log(result.data.confidence, result.data.text);
+  // ruleid: nuguard-js-image-ocr-logging
+  console.log(result.data.words[0].text);
+  const extracted = result.data.text;
+  // ruleid: nuguard-js-image-ocr-logging
+  console.log(extracted);
   // ruleid: nuguard-js-image-ocr-logging
   console.info("length:", result.data.text.length, "OCR:", result.data.text);
   // ruleid: nuguard-js-image-ocr-logging

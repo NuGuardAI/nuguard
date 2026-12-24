@@ -56,8 +56,7 @@ def test_image_ocr_rules_metadata_and_fixture_coverage() -> None:
         }
 
 
-@pytest.fixture(scope="module")
-def scanned_image_ocr_findings() -> dict[str, set[tuple[str, int]]]:
+def _scan_image_ocr(config: Path) -> dict[str, set[tuple[str, int]]]:
     binary = shutil.which("opengrep") or shutil.which("semgrep")
     if binary is None:
         if os.environ.get("CI"):
@@ -69,7 +68,7 @@ def scanned_image_ocr_findings() -> dict[str, set[tuple[str, int]]]:
         # Copy outside tests/ because the scanners ignore test source trees.
         scanned = [shutil.copy2(file, scan_dir) for file in files]
         completed = subprocess.run(
-            [binary, "--quiet", "--json", "--config", str(_RULES), *scanned],
+            [binary, "--quiet", "--json", "--config", str(config), *scanned],
             capture_output=True,
             text=True,
             check=False,
@@ -84,6 +83,33 @@ def scanned_image_ocr_findings() -> dict[str, set[tuple[str, int]]]:
         if rule_id in _RULE_IDS:
             findings[Path(row["path"]).name].add((rule_id, row["start"]["line"]))
     return findings
+
+
+@pytest.fixture(scope="module")
+def scanned_image_ocr_findings() -> dict[str, set[tuple[str, int]]]:
+    return _scan_image_ocr(_RULES)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "marker"),
+    [
+        ("$RESULT.data.confidence", "metadata-confidence"),
+        ("$RESULT.data.words.length", "metadata-word-count"),
+    ],
+)
+def test_ocr_metadata_exemption_is_required(tmp_path: Path, pattern: str, marker: str) -> None:
+    rules = yaml.safe_load(_RULES.read_text(encoding="utf-8"))["rules"]
+    rule = next(rule for rule in rules if rule["id"] == "nuguard-js-image-ocr-logging")
+    sanitizers = rule["pattern-sanitizers"]
+    rule["pattern-sanitizers"] = [item for item in sanitizers if item.get("pattern") != pattern]
+    assert len(rule["pattern-sanitizers"]) == len(sanitizers) - 1
+    config = tmp_path / "mutated.yaml"
+    config.write_text(yaml.safe_dump({"rules": [rule]}), encoding="utf-8")
+    findings = _scan_image_ocr(config)
+    for filename in ("image_ocr.js", "image_ocr.ts"):
+        lines = (_FIXTURES / filename).read_text(encoding="utf-8").splitlines()
+        line = next(i for i, text in enumerate(lines, 1) if marker in text)
+        assert (rule["id"], line) in findings[filename]
 
 
 @pytest.mark.parametrize("filename", ["image_ocr.py", "image_ocr.js", "image_ocr.ts"])

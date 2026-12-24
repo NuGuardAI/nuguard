@@ -171,8 +171,12 @@ These checks extend existing NGA control mappings rather than introduce new grap
 
 Keep privileged instructions application-controlled and treat extracted text as untrusted
 user data. Prefer status metadata to content logging. The logging checks exempt Python
-`len(...)` and JS/TS direct `result.data.text.length` expressions only, not a separate raw
-content argument in the same call. These are syntactic heuristics, not proof of sanitization.
+`len(...)` and JS/TS direct `result.data.text.length`, `result.data.confidence` and
+`result.data.words.length` expressions, not a separate raw content argument in the same
+call. Python OCR text slicing, such as `logger.info(text[:50])`, is a known
+detection limitation verified with Opengrep 1.33.1. Slicing extracted text
+does not make it safe to log.
+These are syntactic heuristics, not proof of sanitization.
 
 Coverage is limited to the specified OCR call shapes and local data flows. Other OCR APIs,
 Tesseract worker recognition, promise callbacks, custom loggers, dynamically constructed
