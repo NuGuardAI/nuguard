@@ -16,16 +16,21 @@ from __future__ import annotations
 import os
 from urllib.parse import unquote, urlsplit, urlunsplit
 
+from nuguard.common.logging import get_logger
+
+_log = get_logger(__name__)
+
 TOKEN_ENV = "NUGUARD_GIT_TOKEN"
 USERNAME_ENV = "NUGUARD_GIT_USERNAME"
 
-# Runs under `sh`. It echoes values from the environment, so neither the token
+# Runs under `sh`. It prints values from the environment, so neither the token
 # nor the username is part of any command line. GitHub accepts any username
-# with a token; ``x-access-token`` is what GitHub Apps use.
+# with a token; ``x-access-token`` is what GitHub Apps use. ``printf`` is used
+# because ``echo`` would expand backslashes in a value.
 _CREDENTIAL_HELPER = (
     "!f() { "
-    f'echo "username=${{{USERNAME_ENV}:-x-access-token}}"; '
-    f'echo "password=${TOKEN_ENV}"; '
+    f'printf "username=%s\\n" "${{{USERNAME_ENV}:-x-access-token}}"; '
+    f'printf "password=%s\\n" "${TOKEN_ENV}"; '
     "}; f"
 )
 
@@ -67,6 +72,26 @@ def credential_scope(url: str) -> str:
     """``scheme://host[:port]`` of *url*: the only place the helper answers."""
     parts = urlsplit(url)
     return f"{parts.scheme}://{_netloc(parts)}"
+
+
+def usable_token(url: str, token: str | None, username: str | None = None) -> str | None:
+    """The token git can use for *url*, or ``None`` when it cannot use one.
+
+    Only http(s) clones read the credential helper, so for any other URL the
+    token is left out of git's environment and a warning is logged.
+
+    Raises:
+        ValueError: the token or username contains a newline or NUL, which
+            would corrupt git's line-based credential protocol.
+    """
+    if not token:
+        return None
+    if any(c in value for value in (token, username or "") for c in "\r\n\0"):
+        raise ValueError("repository credentials must not contain newline or NUL characters")
+    if urlsplit(url).scheme not in ("http", "https"):
+        _log.warning("repository token ignored: it is only used for http(s) clone URLs")
+        return None
+    return token
 
 
 def git_auth_args(url: str, token: str | None) -> list[str]:

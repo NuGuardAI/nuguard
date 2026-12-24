@@ -24,6 +24,7 @@ from nuguard.sbom.extractor.git_auth import (
     git_auth_args,
     git_auth_env,
     split_url_credentials,
+    usable_token,
 )
 from nuguard.sbom.public_api import SbomGenerateRequest, generate_sbom
 from tests.git_http_server import GitHttpServer, RedirectServer, make_bare_repo
@@ -169,9 +170,16 @@ def test_token_is_not_sent_across_a_redirect(private_repo, tmp_path: Path) -> No
 
 
 @needs_git
-def test_clone_without_token_is_unchanged(private_repo, tmp_path: Path) -> None:
+def test_clone_without_token_is_unchanged(
+    private_repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """No token: no credential options, no environment override."""
     _, url, _ = private_repo
+    # The clone inherits this environment, so stop an IDE askpass or a terminal
+    # prompt from blocking it when the server asks for a password.
+    monkeypatch.delenv("GIT_ASKPASS", raising=False)
+    monkeypatch.delenv("SSH_ASKPASS", raising=False)
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
     calls, spy = _spy_git_calls()
     with patch("nuguard.sbom.extractor.core.subprocess.run", side_effect=spy):
         with pytest.raises(RuntimeError):
@@ -270,3 +278,36 @@ def test_subfolder_clone_authenticates_every_git_call(
         assert call["env"][TOKEN_ENV] == TOKEN
     remote_add = next(c for c in calls if c["args"][:2] == ["remote", "add"])
     assert remote_add["args"][-1] == "https://github.com/org/repo"
+
+
+@needs_git
+@pytest.mark.parametrize("token", [r"a\nb\tc\\d", "-n", "%s $HOME `id` 'q' \"q\""])
+def test_helper_returns_token_verbatim(token: str) -> None:
+    url = "https://example.invalid/org/repo.git"
+    result = subprocess.run(
+        ["git", *git_auth_args(url, token), "credential", "fill"],
+        input=b"protocol=https\nhost=example.invalid\n\n",
+        env=git_auth_env(token),
+        capture_output=True,
+        check=True,
+    )
+    assert f"password={token}" in result.stdout.decode().splitlines()
+
+
+@pytest.mark.parametrize("bad", ["abc\ndef", "abc\r", "abc\0def"])
+def test_credentials_with_control_characters_are_rejected(bad: str) -> None:
+    url = "https://example.invalid/org/repo.git"
+    for token, username in ((bad, None), (TOKEN, bad)):
+        with pytest.raises(ValueError, match="newline or NUL") as exc:
+            usable_token(url, token, username)
+        assert bad not in str(exc.value)
+
+
+def test_token_is_not_passed_to_non_http_clone(tmp_path: Path) -> None:
+    with patch("nuguard.sbom.extractor.core.subprocess.run") as run:
+        run.return_value = MagicMock(stderr=b"")
+        AiSbomExtractor._clone_repo(
+            "git@example.invalid:org/repo.git", None, tmp_path / "out", token=TOKEN
+        )
+    assert run.call_args.args[0][:2] == ["git", "clone"]
+    assert "env" not in run.call_args.kwargs

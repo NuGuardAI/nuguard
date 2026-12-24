@@ -30,7 +30,13 @@ from nuguard.common.url_sanitization import (
     sanitize_repository_url,
 )
 
-from .git_auth import git_auth_args, git_auth_env, redact_token, split_url_credentials
+from .git_auth import (
+    git_auth_args,
+    git_auth_env,
+    redact_token,
+    split_url_credentials,
+    usable_token,
+)
 from .git_safety import validate_ref, validate_url
 
 _log = get_logger(__name__)
@@ -307,8 +313,9 @@ def clone_github_subfolder(
     validate_ref(ref)
     # With a token, every git call (fetch, and the lazy blob fetches behind
     # the partial-clone checkout) authenticates through the scoped helper.
-    auth_args = git_auth_args(repo_root_url, token)
-    auth_env = git_auth_env(token, username)
+    auth_token = usable_token(repo_root_url, token, username)
+    auth_args = git_auth_args(repo_root_url, auth_token)
+    auth_env = git_auth_env(auth_token, username)
 
     def _git(args: list[str], input_data: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
         # Extra kwargs only when authenticating, so substituted _run_git

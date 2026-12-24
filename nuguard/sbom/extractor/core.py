@@ -152,7 +152,13 @@ from ..redaction import redact_prompt_nodes
 from ..types import ComponentType, RelationshipType
 from ..workload import promote_image_fields, promote_workload_fields
 from .endpoint_names import disambiguate_endpoint_names
-from .git_auth import git_auth_args, git_auth_env, redact_token, split_url_credentials
+from .git_auth import (
+    git_auth_args,
+    git_auth_env,
+    redact_token,
+    split_url_credentials,
+    usable_token,
+)
 from .git_safety import SAFE_REF_RE, SAFE_URL_RE, validate_ref, validate_url
 from .github_clone import clone_github_subfolder, resolve_and_clone
 from .postprocess import (
@@ -4558,7 +4564,8 @@ class AiSbomExtractor:
         # that pass validation can never be reinterpreted as flags. Omitting
         # ``--branch`` entirely (ref=None) clones the repo's default branch,
         # instead of assuming every repo uses "main".
-        cmd = ["git", *git_auth_args(clean_url, token), "clone", "--depth", "1"]
+        auth_token = usable_token(clean_url, token, username)
+        cmd = ["git", *git_auth_args(clean_url, auth_token), "clone", "--depth", "1"]
         if ref is not None:
             cmd += ["--branch", ref]
         cmd += ["--", clean_url, str(dest)]
@@ -4566,7 +4573,7 @@ class AiSbomExtractor:
         _log.debug("cloning %s @ %s", display_url, ref or "default branch")
         # Pass env only when authenticating, so unauthenticated clones run
         # exactly as before.
-        env = git_auth_env(token, username)
+        env = git_auth_env(auth_token, username)
         run_kwargs: dict[str, Any] = {"env": env} if env is not None else {}
         try:
             result = subprocess.run(cmd, check=True, capture_output=True, **run_kwargs)
