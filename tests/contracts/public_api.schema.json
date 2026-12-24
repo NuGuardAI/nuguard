@@ -24279,7 +24279,7 @@
         "type": "object"
       }
     },
-    "description": "JSON-safe request for SBOM extraction.",
+    "description": "JSON-safe request for SBOM extraction.\n\n``repo_token`` authenticates a ``repo_url`` clone. It is handed to git\nthrough a credential helper scoped to the clone host (never the URL,\nargv, logs or errors), used for GitHub API calls on subfolder URLs, and\nnever serialized.",
     "properties": {
       "source_path": {
         "anyOf": [
@@ -24309,6 +24309,20 @@
         "default": "main",
         "title": "Repo Ref",
         "type": "string"
+      },
+      "repo_token": {
+        "anyOf": [
+          {
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Repo Token"
       },
       "config": {
         "$ref": "#/$defs/AiSbomConfig"

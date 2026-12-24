@@ -51,7 +51,6 @@ import sys
 import traceback
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlunparse
 
 from nuguard.common.logging import get_logger
 
@@ -502,18 +501,6 @@ def _handle_plugin_run(args: argparse.Namespace) -> None:
 # ── scan ──────────────────────────────────────────────────────────────────────
 
 
-def _inject_token(url: str, token: str) -> str:
-    """Embed a token into an HTTPS git URL for private-repo authentication."""
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        return url
-    # Replace or set the userinfo portion: https://TOKEN@host/...
-    netloc = f"{token}@{parsed.hostname}"
-    if parsed.port:
-        netloc += f":{parsed.port}"
-    return urlunparse(parsed._replace(netloc=netloc))
-
-
 def _resolve_token(args: argparse.Namespace) -> str | None:
     """Return the git token from --token flag or environment variables."""
     token: str | None = getattr(args, "token", None)
@@ -530,13 +517,15 @@ def _handle_scan(args: argparse.Namespace) -> None:
     try:
         if "://" in target:
             token = _resolve_token(args)
-            clone_url = _inject_token(target, token) if token else target
             _log.info("cloning %s @ %s", target, args.ref)
+            # The token goes to git through a scoped credential helper, never the URL.
+            auth: dict[str, Any] = {"token": token} if token else {}
             doc = extractor.extract_from_repo(
-                clone_url,
+                target,
                 ref=args.ref,
                 config=config,
                 source_ref=target,
+                **auth,
             )
             local_root = Path(".")
         else:

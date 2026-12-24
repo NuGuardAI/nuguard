@@ -103,28 +103,6 @@ def test_scan_token_defaults_to_none() -> None:
     assert args.token is None
 
 
-def test_inject_token_https() -> None:
-    from nuguard.sbom.cli import _inject_token
-
-    result = _inject_token("https://github.com/org/repo.git", "ghp_abc")
-    assert result == "https://ghp_abc@github.com/org/repo.git"
-
-
-def test_inject_token_preserves_non_https() -> None:
-    from nuguard.sbom.cli import _inject_token
-
-    # SSH URLs should not be modified
-    url = "git@github.com:org/repo.git"
-    assert _inject_token(url, "ghp_abc") == url
-
-
-def test_inject_token_preserves_port() -> None:
-    from nuguard.sbom.cli import _inject_token
-
-    result = _inject_token("https://git.example.com:8443/org/repo.git", "tok")
-    assert result == "https://tok@git.example.com:8443/org/repo.git"
-
-
 def test_resolve_token_prefers_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     from argparse import Namespace
 
