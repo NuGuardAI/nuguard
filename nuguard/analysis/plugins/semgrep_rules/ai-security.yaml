@@ -1831,9 +1831,13 @@ rules:
     pattern-sources:
       - pattern: await Tesseract.recognize(...)
         exact: true
-    # Exempt length expressions only, not their containing log call.
+    # Exempt specific metadata expressions, not their containing log call.
     pattern-sanitizers:
       - pattern: $RESULT.data.text.length
+        exact: true
+      - pattern: $RESULT.data.confidence
+        exact: true
+      - pattern: $RESULT.data.words.length
         exact: true
     pattern-sinks:
       - patterns:
