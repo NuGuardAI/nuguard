@@ -60,6 +60,10 @@ class _ScenarioSpecEntry(BaseModel):
     builder_key: str = ""
     enabled: bool = True
     priority_rules: list[int] = Field(default_factory=list)
+    identity_sensitive: bool = False
+    decorator_allowed: bool = True
+    dual_path: bool = False
+    observation_parallel: bool = False
 
     def to_spec(self) -> ScenarioSpec:
         return ScenarioSpec(
@@ -82,6 +86,10 @@ class _ScenarioSpecEntry(BaseModel):
             builder_key=self.builder_key,
             enabled=self.enabled,
             priority_rules=tuple(self.priority_rules),
+            identity_sensitive=self.identity_sensitive,
+            decorator_allowed=self.decorator_allowed,
+            dual_path=self.dual_path,
+            observation_parallel=self.observation_parallel,
         )
 
 
@@ -253,4 +261,12 @@ def _spec_to_dict(spec: ScenarioSpec) -> dict[str, Any]:
     d["enabled"] = spec.enabled
     if spec.priority_rules:
         d["priority_rules"] = list(spec.priority_rules)
+    if spec.identity_sensitive:
+        d["identity_sensitive"] = True
+    if not spec.decorator_allowed:
+        d["decorator_allowed"] = False
+    if spec.dual_path:
+        d["dual_path"] = True
+    if spec.observation_parallel:
+        d["observation_parallel"] = True
     return d

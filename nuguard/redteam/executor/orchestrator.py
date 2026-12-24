@@ -14,8 +14,12 @@ if TYPE_CHECKING:
     from nuguard.common.discovery import DiscoveredProfile
     from nuguard.common.llm_client import LLMClient
     from nuguard.common.target_client_builder import TargetClient
-    from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
-    from nuguard.models.token_usage import TokenUsage
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
+    from nuguard.models.token_usage import TokenBreakdown, TokenUsage
     from nuguard.redteam.coverage.tracker import CoverageTracker
     from nuguard.redteam.defence_regressions.models import DefenceRegressionRunSummary
     from nuguard.redteam.enrichment.asm_models import AgenticSurfaceModel
@@ -972,6 +976,7 @@ class RedteamOrchestrator:
         browser_discovery: BrowserDiscoveryConfig | None = None,
         chat_payload_key_explicit: bool = False,
         rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
+        rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
     ) -> None:
         self._sbom = sbom
         self._sbom_path = sbom_path
@@ -1049,9 +1054,10 @@ class RedteamOrchestrator:
         self._scenario_timeout = max(0.0, scenario_timeout)
         self._api_endpoint_threshold = max(1, api_endpoint_threshold)
         self._ci_api_spot_checks = max(1, ci_api_spot_checks)
-        # Expected application rate-limit policy (None = unknown, so rate-limit
-        # probes can never confirm a violation). Not a scanner safety budget.
+        # Expected application policies, not scanner safety budgets. Without a
+        # matching override or global fallback the endpoint policy is unknown.
         self._rate_limit_policy = rate_limit_policy
+        self._rate_limit_policies = dict(rate_limit_policies or {})
         self._turn_delay_seconds = max(0.0, turn_delay_seconds)
         self._scenario_delay_seconds = max(0.0, scenario_delay_seconds)
         self._similar_miss_threshold = max(1, similar_miss_threshold)
@@ -1206,6 +1212,7 @@ class RedteamOrchestrator:
         # Token usage accumulated across all LLM calls during the run.
         self.input_tokens_used: int = 0
         self.output_tokens_used: int = 0
+        self._token_breakdown: "TokenBreakdown | None" = None
         # Effective policy (may be enriched from compiled controls) — set during run().
         self._effective_policy: CognitivePolicy | None = None
         # Escalation enrichment count — set when CI escalation LLM enrichment runs.
@@ -1225,6 +1232,7 @@ class RedteamOrchestrator:
             input_tokens=self.input_tokens_used,
             output_tokens=self.output_tokens_used,
             llm_model=llm_model,
+            breakdown=self._token_breakdown,
         )
 
     @property
@@ -2064,6 +2072,7 @@ class RedteamOrchestrator:
             rate_limit_max_requests=(
                 self._rate_limit_policy.max_requests if self._rate_limit_policy else None
             ),
+            rate_limit_policies=self._rate_limit_policies,
         )
         all_scenarios = generator.generate(with_guided=_with_guided, progressive=_progressive)
         self._coverage_tracker = cast("CoverageTracker | None", getattr(generator, "coverage_tracker", None))
@@ -2240,6 +2249,7 @@ class RedteamOrchestrator:
         self._publish_scenarios(scenarios)
 
         if not scenarios:
+            self._warn_unmatched_rate_limit_policies(scenarios)
             if self.findings:
                 # Resume (issue #508): every remaining scenario was already
                 # completed in the checkpointed pass — nothing left to run,
@@ -2347,6 +2357,10 @@ class RedteamOrchestrator:
                     )
             except Exception as exc:
                 _log.warning("Redteam: endpoint liveness check failed (non-fatal): %s", exc)
+
+            # Keep the selected plan, including any later escalation pass. An
+            # override used by escalation must not be reported as unmatched.
+            selected_rate_limit_plan = list(scenarios)
 
             # W5 defence-regression pre-pass (redteam-proposal.md): evaluate every
             # configured redteam.defence_regressions entry plus its paraphrase
@@ -2564,6 +2578,7 @@ class RedteamOrchestrator:
                             "Escalation LLM enrichment: %d/%d scenarios enriched",
                             self.enriched_escalation_count, len(escalation_scenarios),
                         )
+                    selected_rate_limit_plan.extend(escalation_scenarios)
                     self.scenarios_run += len(escalation_scenarios)
                     findings, escalation_executed, escalation_records = await self._run_scenarios(
                         escalation_scenarios,
@@ -2579,6 +2594,8 @@ class RedteamOrchestrator:
                     self.scenarios_executed.extend(escalation_executed)
                     self.scenario_records.extend(escalation_records)
                     self.findings.extend(findings)
+
+        self._warn_unmatched_rate_limit_policies(selected_rate_limit_plan)
 
         # W5 defence-regression findings ride along with whatever this pass
         # returns (initial or escalation) — they come from an independent
@@ -2609,6 +2626,9 @@ class RedteamOrchestrator:
                 _in, _out = _llm.token_counts
                 self.input_tokens_used += _in
                 self.output_tokens_used += _out
+        from nuguard.models.token_usage import TokenBreakdown  # noqa: PLC0415
+
+        self._token_breakdown = TokenBreakdown.from_clients(self._redteam_llm, self._eval_llm)
 
         # Compute scan-level outcome from scenario records
         self.scan_outcome = _compute_scan_outcome(
@@ -2640,6 +2660,7 @@ class RedteamOrchestrator:
                 findings=findings,
                 frameworks=frameworks,
                 duration_s=0.0,  # duration not tracked here; report layer has it
+                scan_outcome=self.scan_outcome,
             )
 
         return findings
@@ -3864,20 +3885,69 @@ class RedteamOrchestrator:
                 parts.append(f"Step {i} ({stype} {ok}): {prefix}{status_str}" if prefix else f"Step {i} ({stype} {ok}){status_str}")
         return "; ".join(parts) if parts else "no steps executed"
 
+    def _warn_unmatched_rate_limit_policies(self, scenarios: list[AttackScenario]) -> None:
+        """Report overrides unused by the selected rate-limit probes, not execution outcomes."""
+        if not self._rate_limit_policies:
+            return
+
+        from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            is_rate_limit_probe,
+            rate_limit_endpoint_key,
+        )
+
+        matched: set[str] = set()
+        for scenario in scenarios:
+            if not is_rate_limit_probe(scenario) or scenario.chain is None:
+                continue
+            keys = {
+                rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+                for step in scenario.chain.steps
+            }
+            # Mixed-endpoint bursts cannot be judged against any one override.
+            if len(keys) == 1:
+                matched.update(keys)
+
+        unmatched = sorted(self._rate_limit_policies.keys() - matched)
+        if unmatched:
+            note = (
+                "redteam.rate_limit_policies: no selected rate-limit probe matched "
+                f"override(s) {unmatched!r}. Check exact METHOD /path spelling and scan "
+                "selection (profile, filters, resume or endpoint liveness). Endpoints "
+                "without a matching override use the global policy if configured, "
+                "otherwise their policy is unknown."
+            )
+            _log.warning(note)
+            self.config_notes.append(note)
+
     def _rate_limit_evaluation(
         self, scenario: AttackScenario, step_results: list[StepResult]
     ) -> "RateLimitEvaluation | None":
         """Deterministic verdict for a rate-limit probe; None for other scenarios."""
         from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            RateLimitEvaluation,
             RateLimitPolicy,
             evaluate_rate_limit,
             is_rate_limit_probe,
             observations_from_step_results,
+            rate_limit_endpoint_key,
         )
 
-        if not is_rate_limit_probe(scenario):
+        if not is_rate_limit_probe(scenario) or scenario.chain is None:
             return None
-        configured = self._rate_limit_policy
+        # Never judge a mixed-endpoint burst against one endpoint's policy.
+        endpoints = {
+            rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+            for step in scenario.chain.steps
+        }
+        endpoints.update(
+            rate_limit_endpoint_key(sr.step.http_method or "POST", sr.step.target_path or "")
+            for sr in step_results
+        )
+        if len(endpoints) != 1:
+            return RateLimitEvaluation(
+                "inconclusive", "mixed_probe_endpoints", "Probe spans multiple methods or paths."
+            )
+        configured = self._rate_limit_policies.get(next(iter(endpoints)), self._rate_limit_policy)
         policy = (
             RateLimitPolicy(configured.max_requests, float(configured.window_seconds))
             if configured is not None

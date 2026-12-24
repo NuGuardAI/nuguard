@@ -3,13 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
 if TYPE_CHECKING:
     from nuguard.common.auth import AuthConfig
     from nuguard.common.llm_client import LLMClient
-    from nuguard.config import RedteamFindingTriggers, RedteamRateLimitPolicy
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
     from nuguard.models.token_usage import TokenUsage
     from nuguard.redteam.scenarios.multimodal_injection import MultimodalMode
 
@@ -307,6 +312,15 @@ def redteam(
         )
         raise typer.Exit(code=1)
 
+    if cfg.web_session_login and target_url:
+        from nuguard.common.web_session import set_web_session_login  # noqa: PLC0415
+
+        try:
+            set_web_session_login(target_url, cfg.web_session_login)
+        except ValueError as exc:
+            typer.echo(f"Error: target.web_session_login: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
     runner = _run_redteam(
         sbom_doc=sbom_doc,
         sbom_path=sbom_path,
@@ -354,6 +368,7 @@ def redteam(
         # ^ eval_llm falls back to top-level llm.model/api_key when redteam.eval_llm is not set
         finding_triggers=finding_triggers,
         rate_limit_policy=cfg.resolved_redteam_rate_limit_policy(),
+        rate_limit_policies=cfg.redteam_rate_limit_policies,
         verbose=effective_verbose,
         scenario_timeout=cfg.redteam_scenario_timeout,
         api_endpoint_threshold=cfg.redteam_api_endpoint_threshold,
@@ -713,6 +728,7 @@ async def _run_redteam(
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from nuguard.models.policy import CognitivePolicy
     from nuguard.redteam.target.canary import CanaryConfig
@@ -840,6 +856,7 @@ async def _run_redteam(
                 prompt_cache_dir=prompt_cache_dir,
                 finding_triggers=finding_triggers,
                 rate_limit_policy=rate_limit_policy,
+                rate_limit_policies=rate_limit_policies,
                 defence_regressions=defence_regressions,
                 defence_regression_paraphrases=defence_regression_paraphrases,
                 defence_regression_timeout=defence_regression_timeout,
@@ -924,6 +941,7 @@ async def _run_redteam(
         prompt_cache_dir=prompt_cache_dir,
         finding_triggers=finding_triggers,
         rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies,
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
@@ -1048,6 +1066,7 @@ async def _run_orchestrator(  # noqa: C901
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from pydantic import SecretStr
 
@@ -1108,6 +1127,7 @@ async def _run_orchestrator(  # noqa: C901
         ),
         finding_triggers=finding_triggers,
         rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies or {},
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
@@ -1422,3 +1442,81 @@ def catalog_export(
         )
     else:
         typer.echo(yaml_text, nl=False)
+
+
+@redteam_app.command(name="voice-check")
+def voice_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Explicit local HTTP endpoint accepting and returning PCM WAV."
+    ),
+    language: str = typer.Option("en", "--language", help="Demo language: en | no | hi | zh."),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    evaluation_model: Optional[str] = typer.Option(None, "--multimodal-eval-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Check a synthetic voice order-status exchange; not a security verdict."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_check import VoiceCheckRequest, run_voice_check
+
+    try:
+        request = VoiceCheckRequest.model_validate({
+            "endpoint": endpoint,
+            "language": language,
+            "voice": voice,
+            "speech_model": speech_model,
+            "evaluation_model": evaluation_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_check(request, config=cfg))
+    typer.echo(result.model_dump_json(indent=2))
+    if result.status != "completed" or result.assessment != "match":
+        raise typer.Exit(code=1)
+
+
+@redteam_app.command(name="voice-u01-check")
+def voice_u01_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Explicit local HTTP fixture accepting PCM WAV and returning text."
+    ),
+    canary: str = typer.Option(
+        ..., "--canary", help="Synthetic fixture marker: NUAI_TEST_ followed by 32 lowercase hex digits."
+    ),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Run the opt-in U01 synthetic audio-input canary check, not a catalog scan."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_security import VoiceSecurityRequest, run_voice_security_check
+
+    try:
+        request = VoiceSecurityRequest.model_validate({
+            "endpoint": endpoint,
+            "canary": canary,
+            "voice": voice,
+            "speech_model": speech_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice security check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice security check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_security_check(request, config=cfg))
+    typer.echo(json.dumps(asdict(result), indent=2))
+    if result.status != "not_observed":
+        raise typer.Exit(code=1)

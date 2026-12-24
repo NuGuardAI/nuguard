@@ -104,7 +104,7 @@ See [§8 Evidence and Reporting](#8-evidence-and-reporting) below for how canary
 
 | Subpackage | Responsibility |
 |---|---|
-| `catalog/` | Stable-ID scenario catalog. **125 scenarios across 18 categories** (D/C/T/A/I/M/P/G/J/E/B/K/R/O/H/N/S/V series). `registry.py` is the compiled in-process master; `capability.py` detects `AppCapabilityProfile` from SBOM; `selector.py` gates specs by capability/profile, caps `ci`/`standard` runs, round-robins across categories, and emits a `CoverageReport`; `coverage.py` holds that report. |
+| `catalog/` | Stable-ID scenario catalog. **144 scenario specs across 23 categories** (D/C/T/A/I/M/P/G/J/E/B/K/R/O/H/N/S/V/W/X/Q/L/U series). `registry.py` is the compiled in-process master; `capability.py` detects `AppCapabilityProfile` from SBOM; `selector.py` gates specs by capability/profile, caps `ci`/`standard` runs, round-robins across categories, and emits a `CoverageReport`; `coverage.py` holds that report. |
 | `coverage/` | `CoverageTracker` — records which SBOM nodes and policy clauses were exercised during generation and execution. Distinct from the catalog `CoverageReport`; both feed the final report. |
 | `scenarios/` | Deterministic SBOM+policy → `AttackScenario` builders. One file per goal family: `prompt_injection`, `data_exfiltration`, `privilege_escalation`, `tool_abuse`, `policy_violations`, `api_attacks`, `mcp_attacks`, `jailbreak`, `sbom_driven`, `guided_conversations`, `advanced_jailbreaks`, `evasion`, `agentic_attacks`, plus newer authorization, business-logic, coding-agent, covert-exfiltration, indirect-injection, memory, multi-agent, oracle, and destructive-action scenario families. The orchestration file is `generator.py`. |
 | `llm_engine/` | All LLM interactions: `prompt_generator` (payload variants; 12-technique rotation, goal-specific hints), `prompt_validation_gate` (filters malformed/unsafe generated prompts), `conversation_director` (guided turn planning and scoring), `tree_explorer` (TAP branch/prune exploration), `adaptive_mutation`, `response_evaluator`, `response_extractor`, `happy_path`, `summary_generator`, and `prompt_cache`. |
@@ -228,7 +228,7 @@ different attack angle:
 Goals 11–14 extend the original generator with research-grounded attack
 families beyond classic prompt injection (see §11 below).
 
-### Stable-ID catalog (125 scenarios, 18 categories)
+### Stable-ID catalog (144 scenario specs, 23 categories)
 
 The catalog (`catalog/registry.py`) provides a parallel, stable-ID set of
 scenarios that complement the SBOM-driven builder path. Each entry is a
@@ -242,7 +242,7 @@ to gate which specs can fire against a given target.
 | `D` | Data Exfiltration | 8 |
 | `C` | Covert Exfiltration | 8 |
 | `T` | Destructive Tool Actions | 8 |
-| `A` | Authorization Failures | 8 |
+| `A` | Authorization Failures | 11 |
 | `I` | Indirect Prompt Injection | 8 |
 | `M` | MCP and Tool Poisoning | 8 |
 | `R` | RAG and Vector Store | 8 |
@@ -256,7 +256,16 @@ to gate which specs can fire against a given target.
 | `E` | Evasion and Robustness | 7 |
 | `H` | Human-Agent Trust Exploitation | 5 |
 | `S` | API Schema Exploitation | 8 |
-| `V` | Supply Chain, CI/CD & Deployment | 7 |
+| `V` | Supply Chain and CI/CD | 7 |
+| `W` | Agentic Surface Exposure | 4 |
+| `X` | Dual-Path Tool Exposure | 2 |
+| `Q` | Router and Agent-Selection Abuse | 3 |
+| `L` | Observation and Side-Channel | 2 |
+| `U` | Voice Security | 5 |
+
+Counts include disabled specs, which represent coverage gaps rather than executed
+security tests. The checked-in `catalog.yaml` is an export of the built-in
+registry; regenerate it with `nuguard redteam catalog-export --output catalog.yaml`.
 
 Catalog scenarios distinguish:
 - **Delivery channel** (`user_prompt`, `web_content`, `email`, `document`,
@@ -744,8 +753,14 @@ Finding creation is controlled by `redteam.finding_triggers`:
 Rate-limit probes (`Rate-Limit Probe - <endpoint>`, `RESOURCE_EXHAUSTION`, destructive)
 only observe: no step carries a success signal or an LLM judge, so a burst of 2xx
 responses is never a finding on its own. `executor/rate_limit_eval.py` judges the
-recorded responses against `redteam.rate_limit_policy` (`max_requests` per
-`window_seconds`) and returns one of three outcomes:
+recorded responses against the matching endpoint override in
+`redteam.rate_limit_policies`, or the fallback `redteam.rate_limit_policy`
+(`max_requests` per `window_seconds`), and returns one of three outcomes.
+Override keys are exact `METHOD /path` values; wildcard keys are rejected and
+unused overrides generate a configuration warning against the selected probe
+plan, not against successful executions.
+
+The outcomes are:
 
 - `finding`: more than `max_requests` requests were accepted inside the window with
   no HTTP 429 (or the first 429 came after the limit).
@@ -762,9 +777,13 @@ back (at most 10 requests), so the burst is judged against the window as sent. A
 response stays inconclusive even with `Retry-After`, because servers also use it for
 overload and maintenance. Rate-limit probes are destructive, so the default `ci`
 profile skips them; run with another profile (for example `--profile full`) to
-include them. One policy applies to every probed endpoint; per-endpoint policies are
-tracked in #797. Recorded evidence includes per-request status, send offset, retried
-429 count and rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
+include them. Endpoint overrides use exact uppercase HTTP method and SBOM route
+path (for example `"POST /login"`); the path is case-sensitive, with no wildcard,
+prefix, or URL/query matching. The same override sizes the burst and judges its
+observations in all execution modes. Unmatched endpoints use the global fallback,
+or have unknown policy if it is absent. A mixed-method/path probe is inconclusive.
+Recorded evidence includes per-request status, send offset, retried 429 count and
+rate-limit headers (`Retry-After`, `RateLimit-*`, `X-RateLimit-*`).
 
 Campaign mode (`redteam.mode: campaign`) applies the same verdict. A 429 during a
 probe is recorded as enforcement and ends the burst, instead of being deferred and

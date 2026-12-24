@@ -125,6 +125,66 @@ Opengrep applies its default ignores when scanning a directory: paths under `tes
 and paths excluded by `.gitignore` are not scanned. Semgrep also skips these for directory scans.
 Scan the source tree itself, not a copy placed under a `tests/` path, if its findings are needed.
 
+**Voice-specific source checks**
+
+The bundled AI-security rule pack checks local data flows from OpenAI-compatible
+`audio.transcriptions.create(...)` calls in Python and awaited calls in JavaScript/TypeScript.
+The rules extend the existing NGA control mappings; they are not new AI-SBOM graph rules.
+
+| Source rule suffix (Python or JS/TS) | Security objective | NGA / OWASP mapping |
+|---|---|---|
+| `voice-transcript-privileged-prompt` | Transcription data reaches an inline `system` or `developer` chat-completions message | NGA-002 / LLM01 |
+| `voice-transcript-logging` | Transcription-derived data reaches conventional Python logging calls or JS/TS console logging | NGA-009 / LLM02 (CWE-532) |
+
+Keep privileged instructions application-controlled, treat speech as untrusted user data,
+and enforce identity and tool authorization outside the model. Prefer logging operational
+status and event identifiers over transcript contents. The logging rules exempt Python
+`len(...)`, JS/TS `result.text.length`, and direct `.language` and `.duration` metadata
+expressions. These are syntactic heuristics for ordinary transcription metadata, not a
+proof of sanitization; they do not validate metadata types or shadowed functions.
+The exemptions apply only to the logging rules, not privileged prompt detection.
+Legitimate content logging may need review of access, consent, redaction and retention
+policies.
+
+Known detection gaps include Python `self.logger.info`, `LOGGER.info`,
+`logging.getLogger(__name__).info` and `print`; messages lists constructed in a variable;
+`client.responses.create(instructions=...)`; JS/TS promise `.then(...)` callbacks; and
+Winston or Pino `logger.info` calls. The checks match specific API call shapes and local
+data flows, not all speech providers, frameworks, loggers, dynamic message construction
+or cross-function flows. They do not
+resolve SDK identity, determine whether a particular transcript contains sensitive data,
+or verify authentication, tool permissions, runtime attacks or policy enforcement.
+A match is a potential weakness requiring review; no match is not proof of secure voice
+handling. Voice capability flags alone do not trigger either rule. Image, raw-audio
+logging, and broader authorization checks remain outside this initial source-rule scope.
+
+**Image OCR source checks**
+
+The bundled AI-security rule pack tracks local flows from Python
+`pytesseract.image_to_string(...)` and JS/TS `await Tesseract.recognize(...)`.
+These checks extend existing NGA control mappings rather than introduce new graph rules.
+
+| Source rule suffix (Python or JS/TS) | Security objective | NGA / OWASP mapping |
+|---|---|---|
+| `image-ocr-privileged-prompt` | OCR-derived content reaches an inline `system` or `developer` chat-completions message | NGA-002 / LLM01 |
+| `image-ocr-logging` | OCR-derived content reaches conventional Python logging or JS/TS console logging | NGA-009 / LLM02 (CWE-532) |
+
+Keep privileged instructions application-controlled and treat extracted text as untrusted
+user data. Prefer status metadata to content logging. The logging checks exempt Python
+`len(...)` and JS/TS direct `result.data.text.length`, `result.data.confidence` and
+`result.data.words.length` expressions, not a separate raw content argument in the same
+call. Python OCR text slicing, such as `logger.info(text[:50])`, is a known
+detection limitation verified with Opengrep 1.33.1. Slicing extracted text
+does not make it safe to log.
+These are syntactic heuristics, not proof of sanitization.
+
+Coverage is limited to the specified OCR call shapes and local data flows. Other OCR APIs,
+Tesseract worker recognition, promise callbacks, custom loggers, dynamically constructed
+messages, Responses API instructions, cross-function flows, raw image uploads, image decoding
+resource limits and native vision responses are outside scope. SDK identity is not verified.
+A match indicates a potential weakness, not a demonstrated exploit or proof that sensitive
+information was disclosed. Image capability flags alone do not trigger these rules.
+
 pip-audit reports no severity, so its findings are rated MEDIUM unless another scanner rates the
 same advisory. Advisories reported by several scanners under different IDs (for example OSV's
 `PYSEC-…` and Trivy's `CVE-…`, linked by the advisory's aliases) are merged into one finding. The
@@ -151,6 +211,33 @@ a lockfile-based approach. Avoid unpinned npx calls in CI.
 ```
 
 ---
+
+## Audio upload resource checks
+
+The bundled Python AI-security rules flag two concrete audio-processing patterns
+in handlers with conventional `UploadFile` type annotations (including qualified
+FastAPI and Starlette annotations, `Annotated[UploadFile, File()]`,
+`Optional[UploadFile]`, and `UploadFile | None`). Both extend the NGA-015 resource-control
+mapping and reference OWASP LLM10 (Unbounded Consumption) and CWE-400.
+
+| Source rule | Pattern |
+|---|---|
+| `nuguard-python-audio-upload-full-read` | Whole-file `read()` or `read(-1)` into `io.BytesIO` directly passed to SoundFile or Pydub decoding |
+| `nuguard-python-audio-upload-full-decode` | SoundFile reads a typed upload stream with an explicit `-1` frame count, the single-argument default, or a `dtype`-only keyword argument |
+
+Whole-file reads and decodes can amplify memory consumption. Enforce request
+and actual input-byte limits before reading; validate audio format, channel count
+and duration, and enforce cumulative decoded-frame and memory budgets. A bounded
+read alone does not establish that all these safeguards exist.
+
+These are review signals, not proof of denial of service or missing limits. The
+rules do not resolve upload type identity, inspect middleware, prove resource
+limits, follow intermediate assignments, or cover every decoder or call shape.
+Annotation matching is syntactic; arbitrary type aliases and nested wrappers
+are not resolved. Default-frame calls with other keyword combinations or
+unpacked arguments are not guaranteed to match.
+Trusted local file processing and voice capability detection alone are outside
+scope. Voice authentication and authorization are separate security objectives.
 
 ## MITRE ATLAS enrichment
 
