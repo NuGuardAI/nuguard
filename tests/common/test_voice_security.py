@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import io
-import struct
 import json
+import struct
 import sys
 import threading
 import wave
@@ -313,9 +313,7 @@ def test_unused_clients_not_constructed(monkeypatch) -> None:
     )
     client = MagicMock()
     monkeypatch.setattr("nuguard.common.multimodal_provider.LLMClient", client)
-    provider = MultimodalProvider.from_config(
-        config, include_image=False, include_evaluation=False
-    )
+    provider = MultimodalProvider.from_config(config, include_image=False, include_evaluation=False)
     assert provider.image_client is None
     assert provider.evaluation_client is None
     assert client.call_count == 1
@@ -364,16 +362,26 @@ async def test_loopback_pcm_transport_with_mocked_speech_provider(
     thread.start()
     try:
         for name in (
-            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-            "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
         ):
             monkeypatch.delenv(name, raising=False)
 
         if environment_proxy:
             proxy = f"http://127.0.0.1:{server.server_port}"
             for name in (
-                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
-                "http_proxy", "https_proxy", "all_proxy",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
             ):
                 monkeypatch.setenv(name, proxy)
             monkeypatch.setenv("NO_PROXY", "")
