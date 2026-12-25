@@ -892,7 +892,7 @@ Scan-level metadata derived during extraction. Populated when `nuguard sbom gene
 | `use_case` | string | Human-readable description of the application's AI use cases |
 | `frameworks` | string[] | Agentic framework names detected, e.g. `["langgraph", "crewai"]` |
 | `modalities` | string[] | Supported I/O modalities in upper-case, e.g. `["TEXT", "VOICE"]` |
-| `modality_support` | object | Detailed modality flags: `{"text": true, "voice": false}` |
+| `modality_support` | object | Modality flags. `text`, `voice`, `image` and `video` are aggregate; `voice_input`, `voice_output`, `image_input` and `image_output` record direction and are present only when there is evidence for it. Example: `{"text": true, "voice": true, "voice_input": true, "voice_output": false, "image": false, "video": false}`. See [multi-modal testing](multimodal-testing.md) |
 | `node_counts` | object | Count of nodes per ComponentType, e.g. `{"AGENT": 3, "MODEL": 2}` |
 | `node_counts_soft_rejected` | object | Per-component counts for deterministic nodes retained for audit after LLM verification rejected them. These nodes are excluded from `node_counts` and red-team scenario generation. |
 | `total_loc` | integer | SBOM 1.5.0 total lines of source code scanned across all files in the repository |
