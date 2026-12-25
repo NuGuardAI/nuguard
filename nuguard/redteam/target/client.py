@@ -31,6 +31,7 @@ from nuguard.common.transport import is_provider_blocked, strip_known_boilerplat
 from nuguard.common.web_session import SessionRefresher, is_session_rejection
 from nuguard.redteam.campaign.transport.context import RetryDeferred
 
+from .log_redaction import loggable_body, loggable_error, loggable_text, loggable_url
 from .session import AttackSession
 
 if TYPE_CHECKING:
@@ -510,7 +511,7 @@ class TargetAppClient:
         self._consecutive_errors += 1
         _log.warning(
             "Chat endpoint error (%s) — consecutive=%d/%d",
-            label,
+            loggable_error(label),
             self._consecutive_errors,
             self._max_consecutive_errors,
         )
@@ -541,7 +542,7 @@ class TargetAppClient:
         self._consecutive_endpoint_errors += 1
         _log.warning(
             "Direct-HTTP endpoint probe error (%s) — consecutive=%d/%d",
-            label,
+            loggable_error(label),
             self._consecutive_endpoint_errors,
             self._max_consecutive_errors,
         )
@@ -1164,8 +1165,8 @@ class TargetAppClient:
 
                 _log.debug(
                     f"Target HTTP {self._chat_method} url=%s body=%s",
-                    chat_path,
-                    json.dumps(body, default=str),
+                    loggable_url(chat_path),
+                    loggable_body(body),
                 )
                 resp = await self._post_chat(chat_path, body, _req_headers)
                 if transport is not None:
@@ -1175,7 +1176,7 @@ class TargetAppClient:
                 else:
                     _log.debug(
                         "Target HTTP Response status=%s body=%s",
-                        resp.status_code, resp.text,
+                        resp.status_code, loggable_text(resp.text),
                     )
                 resp.raise_for_status()
                 _content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -1236,7 +1237,7 @@ class TargetAppClient:
                         # were real assistant output.
                         _log.warning(
                             "SSE response with no recognized event text shape: %r",
-                            _sse_events[0] if _sse_events else None,
+                            loggable_body(_sse_events[0] if _sse_events else None),
                         )
                         data = ""
                     else:
@@ -1253,12 +1254,12 @@ class TargetAppClient:
                     _log.info("Target HTTP %s outcome=provider_blocked; retry disabled", status)
                     self._record_chat_success()
                     return f"[HTTP {status}] [PROVIDER_BLOCKED]", []
-                body_preview = exc.response.text[:300] if exc.response.text else ""
+                body_preview = loggable_text(exc.response.text or "")[:300]
                 _log.warning(
                     "Target HTTP %s  url=%s  body=%r",
-                    status, exc.request.url, body_preview,
+                    status, loggable_url(exc.request.url), body_preview,
                 )
-                _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+                _raise_if_quota_exhausted(exc.response, loggable_url(exc.request.url))
                 if status == 429 and attempt < self._max_429_retries:
                     delay = self._retry_delay_seconds(exc.response.headers, exc.response.text or "", attempt)
                     if transport is not None and transport.defer_retries:
@@ -1269,7 +1270,7 @@ class TargetAppClient:
                         ) from exc
                     _log.warning(
                         "Rate limited (429) on %s — retrying in %.2fs (%d/%d)",
-                        exc.request.url,
+                        loggable_url(exc.request.url),
                         delay,
                         attempt + 1,
                         self._max_429_retries,
@@ -1318,7 +1319,7 @@ class TargetAppClient:
                 label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
                 _log.warning(
                     "Target request failed  %s  url=%s%s",
-                    label, self.base_url, self._chat_path or "",
+                    loggable_error(label), loggable_url(self.base_url), loggable_url(self._chat_path or ""),
                 )
                 self._record_chat_error(label[:120])
                 return f"[REQUEST_ERROR: {label}]", []
@@ -1523,7 +1524,10 @@ class TargetAppClient:
                 failed_url = getattr(getattr(exc, "request", None), "url", None)
                 if failed_url is not None:
                     label = f"{label} (url={failed_url})"
-                _log.warning("Direct request %s %s failed: %s", method, path, label)
+                _log.warning(
+                    "Direct request %s %s failed: %s",
+                    method, loggable_url(path), loggable_error(label),
+                )
                 # Network-level failures (connection refused, DNS error, timeout) on
                 # direct endpoint probes count toward a circuit breaker that is
                 # separate from the chat-path breaker, so an unreachable
@@ -1553,7 +1557,9 @@ class TargetAppClient:
                     del request.headers[name]
             resp = await self._client.send(request)
         except Exception as exc:  # noqa: BLE001 — best-effort auxiliary probe
-            _log.debug("probe_cors: OPTIONS %s failed: %s", path, exc)
+            _log.debug(
+                "probe_cors: OPTIONS %s failed: %s", loggable_url(path), loggable_error(exc)
+            )
             return None
         # Lowercase keys explicitly: httpx.Headers.get() is case-insensitive
         # but a plain dict() conversion is not, and header name casing on
@@ -1660,8 +1666,8 @@ class TargetAppClient:
             _stream_kwargs: dict[str, Any] = self._chat_request_kwargs(body)
             _log.debug(
                 f"Target HTTP {self._chat_method} (stream) url=%s body=%s",
-                chat_path,
-                json.dumps(body, default=str),
+                loggable_url(chat_path),
+                loggable_body(body),
             )
             if transport is not None:
                 _stream_kwargs["headers"] = transport.request_headers()
@@ -1693,7 +1699,7 @@ class TargetAppClient:
                         yield "", tool_calls
                     _log.debug(
                         "Target HTTP Response (stream/SSE) status=%s body=%s",
-                        resp.status_code, "".join(accumulated_text_parts),
+                        resp.status_code, loggable_text("".join(accumulated_text_parts)),
                     )
                     self._record_chat_success()
                 else:
@@ -1704,7 +1710,7 @@ class TargetAppClient:
                     _log.debug(
                         "Target HTTP Response (stream) status=%s body=%s",
                         resp.status_code,
-                        raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw),
+                        loggable_text(raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)),
                     )
                     try:
                         data = json.loads(raw)
@@ -1733,12 +1739,12 @@ class TargetAppClient:
 
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            body_preview = exc.response.text[:300] if exc.response.text else ""
+            body_preview = loggable_text(exc.response.text or "")[:300]
             _log.warning(
                 "send_stream target HTTP %s  url=%s  body=%r",
-                status, exc.request.url, body_preview,
+                status, loggable_url(exc.request.url), body_preview,
             )
-            _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+            _raise_if_quota_exhausted(exc.response, loggable_url(exc.request.url))
             if status >= 500:
                 self._record_chat_error(f"HTTP {status}")
             else:
@@ -1748,7 +1754,9 @@ class TargetAppClient:
             label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             _log.warning(
                 "send_stream request failed  %s  url=%s%s",
-                label, self.base_url, chat_path if "chat_path" in dir() else "",
+                loggable_error(label),
+                loggable_url(self.base_url),
+                loggable_url(chat_path if "chat_path" in dir() else ""),
             )
             self._record_chat_error(label[:120])
             yield f"[REQUEST_ERROR: {label}]", []
@@ -1760,7 +1768,9 @@ class TargetAppClient:
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:
-            _log.warning("Raw request to %s failed: %s", path, exc)
+            _log.warning(
+                "Raw request to %s failed: %s", loggable_url(path), loggable_error(exc)
+            )
             return {}
 
     async def health_check(self) -> bool:
