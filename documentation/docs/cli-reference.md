@@ -215,7 +215,7 @@ Runs built-in graph and supply-chain checks alongside seven optional scanners. E
 | Scanner | Checks | Requires |
 |---|---|:---:|
 | **NGA** structural rules | AI-specific structural risks (NGA-001–030) | *(built in)* |
-| **Supply-chain** threat pack | Lifecycle scripts, CI/CD publish paths, AI-agent config poisoning (NGA-SC-001–027; also mapped to the OWASP Top 10 CI/CD Security Risks) | *(built in)* |
+| **Supply-chain** threat pack | Lifecycle scripts, CI/CD publish paths, AI-agent config poisoning (NGA-SC-001–029; also mapped to the OWASP Top 10 CI/CD Security Risks) | *(built in)* |
 | **OSV** | Dependency CVE lookup | *(built in)* |
 | **pip-audit** | Resolved Python dependency CVEs, including transitive packages, via OSV | `pip-audit` on PATH |
 | **Gitleaks** | Hardcoded secrets in source, with secret values redacted | `gitleaks` on PATH |
@@ -265,7 +265,7 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 | `--semgrep` / `--no-semgrep` | on | AI-security source rules via Opengrep (falls back to `semgrep` on PATH) |
 | `--semgrep-timeout` | `120` (sec) | Per-process timeout for Opengrep / Semgrep |
 | `--semgrep-total-timeout` | `300` (sec) | Total Opengrep / Semgrep budget across all paths |
-| `--supply-chain` / `--no-supply-chain` | on | Supply-chain threat pack (NGA-SC-001–027) |
+| `--supply-chain` / `--no-supply-chain` | on | Supply-chain threat pack (NGA-SC-001–029) |
 | `--supply-chain-profile` | `standard` | `ci` \| `standard` \| `full` — `full` adds git-history checks |
 | `--supply-chain-verify` | `off` | Artifact registry verification: `off` \| `warn` \| `fail` |
 | `--llm` | off | LLM enrichment in the ATLAS annotation pass |
