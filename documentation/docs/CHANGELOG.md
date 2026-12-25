@@ -18,6 +18,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Changed
 
+- **Attacker model refusals (#823):** When the red-team model refuses to write attack payloads, its refusal is no longer sent to the target as an attack. The scenario keeps its template payload, and one warning names the model and how many scenarios were affected. Clear the saved red-team prompt cache after upgrading, because it can still hold refusals from earlier runs.
+
 - **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.

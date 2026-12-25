@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
+import logging
 import os
 import random
 from collections.abc import AsyncGenerator
@@ -497,6 +498,16 @@ class LLMClient:
                                 _slots[0] += _p
                                 _slots[1] += _c
                     if chunk.choices:
+                        # A blocked or truncated reply otherwise looks like a
+                        # normal (possibly empty) completion to callers (#823).
+                        reason = getattr(chunk.choices[0], "finish_reason", None)
+                        if reason in ("content_filter", "length"):
+                            # "length" stays at INFO: some callers cap output on purpose.
+                            _log.log(
+                                logging.WARNING if reason == "content_filter" else logging.INFO,
+                                "LLM response incomplete (model=%s label=%s finish_reason=%s)",
+                                self.model, label or "-", reason,
+                            )
                         delta: str = chunk.choices[0].delta.content or ""
                         if delta:
                             _yielded_this_attempt = True
