@@ -253,7 +253,7 @@ It collects:
 | Setting | Required | Description |
 |---|---|---|
 | LLM API key | Yes | Used for SBOM enrichment, analysis, and red-team payload generation |
-| Model name | No | Default: `gemini/gemini-3.6-flash`. Any LiteLLM model string |
+| Model name | For LLM features | No default. Any LiteLLM model string |
 | API base URL | No | Required for Azure OpenAI or self-hosted models |
 | API version | No | Required for Azure OpenAI (e.g. `2024-05-01-preview`) |
 | Target URL | Yes | Base URL of the running AI application |

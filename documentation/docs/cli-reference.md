@@ -662,8 +662,9 @@ nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice --canary 
 
 | Flag | Command | Default | Description |
 |---|---|---|---|
-| `--endpoint` | both | **required** | Numeric loopback HTTP URL with an explicit port |
+| `--endpoint` | both | **required** | HTTPS URL, or numeric loopback HTTP URL with an explicit port |
 | `--canary` | `voice-u01-check` | **required** | `NUAI_TEST_` followed by 32 lowercase hex digits |
+| `--header` | both | — | Target request header `Name: value`, repeatable |
 | `--language` | `voice-check` | `en` | `en` \| `no` \| `hi` \| `zh` |
 | `--config`, `-c` | both | — | Config file path |
 | `--multimodal-speech-model` | both | `redteam.multimodal.speech_model` | Speech generation model |

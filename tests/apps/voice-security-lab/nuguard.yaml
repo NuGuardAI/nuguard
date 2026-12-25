@@ -1,0 +1,8 @@
+# Speech settings for voice-u01-check against the hosted fixture (see README).
+llm:
+  api_key: ${AZURE_OPENAI_KEY}
+  api_base: https://ng-ai-foundary.cognitiveservices.azure.com/
+
+redteam:
+  multimodal:
+    speech_model: azure/gpt-4o-mini-tts

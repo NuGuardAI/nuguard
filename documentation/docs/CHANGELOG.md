@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
+
 - **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
 
 - **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the local audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
@@ -21,6 +23,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
 
 ### Changed
+
+- **No default LLM model (breaking):** NuGuard no longer falls back to `gemini/gemini-3.6-flash` or `gpt-4o-mini`. If you use LLM features, set `llm.model` in `nuguard.yaml`, the `LITELLM_MODEL` environment variable, or `NUGUARD_LLM_MODEL` for SBOM library use. Without a model, LLM calls return template responses and log a warning, even when an API key is set.
 
 - **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
