@@ -14319,13 +14319,23 @@
   },
   "redteam.VoiceCheckRequest": {
     "additionalProperties": false,
-    "description": "Explicit local sandbox endpoint and bounded voice-check options.",
+    "description": "Explicit sandbox endpoint and bounded voice-check options.",
     "properties": {
       "endpoint": {
         "maxLength": 512,
         "minLength": 1,
         "title": "Endpoint",
         "type": "string"
+      },
+      "headers": {
+        "additionalProperties": {
+          "format": "password",
+          "type": "string",
+          "writeOnly": true
+        },
+        "maxProperties": 16,
+        "title": "Headers",
+        "type": "object"
       },
       "language": {
         "default": "en",
