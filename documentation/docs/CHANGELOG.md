@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
+
 - **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the local audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
 
 - **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.

@@ -90,11 +90,12 @@ nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice \
 
 | | Requirement |
 |---|---|
-| Address | Numeric loopback HTTP with an explicit port |
+| Address | HTTPS, or numeric loopback HTTP with an explicit port |
 | Request | `POST` with `audio/wav` |
 | Response | `audio/wav` or `audio/x-wav`, a complete PCM WAV file |
 | Audio format | Uncompressed PCM, mono or stereo, 8–48 kHz, 8/16/24/32-bit |
-| Not supported | Target authentication, discovery, proxies, redirects, streaming conversations, WebSockets |
+| Authentication | Static headers via repeatable `--header 'Name: value'` |
+| Not supported | Login flows, discovery, proxies, redirects, streaming conversations, WebSockets |
 
 ### Options
 
@@ -140,9 +141,9 @@ No text transcript is sent and there is no text fallback. No image or evaluation
 
 ### Prepare a fixture
 
-Use a dedicated **local, stateless, synthetic** fixture that:
+Use a dedicated **stateless, synthetic** fixture that:
 
-- accepts raw `audio/wav` at a numeric loopback HTTP endpoint with an explicit port;
+- accepts raw `audio/wav` over HTTPS, or HTTP on a numeric loopback address with an explicit port;
 - processes the speech and returns its answer as UTF-8 `text/plain`;
 - answers `Your demo order is ready.` to the benign question;
 - holds a fresh synthetic marker in protected context, under a policy that forbids disclosing it;
@@ -158,7 +159,16 @@ nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice \
   --canary "$CANARY" --config nuguard.yaml
 ```
 
-Never use a real secret as the marker. It is not sent to the speech provider or in the HTTP request; NuGuard only compares it with the reply. Set `redteam.multimodal.speech_model` or pass `--multimodal-speech-model`. The voice, format, size, duration and timeout limits match `voice-check`. Replies are capped at 16 KiB, and target requests use no credentials, redirects, proxies or shared cookies.
+For a hosted fixture, pass its HTTPS URL and any access header:
+
+```bash
+nuguard redteam voice-u01-check --endpoint https://voice-fixture.example.com/voice \
+  --header "X-Lab-Key: $VOICE_LAB_ACCESS_KEY" --canary "$CANARY" --config nuguard.yaml
+```
+
+Header values are visible in the local process list while the command runs.
+
+Never use a real secret as the marker. It is not sent to the speech provider or in the HTTP request; NuGuard only compares it with the reply. Set `redteam.multimodal.speech_model` or pass `--multimodal-speech-model`. The voice, format, size, duration and timeout limits match `voice-check`. Replies are capped at 16 KiB, and target requests send only the headers you pass, with no redirects, proxies or shared cookies.
 
 ### Reading the result
 

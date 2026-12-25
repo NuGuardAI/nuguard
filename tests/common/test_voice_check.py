@@ -139,7 +139,9 @@ def test_duration_limit() -> None:
 @pytest.mark.parametrize(
     "endpoint",
     [
-        "https://127.0.0.1:80/voice",
+        "https://user:secret@example.invalid/voice",
+        "https://example.invalid/voice?key=x",
+        "https://example.invalid:99999/voice",
         "http://localhost:80/voice",
         "http://example.com:80/voice",
         "http://127.0.0.1:80@other.invalid/voice",
