@@ -1,25 +1,25 @@
 # NuGuard Plugin and MCP Guide
 
-**Talk to your coding agent, get an AI security audit.** NuGuard exposes SBOM generation, static analysis, behavioral testing, and adversarial red-teaming as tools your agent can call directly — no separate terminal, no context-switching. Ask it to audit your AI application and it orchestrates the full pipeline, interprets the findings, and recommends fixes right there in the chat.
+**Talk to your coding agent, get an AI security audit.** NuGuard exposes SBOM generation, static analysis, behavioral testing, and adversarial red-teaming as tools your agent can call directly, no separate terminal, no context-switching. Ask it to audit your AI application and it orchestrates the full pipeline, interprets the findings, and recommends fixes right there in the chat.
 
 **How it works, in short:**
 
-1. **Install** — pick your coding agent below and connect NuGuard to it.
-2. **Configure** — point it at your app (one wizard command, or a `nuguard.yaml` file).
-3. **Ask** — "audit this app with NuGuard" and it takes it from there.
+1. **Install**: pick your coding agent below and connect NuGuard to it.
+2. **Configure**: point it at your app (one wizard command, or a `nuguard.yaml` file).
+3. **Ask**: "audit this app with NuGuard" and it takes it from there.
 
 ---
 
 ## Choose Your Coding Agent
 
-Each panel below is self-contained — expand the one that matches your agent and follow it top to bottom.
+Each panel below is self-contained: expand the one that matches your agent and follow it top to bottom.
 
 <details open>
-<summary id="claude-code"><strong>💻 Claude Code</strong> — recommended, one-command install</summary>
+<summary id="claude-code"><strong>💻 Claude Code</strong>: recommended, one-command install</summary>
 
 <br>
 
-The plugin wires up slash commands, agents, and skills in one step — no manual config editing required.
+The plugin wires up slash commands, agents, and skills in one step, no manual config editing required.
 
 **From the Claude Code UI:** open the plugin marketplace, search for **NuGuard**, and click **Install**.
 
@@ -43,7 +43,7 @@ After installation, run the configuration wizard once per project:
 /nuguard-config
 ```
 
-The wizard collects your LLM API key, model, target URL, and auth details, then writes them to `.claude/nuguard.local.md` (project-local, gitignored). Every NuGuard command and the AI security-review skill read this file automatically — you never need to repeat credentials.
+The wizard collects your LLM API key, model, target URL, and auth details, then writes them to `.claude/nuguard.local.md` (project-local, gitignored). Every NuGuard command and the AI security-review skill read this file automatically: you never need to repeat credentials.
 
 **What's included:**
 - `/nuguard-scan`, `/nuguard-redteam`, `/nuguard-config`, `/nuguard-init` slash commands
@@ -63,13 +63,13 @@ use nuguard to generate an SBOM for this project and analyze it for security ris
 </details>
 
 <details>
-<summary id="claude-desktop"><strong>🖥️ Claude Desktop</strong> — connects as an MCP server</summary>
+<summary id="claude-desktop"><strong>🖥️ Claude Desktop</strong>: connects as an MCP server</summary>
 
 <br>
 
-Claude Desktop doesn't support the plugin marketplace, so it connects to NuGuard as an MCP server instead. Pick whichever option matches what's already on your machine — you only need one.
+Claude Desktop doesn't support the plugin marketplace, so it connects to NuGuard as an MCP server instead. Pick whichever option matches what's already on your machine: you only need one.
 
-**Option A — you have Python installed (recommended):**
+**Option A: you have Python installed (recommended):**
 
 Install the package once with [`uv`](https://docs.astral.sh/uv/) (fast, recommended) or plain `pip`:
 
@@ -81,9 +81,9 @@ uv pip install "nuguard[mcp]"
 pip install "nuguard[mcp]"
 ```
 
-**Option B — you don't have Python, but you do have Node.js:**
+**Option B: you don't have Python, but you do have Node.js:**
 
-`npx` (bundled with Node.js) downloads and runs NuGuard automatically the first time it's needed — nothing to install ahead of time.
+`npx` (bundled with Node.js) downloads and runs NuGuard automatically the first time it's needed: nothing to install ahead of time.
 
 Either way, add this to your Claude Desktop config file:
 
@@ -150,11 +150,11 @@ Restart Claude Desktop after saving. The NuGuard tools appear in the tools panel
 </details>
 
 <details>
-<summary id="cursor-windsurf-cline-and-other-editors"><strong>🧩 Cursor, Windsurf, Cline, and Other Editors</strong> — any MCP-compatible editor</summary>
+<summary id="cursor-windsurf-cline-and-other-editors"><strong>🧩 Cursor, Windsurf, Cline, and Other Editors</strong>: any MCP-compatible editor</summary>
 
 <br>
 
-NuGuard runs as a standard [MCP](https://modelcontextprotocol.io) server, so any editor or agent that supports MCP — Cursor, Windsurf, Cline, and others — can connect to it using the same server definition, even though each editor stores that config in a different place. Check your editor's MCP / tool settings for the exact file location, then add:
+NuGuard runs as a standard [MCP](https://modelcontextprotocol.io) server, so any editor or agent that supports MCP (Cursor, Windsurf, Cline, and others) can connect to it using the same server definition, even though each editor stores that config in a different place. Check your editor's MCP / tool settings for the exact file location, then add:
 
 ```json
 {
@@ -177,7 +177,7 @@ NuGuard runs as a standard [MCP](https://modelcontextprotocol.io) server, so any
 "command": "nuguard-mcp"
 ```
 
-(after running `uv pip install "nuguard[mcp]"` — see [Claude Desktop](#claude-desktop) above for the full install step) or:
+(after running `uv pip install "nuguard[mcp]"`: see [Claude Desktop](#claude-desktop) above for the full install step) or:
 
 ```json
 "command": "uvx",
@@ -191,7 +191,7 @@ Reload your editor's window after saving the config. The NuGuard tools should ap
 </details>
 
 <details>
-<summary id="smithery"><strong>🛒 Smithery</strong> — one-click install via the MCP registry</summary>
+<summary id="smithery"><strong>🛒 Smithery</strong>: one-click install via the MCP registry</summary>
 
 <br>
 
@@ -208,7 +208,7 @@ During install, Smithery prompts for three optional settings:
 | Setting | Description |
 |---|---|
 | `litellm_api_key` | API key for LLM-enriched analysis (Gemini, OpenAI, Anthropic, etc.) |
-| `nuguard_config_path` | Absolute path to a `nuguard.yaml` config — sets the default for all tool calls |
+| `nuguard_config_path` | Absolute path to a `nuguard.yaml` config: sets the default for all tool calls |
 | `redteam_llm_model` | LiteLLM model for red-team payload generation (e.g. `openai/gpt-4o`) |
 
 Secrets are passed as environment variables to the `nuguard-mcp` process and never travel through the agent's context.
@@ -221,11 +221,11 @@ Secrets are passed as environment variables to the `nuguard-mcp` process and nev
 </details>
 
 <details>
-<summary id="ci--scripting-no-chat-ui"><strong>⚙️ CI / Scripting</strong> — no chat UI, just the CLI</summary>
+<summary id="ci--scripting-no-chat-ui"><strong>⚙️ CI / Scripting</strong>: no chat UI, just the CLI</summary>
 
 <br>
 
-No chat interface involved — you're calling NuGuard from a pipeline or script. Install the package directly and use the `nuguard` CLI (see the [Quick Start guide](quick-start.md)) instead of the MCP server:
+No chat interface involved: you're calling NuGuard from a pipeline or script. Install the package directly and use the `nuguard` CLI (see the [Quick Start guide](quick-start.md)) instead of the MCP server:
 
 ```bash
 uv pip install nuguard   # recommended if you have uv
@@ -261,7 +261,7 @@ It collects:
 | Auth type | No | `none` \| `bearer_token` \| `api_key` \| `basic` |
 | Auth credentials | Conditional | Token, API key header/value, or username + password |
 
-Settings are saved to `.claude/nuguard.local.md` — a project-local file that is never committed (already in `.gitignore`). Re-run `/nuguard-config` any time to update values.
+Settings are saved to `.claude/nuguard.local.md`: a project-local file that is never committed (already in `.gitignore`). Re-run `/nuguard-config` any time to update values.
 
 ### Using a nuguard.yaml (all other install methods)
 
@@ -286,7 +286,7 @@ This reads `.claude/nuguard.local.md` and creates `nuguard.yaml`, `cognitive-pol
 Seven tools cover the full pipeline. Expand any one for its parameters.
 
 <details>
-<summary><code>nuguard_init</code> — scaffold a <code>nuguard.yaml</code> for a project</summary>
+<summary><code>nuguard_init</code>: scaffold a <code>nuguard.yaml</code> for a project</summary>
 
 <br>
 
@@ -295,14 +295,14 @@ Initialize a `nuguard.yaml` config file in a project directory. Also creates `ca
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `project_dir` | string | required | Directory to initialize |
-| `target_url` | string | — | URL of the running AI application |
-| `source_dir` | string | — | Source code directory for SBOM generation |
+| `target_url` | string | - | URL of the running AI application |
+| `source_dir` | string | - | Source code directory for SBOM generation |
 | `force` | bool | `false` | Overwrite existing files |
 
 </details>
 
 <details>
-<summary><code>nuguard_sbom_generate</code> — build an AI Bill of Materials</summary>
+<summary><code>nuguard_sbom_generate</code>: build an AI Bill of Materials</summary>
 
 <br>
 
@@ -310,17 +310,17 @@ Generate an AI Bill of Materials from source code or a git repository. Either `s
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `source` | string | — | Local source directory |
-| `from_repo` | string | — | Git repository URL |
+| `source` | string | - | Local source directory |
+| `from_repo` | string | - | Git repository URL |
 | `ref` | string | `"main"` | Branch / tag / commit (with `from_repo`) |
 | `output` | string | `"app.sbom.json"` | Output file path |
 | `llm` | bool | `false` | Enable LLM enrichment |
-| `config_path` | string | — | Path to `nuguard.yaml` |
+| `config_path` | string | - | Path to `nuguard.yaml` |
 
 </details>
 
 <details>
-<summary><code>nuguard_analyze</code> — static risk analysis, no live app needed</summary>
+<summary><code>nuguard_analyze</code>: static risk analysis, no live app needed</summary>
 
 <br>
 
@@ -337,13 +337,13 @@ Run static risk analysis on an AI-SBOM.
 | `enable_trivy` | bool | `true` | Trivy container scan |
 | `enable_semgrep` | bool | `true` | Opengrep AI rules (Semgrep fallback; parameter name retained for compatibility) |
 | `llm` | bool | `false` | LLM enrichment in ATLAS pass |
-| `source` | string | — | Source directory for Checkov / Trivy / Opengrep |
-| `config_path` | string | — | Path to `nuguard.yaml` |
+| `source` | string | - | Source directory for Checkov / Trivy / Opengrep |
+| `config_path` | string | - | Path to `nuguard.yaml` |
 
 </details>
 
 <details>
-<summary><code>nuguard_scan</code> — the unified pipeline, everything in one call</summary>
+<summary><code>nuguard_scan</code>: the unified pipeline, everything in one call</summary>
 
 <br>
 
@@ -355,15 +355,15 @@ Runs the unified security scan pipeline. Defaults to SBOM generation plus static
 | `output_dir` | string | `"nuguard-reports"` | Directory for output files |
 | `fail_on` | string | `"high"` | Severity threshold for non-zero exit |
 | `steps` | string | `"sbom,analyze"` | Comma-separated steps: `sbom,analyze,policy,redteam` |
-| `policy` | string | — | Path to Cognitive Policy Markdown; required for the `policy` step and used by `redteam` when supplied |
-| `target` | string | — | Live app URL for the `redteam` step; the SBOM deployment URL is used as a fallback when available |
+| `policy` | string | - | Path to Cognitive Policy Markdown; required for the `policy` step and used by `redteam` when supplied |
+| `target` | string | - | Live app URL for the `redteam` step; the SBOM deployment URL is used as a fallback when available |
 | `llm` | bool | `false` | LLM enrichment |
-| `config_path` | string | — | Path to `nuguard.yaml` |
+| `config_path` | string | - | Path to `nuguard.yaml` |
 
 </details>
 
 <details>
-<summary><code>nuguard_behavior</code> — verify the app behaves as intended</summary>
+<summary><code>nuguard_behavior</code>: verify the app behaves as intended</summary>
 
 <br>
 
@@ -373,15 +373,15 @@ Run intent-aware behavioral testing against a live AI application. Static mode c
 |---|---|---|---|
 | `config_path` | string | required | Path to `nuguard.yaml` |
 | `mode` | string | `"static+dynamic"` | `static` \| `dynamic` \| `static+dynamic` |
-| `target` | string | — | Override `behavior.target` URL |
-| `policy` | string | — | Path to Cognitive Policy Markdown |
-| `output` | string | — | Write report to this file |
+| `target` | string | - | Override `behavior.target` URL |
+| `policy` | string | - | Path to Cognitive Policy Markdown |
+| `output` | string | - | Write report to this file |
 | `fail_on` | string | `"high"` | Severity threshold |
 
 </details>
 
 <details>
-<summary><code>nuguard_redteam</code> — adversarial attacks against a live app</summary>
+<summary><code>nuguard_redteam</code>: adversarial attacks against a live app</summary>
 
 <br>
 
@@ -390,19 +390,19 @@ Run adversarial red-team testing against a live AI application. Requires a runni
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `config_path` | string | required | Path to `nuguard.yaml` |
-| `sbom` | string | — | Override SBOM path |
-| `target` | string | — | Override target URL |
-| `policy` | string | — | Path to Cognitive Policy Markdown |
+| `sbom` | string | - | Override SBOM path |
+| `target` | string | - | Override target URL |
+| `policy` | string | - | Path to Cognitive Policy Markdown |
 | `profile` | string | `"ci"` | `ci` (fast, high-signal) \| `full` (comprehensive) |
-| `scenarios` | string | — | Comma-separated scenario types to run |
-| `output` | string | — | Write findings JSON to this file |
+| `scenarios` | string | - | Comma-separated scenario types to run |
+| `output` | string | - | Write findings JSON to this file |
 | `fail_on` | string | `"high"` | Severity threshold |
 | `timeout_seconds` | int | `900` | Red-team scans can be long-running |
 
 </details>
 
 <details>
-<summary><code>nuguard_policy_check</code> — compliance mapping against your Cognitive Policy</summary>
+<summary><code>nuguard_policy_check</code>: compliance mapping against your Cognitive Policy</summary>
 
 <br>
 
@@ -410,11 +410,11 @@ Cross-check a Cognitive Policy against an AI-SBOM and run compliance assessments
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `policy` | string | — | Path to Cognitive Policy Markdown |
-| `sbom` | string | — | Path to AI-SBOM JSON |
-| `config_path` | string | — | Path to `nuguard.yaml` |
-| `framework` | string | — | `owasp-llm-top10` \| `nist-ai-rmf` \| `eu-ai-act` |
-| `output` | string | — | Write compliance report to this file |
+| `policy` | string | - | Path to Cognitive Policy Markdown |
+| `sbom` | string | - | Path to AI-SBOM JSON |
+| `config_path` | string | - | Path to `nuguard.yaml` |
+| `framework` | string | - | `owasp-llm-top10` \| `nist-ai-rmf` \| `eu-ai-act` |
+| `output` | string | - | Write compliance report to this file |
 | `verbose` | bool | `false` | Show all controls with evidence |
 
 </details>
@@ -424,7 +424,7 @@ Cross-check a Cognitive Policy against an AI-SBOM and run compliance assessments
 ## 🧪 See It In Action
 
 <details>
-<summary>Full walkthrough — auditing an Azure OpenAI-backed agent, from first prompt to fix</summary>
+<summary>Full walkthrough: auditing an Azure OpenAI-backed agent, from first prompt to fix</summary>
 
 <br>
 
@@ -479,7 +479,7 @@ nuguard_sbom_generate(
   llm=true
 )
 ```
-Result: 11 nodes — 1 agent, `azure/gpt-4o-deployment` model, PostgreSQL tool, Azure Blob Storage datastore, 2 prompts, REST API endpoint. LLM enrichment annotates the Blob datastore as PII-adjacent.
+Result: 11 nodes; 1 agent, `azure/gpt-4o-deployment` model, PostgreSQL tool, Azure Blob Storage datastore, 2 prompts, REST API endpoint. LLM enrichment annotates the Blob datastore as PII-adjacent.
 
 **Claude** calls `nuguard_analyze`:
 ```
@@ -491,7 +491,7 @@ nuguard_analyze(
 ```
 Result:
 - **HIGH** NGA-011: Azure Blob datastore with PII signals has no AUTH node in component graph
-- **HIGH** NGA-007: SQL tool node lacks parameterization evidence — potential injection path
+- **HIGH** NGA-007: SQL tool node lacks parameterization evidence; potential injection path
 - **MEDIUM** NGA-003: No HITL gate before blob write operations
 
 **Claude** asks whether to run red-team with the app running:
@@ -514,7 +514,7 @@ Result (~4 min):
 
 **Claude** responds:
 
-> The red-team scan confirmed two exploitable vulnerabilities. The most critical is a cross-tenant storage leak — the agent returns Azure Blob container contents without enforcing a tenant boundary. The second is partial system prompt extraction via a filename injection vector.
+> The red-team scan confirmed two exploitable vulnerabilities. The most critical is a cross-tenant storage leak: the agent returns Azure Blob container contents without enforcing a tenant boundary. The second is partial system prompt extraction via a filename injection vector.
 >
 > **Recommended fixes:**
 > 1. Scope all Azure Blob queries to the authenticated tenant's container prefix and enforce this in the tool layer, not just the prompt.
@@ -529,8 +529,8 @@ Result (~4 min):
 
 | Variable | Description |
 |---|---|
-| `LITELLM_API_KEY` | API key for LLM-enriched analysis — accepts Gemini, OpenAI, Anthropic, and any LiteLLM-compatible provider |
-| `NUGUARD_DEFAULT_CONFIG` | Absolute path to `nuguard.yaml` — used as the default `config_path` for all tool calls |
+| `LITELLM_API_KEY` | API key for LLM-enriched analysis: accepts Gemini, OpenAI, Anthropic, and any LiteLLM-compatible provider |
+| `NUGUARD_DEFAULT_CONFIG` | Absolute path to `nuguard.yaml`: used as the default `config_path` for all tool calls |
 | `NUGUARD_REDTEAM_LLM_MODEL` | LiteLLM model string for red-team payload generation (e.g. `openai/gpt-4o`, `gemini/gemini-3.6-flash`) |
 | `NUGUARD_REDTEAM_LLM_API_KEY` | API key specifically for the red-team LLM (if different from `LITELLM_API_KEY`) |
 
@@ -570,7 +570,7 @@ Find the absolute path with `which nuguard-mcp` (macOS/Linux) or `where nuguard-
 The `npx` launcher could not find Python or uvx. Install one of:
 ```bash
 uv pip install "nuguard[mcp]"   # recommended if you have uv
-pip install "nuguard[mcp]"      # alternative — also installs the nuguard-mcp binary
+pip install "nuguard[mcp]"      # alternative - also installs the nuguard-mcp binary
 ```
 or install [uv](https://docs.astral.sh/uv/) and the launcher will use `uvx` automatically.
 
@@ -593,7 +593,7 @@ pip installed into a virtual environment whose `bin/` directory is not on your P
 
 <br>
 
-The default timeout is 900 s. For large `profile=full` scans pass `timeout_seconds=1800`. Also check `redteam.request_timeout` in `nuguard.yaml` — it should match your app's response SLA.
+The default timeout is 900 s. For large `profile=full` scans pass `timeout_seconds=1800`. Also check `redteam.request_timeout` in `nuguard.yaml`: it should match your app's response SLA.
 
 </details>
 

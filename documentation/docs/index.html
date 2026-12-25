@@ -18,31 +18,29 @@
       gtag("config", "G-W0YCF4LTEJ");
     </script>
     <!-- Primary SEO -->
-    <title>
-      NuGuard — AI Application Security | SBOM · Analysis · Red-Team · Pentest
-    </title>
+    <title>NuGuard: Open Source AI Application Security Testing</title>
     <meta
       name="description"
-      content="NuGuard is an open-source security suite for agentic AI applications: AI-SBOM generation, static analysis, policy enforcement, behavior testing, red-teaming, and authorized web pentesting. LLM-optional core. Apache-2.0."
+      content="NuGuard is an open-source tool that tests AI applications before release: AI-SBOM, static analysis, behavior testing, red teaming and pentesting."
     />
     <meta
       name="keywords"
       content="AI security, agentic AI security, AI SBOM, AI Bill of Materials, LLM security, red team AI, prompt injection testing, OWASP LLM Top 10, NIST AI RMF, EU AI Act, AI governance, CycloneDX, SARIF, SPDX, MCP security, LangChain security, open source AI security, AI vulnerability scanning, AI compliance, AI Governance, CISO AI, CTO AI security"
     />
     <meta name="author" content="NuGuard AI" />
-    <link rel="canonical" href="https://nuguard.ai/" />
+    <link rel="canonical" href="https://nuguard.ai/docs" />
     <link rel="alternate" type="text/plain" title="LLMs.txt" href="llms.txt" />
 
     <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://nuguard.ai/" />
+    <meta property="og:url" content="https://nuguard.ai/docs" />
     <meta
       property="og:title"
-      content="NuGuard — AI Application Security Suite"
+      content="NuGuard: Open Source AI Application Security Testing"
     />
     <meta
       property="og:description"
-      content="End-to-end safety and security for agentic AI applications: AI-SBOM generation, static analysis, policy enforcement, behavior testing, red-teaming, and authorized web pentesting."
+      content="NuGuard is an open-source tool that tests AI applications before release: AI-SBOM, static analysis, behavior testing, red teaming and pentesting."
     />
     <meta property="og:image" content="https://nuguard.ai/nuguard-logo.png" />
     <meta property="og:image:width" content="152" />
@@ -54,11 +52,11 @@
     <meta name="twitter:site" content="@nuguardai" />
     <meta
       name="twitter:title"
-      content="NuGuard — AI Application Security Suite"
+      content="NuGuard: Open Source AI Application Security Testing"
     />
     <meta
       name="twitter:description"
-      content="AI-SBOM · Static Analysis · Policy · Behavior · Red-Team · Pentest — one open-source security suite with an LLM-optional core."
+      content="NuGuard is an open-source tool that tests AI applications before release: AI-SBOM, static analysis, behavior testing, red teaming and pentesting."
     />
     <meta name="twitter:image" content="https://nuguard.ai/nuguard-logo.png" />
 
@@ -70,7 +68,7 @@
         "name": "NuGuard",
         "alternateName": "AI Application Security Suite by NuGuard AI",
         "url": "https://nuguard.ai/",
-        "description": "Open-source security for agentic AI applications: AI-SBOM generation, static analysis, cognitive policy enforcement, behavior testing, red-teaming, and explicitly authorized web pentesting.",
+        "description": "NuGuard is an open-source tool that tests AI applications before release: AI-SBOM, static analysis, behavior testing, red teaming and pentesting.",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, macOS, Windows",
         "offers": {
@@ -123,6 +121,46 @@
     </noscript>
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
     <link rel="apple-touch-icon" href="favicon.ico" />
+      <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does NuGuard do?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "NuGuard tests AI applications for security problems before release. It lists the parts of an application in an AI-SBOM, analyzes them for risks, and tests a running sandbox against your behavior policy and with red-team scenarios."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is NuGuard open source?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. The command-line tool and Python library are open source under the Apache-2.0 license."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Do I need a running application to use NuGuard?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not to start. AI-SBOM generation and static analysis work from source code. Behavior testing, red teaming and pentesting need a running target that you are authorized to test."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does NuGuard block prompt injection at runtime?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. NuGuard tests before release. It does not block requests in production, though its remediation plans recommend guardrails."
+      }
+    }
+  ]
+}
+    </script>
   </head>
 
   <body>
@@ -936,6 +974,27 @@ nuguard scan --source . \
                   <use href="#i-arrow" /></svg
               ></a>
             </article>
+          </div>
+        </div>
+      </section>
+      <section class="faq section" id="faq" aria-labelledby="faq-heading">
+        <div class="shell">
+          <h2 id="faq-heading">Common questions</h2>
+          <div class="faq-item">
+            <h3>What does NuGuard do?</h3>
+            <p>NuGuard tests AI applications for security problems before release. It lists the parts of an application in an AI-SBOM, analyzes them for risks, and tests a running sandbox against your behavior policy and with red-team scenarios.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Is NuGuard open source?</h3>
+            <p>Yes. The command-line tool and Python library are open source under the Apache-2.0 license.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Do I need a running application to use NuGuard?</h3>
+            <p>Not to start. AI-SBOM generation and static analysis work from source code. Behavior testing, red teaming and pentesting need a running target that you are authorized to test.</p>
+          </div>
+          <div class="faq-item">
+            <h3>Does NuGuard block prompt injection at runtime?</h3>
+            <p>No. NuGuard tests before release. It does not block requests in production, though its remediation plans recommend guardrails.</p>
           </div>
         </div>
       </section>

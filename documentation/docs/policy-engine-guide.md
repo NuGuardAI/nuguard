@@ -273,3 +273,17 @@ Related docs:
 - [docs/cli-reference.md](cli-reference.md)
 - [docs/troubleshooting.md](troubleshooting.md)
 - [docs/sbom-schema.md](sbom-schema.md)
+
+## Common questions
+
+### What is a Cognitive Policy?
+
+A Cognitive Policy is a Markdown file that states what an AI application is meant to do: allowed topics, restricted actions, human approval triggers and data classification. NuGuard uses it to decide whether behavior stays within intent.
+
+### What is the difference between AI guardrails and pre-release testing?
+
+Guardrails filter or block requests while the application runs. Pre-release testing checks, before users arrive, whether the application and its guardrails behave as the policy says. NuGuard does the testing.
+
+### Does a NuGuard report certify compliance?
+
+No. NuGuard runs compliance checks and maps security findings to frameworks such as OWASP and MITRE ATLAS. It does not certify compliance.

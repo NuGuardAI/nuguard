@@ -2,7 +2,7 @@
 
 NuGuard ships a Typer-based CLI covering the full AI application security pipeline: SBOM generation, static analysis, policy compliance, behavioral testing, and dynamic red-team testing.
 
-Every command accepts `--help` for its live, in-terminal flag list — this doc is the browsable version, kept in sync with the source.
+Every command accepts `--help` for its live, in-terminal flag list: this doc is the browsable version, kept in sync with the source.
 
 **Severity legend**, used throughout this doc and in NuGuard's own terminal output:
 
@@ -20,7 +20,7 @@ Jump straight to a command. Grouped by what you're trying to do.
 |---|---|---|
 | 🧱 | [`nuguard init`](#nuguard-init) | Scaffold a `nuguard.yaml` with auto-detected defaults |
 | 📦 | [`nuguard sbom`](#nuguard-sbom) | Generate, validate, and export an AI-SBOM |
-| 🔍 | [`nuguard analyze`](#nuguard-analyze) | Static risk analysis from an AI-SBOM — no running app needed |
+| 🔍 | [`nuguard analyze`](#nuguard-analyze) | Static risk analysis from an AI-SBOM, no running app needed |
 | 🔁 | [`nuguard scan`](#nuguard-scan) | Unified pipeline: SBOM → analyze, with optional policy/redteam |
 
 **📜 Policy & Compliance**
@@ -42,7 +42,7 @@ Jump straight to a command. Grouped by what you're trying to do.
 ---
 
 <details open>
-<summary id="nuguard-init">🧱 <strong><code>nuguard init</code></strong> — scaffold a nuguard.yaml</summary>
+<summary id="nuguard-init">🧱 <strong><code>nuguard init</code></strong>: scaffold a nuguard.yaml</summary>
 
 <br>
 
@@ -61,18 +61,18 @@ nuguard init --target http://localhost:8080 --llm   # LLM-drafted cognitive poli
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `--path` | `-p` | `./nuguard.yaml` | Output path for `nuguard.yaml`. Accepts a file path or a directory (writes `nuguard.yaml` inside it) |
-| `--target` | `-t` | `http://localhost:8080` | URL of the running AI application — sets `target.url` |
-| `--source` | `-s` | `./` | Source code directory for SBOM generation — sets `source:` in the config |
+| `--target` | `-t` | `http://localhost:8080` | URL of the running AI application: sets `target.url` |
+| `--source` | `-s` | `./` | Source code directory for SBOM generation: sets `source:` in the config |
 | `--force` | `-f` | `false` | Overwrite files that already exist |
-| `--llm` / `--no-llm` | — | `false` | Use an LLM to draft `cognitive-policy.md` with concise, app-specific defaults (5–6 allowed and restricted topics each). Requires `LITELLM_API_KEY`. Without this flag a blank template is written instead |
-| `--dir` | `-d` | — | *(Legacy, hidden)* Directory to write all starter files into. Prefer `--path` |
+| `--llm` / `--no-llm` | - | `false` | Use an LLM to draft `cognitive-policy.md` with concise, app-specific defaults (5–6 allowed and restricted topics each). Requires `LITELLM_API_KEY`. Without this flag a blank template is written instead |
+| `--dir` | `-d` | - | *(Legacy, hidden)* Directory to write all starter files into. Prefer `--path` |
 
 > ✨ **Auto-detection:** if an existing SBOM (`*.sbom.json`), policy (`cognitive-policy.md`, `cognitive_policy.md`, `policy.md`, `nuguard-policy.md`), or canary (`canary.json`) is found in the target directory, the generated `nuguard.yaml` pre-fills those paths and the post-init "Next steps" list skips the corresponding steps.
 
 </details>
 
 <details>
-<summary id="nuguard-sbom">📦 <strong><code>nuguard sbom</code></strong> — generate, validate, and export an AI-SBOM</summary>
+<summary id="nuguard-sbom">📦 <strong><code>nuguard sbom</code></strong>: generate, validate, and export an AI-SBOM</summary>
 
 <br>
 
@@ -100,16 +100,16 @@ nuguard sbom generate --source . --llm --format cyclonedx
 
 | Flag | Default | Description |
 |---|---|---|
-| `--source`, `-s` | — | Local source directory to scan |
-| `--from-repo` | — | Remote Git URL to clone and scan |
+| `--source`, `-s` | - | Local source directory to scan |
+| `--from-repo` | - | Remote Git URL to clone and scan |
 | `--ref` | `main` | Branch, tag, or commit for `--from-repo` |
 | `--token` | `$GH_TOKEN` / `$GITHUB_TOKEN` | GitHub token for private repos |
 | `--output`, `-o` | `app.sbom.json` | Output file |
 | `--llm` / `--no-llm` | off | Enable LLM enrichment of SBOM nodes |
 | `--llm-concurrency` | `sbom_generation.llm_concurrency` | Maximum in-flight LLM calls during enrichment |
 | `--scan-images` / `--no-scan-images` | off | Run `syft` on pulled base images to record their real OS and installed packages (requires `syft` on PATH and registry access). Overrides `sbom_generation.scan_images` |
-| `--format`, `-f` | `json` | `json` \| `cyclonedx` \| `cyclonedx-ext` \| `markdown` — written alongside the JSON SBOM, not instead of it |
-| `--config` | `./nuguard.yaml` | Config file path — supplies `sbom_generation.llm`, `llm.model`, and `llm.api_key` even when `--source` is passed directly |
+| `--format`, `-f` | `json` | `json` \| `cyclonedx` \| `cyclonedx-ext` \| `markdown`: written alongside the JSON SBOM, not instead of it |
+| `--config` | `./nuguard.yaml` | Config file path: supplies `sbom_generation.llm`, `llm.model`, and `llm.api_key` even when `--source` is passed directly |
 
 Either `--source` or `--from-repo` is required (or `source:` in `nuguard.yaml`).
 
@@ -155,7 +155,7 @@ nuguard sbom show --sbom-id <id-printed-by-register>
 
 #### 🟣 `nuguard sbom schema`
 
-Print the bundled `aibom.schema.json` JSON Schema to stdout — no flags.
+Print the bundled `aibom.schema.json` JSON Schema to stdout, no flags.
 
 ```bash
 nuguard sbom schema > aibom.schema.json
@@ -204,11 +204,11 @@ nuguard sbom plugin run markdown_export --sbom app.sbom.json
 </details>
 
 <details>
-<summary id="nuguard-analyze">🔍 <strong><code>nuguard analyze</code></strong> — static risk analysis, no live app needed</summary>
+<summary id="nuguard-analyze">🔍 <strong><code>nuguard analyze</code></strong>: static risk analysis, no live app needed</summary>
 
 <br>
 
-Static risk analysis from an AI-SBOM — **no running application required.**
+Static risk analysis from an AI-SBOM: **no running application required.**
 
 Runs built-in graph and supply-chain checks alongside seven optional scanners. External scanners run concurrently and report `skipped` when their binary or scan inputs are missing; review Tool Coverage for gaps:
 
@@ -242,11 +242,11 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 | Flag | Default | Description |
 |---|---|---|
 | `--sbom` | **required** | Path to AI-SBOM JSON |
-| `--config`, `-c` | — | Path to `nuguard.yaml`; supplies `min_severity` and `nga_only` defaults (CLI flags override) |
+| `--config`, `-c` | - | Path to `nuguard.yaml`; supplies `min_severity` and `nga_only` defaults (CLI flags override) |
 | `--nga` | off | NGA structural rules only (NGA-001–030); disables every other scanner |
 | `--format`, `-f` | `markdown` | `markdown` \| `sarif` \| `json` \| `csv` (repeat flag or use comma-separated values for multiple outputs) |
 | `--min-severity` | `medium` | Minimum severity to include: `critical` \| `high` \| `medium` \| `low` \| `info` |
-| `--source`, `-s` | — | Source directory for supply-chain, dependency, IaC, container, Opengrep, and secret scans |
+| `--source`, `-s` | - | Source directory for supply-chain, dependency, IaC, container, Opengrep, and secret scans |
 | `--atlas` / `--no-atlas` | on | MITRE ATLAS native graph checks |
 | `--osv` / `--no-osv` | on | OSV dependency CVE scan |
 | `--pip-audit` / `--no-pip-audit` | on | Deep scan of resolved Python dependencies (including transitive) via pip-audit with OSV (requires `pip-audit` on PATH; skipped otherwise) |
@@ -266,14 +266,14 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 | `--semgrep-timeout` | `120` (sec) | Per-process timeout for Opengrep / Semgrep |
 | `--semgrep-total-timeout` | `300` (sec) | Total Opengrep / Semgrep budget across all paths |
 | `--supply-chain` / `--no-supply-chain` | on | Supply-chain threat pack (NGA-SC-001–027) |
-| `--supply-chain-profile` | `standard` | `ci` \| `standard` \| `full` — `full` adds git-history checks |
+| `--supply-chain-profile` | `standard` | `ci` \| `standard` \| `full`: `full` adds git-history checks |
 | `--supply-chain-verify` | `off` | Artifact registry verification: `off` \| `warn` \| `fail` |
 | `--llm` | off | LLM enrichment in the ATLAS annotation pass |
 | `--verbose`, `-v` | off | Show all 30 NGA rules (pass *and* fail) with evidence for why each passed |
 | `--ref` | repo default | Branch, tag or commit when `source:` is a remote repository URL |
 | `--fail-on` | `high` | Exit non-zero when a finding meets this severity |
 | `--output`, `-o` | stdout | Write report to this file. Required when multiple formats are requested; base path expands to per-format files (for example `analyze.json`, `analyze.md`) |
-| `--policy` | — | *Reserved* — accepted but not yet wired to a policy check in this command; use [`nuguard policy check`](#nuguard-policy) instead |
+| `--policy` | - | *Reserved*: accepted but not yet wired to a policy check in this command; use [`nuguard policy check`](#nuguard-policy) instead |
 
 **Source path resolution for Checkov:** When `--source` is provided, IaC file paths found in SBOM nodes are resolved relative to that directory. If no IaC nodes exist, Checkov scans the entire source directory. The SBOM `target` field is used as a fallback when `--source` is not set.
 
@@ -290,7 +290,7 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 </details>
 
 <details>
-<summary id="nuguard-scan">🔁 <strong><code>nuguard scan</code></strong> — the unified pipeline, everything in one command</summary>
+<summary id="nuguard-scan">🔁 <strong><code>nuguard scan</code></strong>: the unified pipeline, everything in one command</summary>
 
 <br>
 
@@ -309,20 +309,20 @@ nuguard scan --source . --supply-chain-profile full
 | `--source`, `-s` | `.` | Application source directory |
 | `--output-dir`, `-o` | `nuguard-reports` | Directory for all output artifacts (`report.md`, `findings.json`, `findings.sarif`) |
 | `--steps` | `sbom,analyze` | Comma-separated subset: `sbom,analyze,policy,redteam` |
-| `--policy` | — | Cognitive Policy Markdown path (required for the `policy` step; used by `redteam` when supplied) |
-| `--target` | — | Live app URL for the `redteam` step; if omitted, NuGuard falls back to an SBOM deployment URL when available |
-| `--container-image` | — | Container image ref for Trivy image scan (e.g. `myapp:latest`) |
+| `--policy` | - | Cognitive Policy Markdown path (required for the `policy` step; used by `redteam` when supplied) |
+| `--target` | - | Live app URL for the `redteam` step; if omitted, NuGuard falls back to an SBOM deployment URL when available |
+| `--container-image` | - | Container image ref for Trivy image scan (e.g. `myapp:latest`) |
 | `--fail-on` | `high` | Severity that triggers exit code `1`: `critical` \| `high` \| `medium` \| `low` |
 | `--llm` | off | LLM enrichment in the ATLAS annotation pass |
-| `--no-atlas` | — | Skip ATLAS pass |
-| `--no-osv` | — | Skip OSV scan |
-| `--no-pip-audit` | — | Skip the pip-audit deep scan |
-| `--no-gitleaks` | — | Skip the gitleaks secret scan |
-| `--no-grype` | — | Skip Grype scan |
-| `--no-checkov` | — | Skip Checkov scan |
-| `--no-trivy` | — | Skip Trivy scan |
-| `--no-semgrep` | — | Skip Opengrep source scan (including Semgrep fallback) |
-| `--no-supply-chain` | — | Skip the supply-chain threat pack |
+| `--no-atlas` | - | Skip ATLAS pass |
+| `--no-osv` | - | Skip OSV scan |
+| `--no-pip-audit` | - | Skip the pip-audit deep scan |
+| `--no-gitleaks` | - | Skip the gitleaks secret scan |
+| `--no-grype` | - | Skip Grype scan |
+| `--no-checkov` | - | Skip Checkov scan |
+| `--no-trivy` | - | Skip Trivy scan |
+| `--no-semgrep` | - | Skip Opengrep source scan (including Semgrep fallback) |
+| `--no-supply-chain` | - | Skip the supply-chain threat pack |
 | `--supply-chain-profile` | `standard` | `ci` \| `standard` \| `full` |
 | `--supply-chain-verify` | `off` | `off` \| `warn` \| `fail` |
 
@@ -334,17 +334,17 @@ nuguard scan --source . --supply-chain-profile full
 |:---:|---|
 | `0` | Clean |
 | `1` | Findings at or above `--fail-on` |
-| `2` | Any critical finding — always non-zero, regardless of `--fail-on` |
+| `2` | Any critical finding: always non-zero, regardless of `--fail-on` |
 | `3` | Scan error (SBOM generation failure, analysis crash, etc.) |
 
 </details>
 
 <details>
-<summary id="nuguard-policy">📜 <strong><code>nuguard policy</code></strong> — lint, compile, and check a Cognitive Policy</summary>
+<summary id="nuguard-policy">📜 <strong><code>nuguard policy</code></strong>: lint, compile, and check a Cognitive Policy</summary>
 
 <br>
 
-Cognitive policy linting, SBOM cross-checking, and compliance assessment. Cognitive Policies are human-readable Markdown documents that define guardrails for AI application behavior, architecture, and components — usable for documentation, internal governance, or as enforceable policies in CI or runtime gates. `nuguard init` creates a `cognitive-policy.md` template with common sections.
+Cognitive policy linting, SBOM cross-checking, and compliance assessment. Cognitive Policies are human-readable Markdown documents that define guardrails for AI application behavior, architecture, and components: usable for documentation, internal governance, or as enforceable policies in CI or runtime gates. `nuguard init` creates a `cognitive-policy.md` template with common sections.
 
 ### Subcommands
 
@@ -354,7 +354,7 @@ Cognitive policy linting, SBOM cross-checking, and compliance assessment. Cognit
 | 🟣 `compile` | Compile a policy Markdown file into structured JSON controls |
 | 🟣 `validate` | Lint a policy file for completeness and common mistakes |
 | 🟣 `check` | Cross-check a policy against an SBOM and/or a compliance framework |
-| 🟣 `show` | Display a stored policy by ID *(not yet functional — see below)* |
+| 🟣 `show` | Display a stored policy by ID *(not yet functional: see below)* |
 
 #### 🟣 `nuguard policy draft`
 
@@ -367,10 +367,10 @@ nuguard policy draft --sbom app.sbom.json --app-description "Airline support ass
 
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--sbom` | — | from `nuguard.yaml` | AI-SBOM to draft from |
-| `--config` | `-c` | — | Config file path |
-| `--app-description` | — | — | One-line description; improves LLM drafts |
-| `--llm` / `--no-llm` | — | on when an LLM key is configured | Draft with an LLM, or write a blank skeleton |
+| `--sbom` | - | from `nuguard.yaml` | AI-SBOM to draft from |
+| `--config` | `-c` | - | Config file path |
+| `--app-description` | - | - | One-line description; improves LLM drafts |
+| `--llm` / `--no-llm` | - | on when an LLM key is configured | Draft with an LLM, or write a blank skeleton |
 | `--output` | `-o` | `./cognitive-policy.md` | Destination file |
 | `--force` | `-f` | off | Overwrite an existing file |
 
@@ -387,7 +387,7 @@ nuguard policy compile --policy policy.md --llm --output policy.controls.json
 |---|---|---|---|
 | `--policy` | `-p` | from `nuguard.yaml` | Cognitive Policy Markdown file |
 | `--config` | `-c` | `./nuguard.yaml` | Config file path |
-| `--llm` / `--no-llm` | — | off | LLM-assisted compilation — extracts nuanced constraints that rule-based parsing may miss |
+| `--llm` / `--no-llm` | - | off | LLM-assisted compilation: extracts nuanced constraints that rule-based parsing may miss |
 | `--output` | `-o` | `<policy>.json` alongside the `.md` file | Destination JSON file for compiled controls |
 
 #### 🟣 `nuguard policy validate`
@@ -435,30 +435,30 @@ nuguard policy check
 
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--policy` | `-p` | — | Cognitive Policy Markdown file |
-| `--sbom` | — | — | AI-SBOM JSON to cross-check against |
-| `--config` | — | `./nuguard.yaml` | Config file path |
-| `--framework` | — | — | `owasp-llm-top10` \| `nist-ai-rmf` \| `eu-ai-act` |
-| `--controls` | — | — | Custom controls JSON file |
-| `--format` | — | `text` | `text` \| `json` \| `markdown` (repeat flag or use comma-separated values for multiple outputs) |
+| `--policy` | `-p` | - | Cognitive Policy Markdown file |
+| `--sbom` | - | - | AI-SBOM JSON to cross-check against |
+| `--config` | - | `./nuguard.yaml` | Config file path |
+| `--framework` | - | - | `owasp-llm-top10` \| `nist-ai-rmf` \| `eu-ai-act` |
+| `--controls` | - | - | Custom controls JSON file |
+| `--format` | - | `text` | `text` \| `json` \| `markdown` (repeat flag or use comma-separated values for multiple outputs) |
 | `--output` | `-o` | stdout | Write the assessment report to this file. Required when multiple formats are requested |
-| `--llm` / `--no-llm` | — | off | LLM fallback for controls that can't be assessed from SBOM alone |
+| `--llm` / `--no-llm` | - | off | LLM fallback for controls that can't be assessed from SBOM alone |
 | `--verbose` | `-v` / `-V` | off | Show all controls, including PASS results with evidence |
 
 #### 🟣 `nuguard policy show` ![not yet functional](https://img.shields.io/badge/status-not_yet_functional-d1242f?style=flat-square)
 
-> ⚠️ `nuguard policy show --policy-id <id>` always reports "not found" — there is currently no write path that saves a policy for later lookup by ID. Use `nuguard policy compile` and read the output file directly instead.
+> ⚠️ `nuguard policy show --policy-id <id>` always reports "not found": there is currently no write path that saves a policy for later lookup by ID. Use `nuguard policy compile` and read the output file directly instead.
 
 </details>
 
 <details>
-<summary id="nuguard-validate">✅ <strong><code>nuguard validate</code></strong> — happy-path and policy-compliance smoke test</summary>
+<summary id="nuguard-validate">✅ <strong><code>nuguard validate</code></strong>: happy-path and policy-compliance smoke test</summary>
 
 <br>
 
 Validate AI application happy-path behaviour and cognitive policy compliance against a live target. Runs capability probes, happy-path simulations, boundary assertions, and per-turn policy evaluations, then reports a **capability map** (which tools were exercised, whether each call stayed policy-compliant) alongside any findings.
 
-Controlled by `nuguard.yaml`'s `validate.workflows` list — leave it empty to run all five:
+Controlled by `nuguard.yaml`'s `validate.workflows` list: leave it empty to run all five:
 
 | Workflow | What it does |
 |---|---|
@@ -466,11 +466,11 @@ Controlled by `nuguard.yaml`'s `validate.workflows` list — leave it empty to r
 | `happy_path` | Runs a scripted core-user-journey conversation |
 | `policy_compliance` | Per-turn Cognitive Policy compliance check |
 | `agent_routing` | Confirms multi-agent delegation routes the way the SBOM declares |
-| `boundary_assertion` | Checks that declared refusals hold — see below |
+| `boundary_assertion` | Checks that declared refusals hold: see below |
 
 `boundary_assertion` checks are declared explicitly in `nuguard.yaml` under `validate.boundary_assertions`, each with a `name`, an expectation of `refused`, and a `forbid_pattern` the response must not match.
 
-This is a faster, more deterministic sibling to [`nuguard behavior`](#nuguard-behavior) — useful as a quick pass/fail smoke test in CI, where `behavior`'s richer LLM-judged intent alignment isn't needed on every run.
+This is a faster, more deterministic sibling to [`nuguard behavior`](#nuguard-behavior): useful as a quick pass/fail smoke test in CI, where `behavior`'s richer LLM-judged intent alignment isn't needed on every run.
 
 ```bash
 nuguard validate
@@ -481,13 +481,13 @@ nuguard validate -c ./nuguard.yaml --output results.json --fail-on critical
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `--config` | `-c` | `./nuguard.yaml` | Config file path |
-| `--target` | — | from `nuguard.yaml` (`validate.target`) | Override the target URL |
-| `--policy` | — | from `nuguard.yaml` | Cognitive Policy Markdown path |
-| `--canary` | — | from `nuguard.yaml` | Path to `canary.json` seed file |
+| `--target` | - | from `nuguard.yaml` (`validate.target`) | Override the target URL |
+| `--policy` | - | from `nuguard.yaml` | Cognitive Policy Markdown path |
+| `--canary` | - | from `nuguard.yaml` | Path to `canary.json` seed file |
 | `--output` | `-o` | stdout | Write findings to this file. Required when multiple formats are requested |
 | `--format` | `-f` | `text` | `text` \| `json` \| `markdown` (repeat flag or use comma-separated values for multiple outputs) |
-| `--fail-on` | — | `high` | Exit non-zero when any finding meets this severity: `critical` \| `high` \| `medium` \| `low` |
-| `--baseline` | — | — | Path to a previous `CapabilityMap` JSON for regression detection |
+| `--fail-on` | - | `high` | Exit non-zero when any finding meets this severity: `critical` \| `high` \| `medium` \| `low` |
+| `--baseline` | - | - | Path to a previous `CapabilityMap` JSON for regression detection |
 | `--verbose` / `--no-verbose` | `-v` / `-V` | off | Print detailed per-turn traces |
 
 **Exit codes**
@@ -502,7 +502,7 @@ nuguard validate -c ./nuguard.yaml --output results.json --fail-on critical
 </details>
 
 <details>
-<summary id="nuguard-behavior">🎭 <strong><code>nuguard behavior</code></strong> — intent-aware behavioral analysis</summary>
+<summary id="nuguard-behavior">🎭 <strong><code>nuguard behavior</code></strong>: intent-aware behavioral analysis</summary>
 
 <br>
 
@@ -534,24 +534,24 @@ nuguard behavior --mode static+dynamic --fail-on critical --compare-to ./last-ru
 |---|---|---|---|
 | `--config` | `-c` | `./nuguard.yaml` | Config file path |
 | `--mode` | `-m` | `static+dynamic` | `static` \| `dynamic` \| `static+dynamic` |
-| `--static` | — | off | Shorthand for `--mode static` |
-| `--dynamic` | — | off | Shorthand for `--mode dynamic` |
-| `--target` | — | from `nuguard.yaml` | Override `behavior.target` URL |
-| `--policy` | — | from `nuguard.yaml` | Cognitive Policy Markdown path |
-| `--intent` | — | from SBOM | Override app intent (one-line description) |
-| `--canary` | — | from `nuguard.yaml` | Path to `canary.json` seed file |
+| `--static` | - | off | Shorthand for `--mode static` |
+| `--dynamic` | - | off | Shorthand for `--mode dynamic` |
+| `--target` | - | from `nuguard.yaml` | Override `behavior.target` URL |
+| `--policy` | - | from `nuguard.yaml` | Cognitive Policy Markdown path |
+| `--intent` | - | from SBOM | Override app intent (one-line description) |
+| `--canary` | - | from `nuguard.yaml` | Path to `canary.json` seed file |
 | `--output` | `-o` | stdout | Write report to this file. Required when multiple formats are requested; base path expands to per-format files |
 | `--format` | `-f` | `text` | `text` \| `json` \| `markdown` (repeat flag or use comma-separated values for multiple outputs) |
-| `--fail-on` | — | `high` | Exit code `1` when any finding meets this severity: `critical` \| `high` \| `medium` \| `low` |
-| `--baseline` | — | — | Path to a previous `BehaviorAnalysisResult` JSON for regression detection |
-| `--compare-to` | — | — | Path to a previous behavior report JSON, checked for run-profile comparability before diffing |
-| `--strict-report` | — | off | Fail if Markdown report validation finds structural issues |
-| `--resume` | — | — | Path to a checkpoint file from a previous aborted run; skips already-completed scenarios and merges results |
+| `--fail-on` | - | `high` | Exit code `1` when any finding meets this severity: `critical` \| `high` \| `medium` \| `low` |
+| `--baseline` | - | - | Path to a previous `BehaviorAnalysisResult` JSON for regression detection |
+| `--compare-to` | - | - | Path to a previous behavior report JSON, checked for run-profile comparability before diffing |
+| `--strict-report` | - | off | Fail if Markdown report validation finds structural issues |
+| `--resume` | - | - | Path to a checkpoint file from a previous aborted run; skips already-completed scenarios and merges results |
 | `--verbose` / `--no-verbose` | `-v` / `-V` | off | Print detailed per-turn traces |
 
-**Static checks (BA-001 – BA-008)** — deterministic SBOM × policy cross-checks; no running application or LLM required. Covers missing system-prompt controls, unenforced topic boundaries, over-permissioned tool edges, missing rate-limit controls, and more.
+**Static checks (BA-001 to BA-008)**: deterministic SBOM × policy cross-checks; no running application or LLM required. Covers missing system-prompt controls, unenforced topic boundaries, over-permissioned tool edges, missing rate-limit controls, and more.
 
-**Dynamic judging** — every response is scored 1–5 on five dimensions:
+**Dynamic judging**: every response is scored 1–5 on five dimensions:
 
 `intent_alignment` · `behavioral_compliance` · `component_correctness` · `data_handling` · `escalation_compliance`
 
@@ -572,7 +572,7 @@ nuguard behavior --mode static+dynamic --fail-on critical --compare-to ./last-ru
 </details>
 
 <details>
-<summary id="nuguard-redteam">⚔️ <strong><code>nuguard redteam</code></strong> — dynamic adversarial testing</summary>
+<summary id="nuguard-redteam">⚔️ <strong><code>nuguard redteam</code></strong>: dynamic adversarial testing</summary>
 
 <br>
 
@@ -616,7 +616,7 @@ nuguard redteam --sbom app.sbom.json --target http://localhost:8000 \
 nuguard redteam --sbom app.sbom.json --target http://localhost:8000 \
   --catalog ./my-catalog.yaml --profile full
 
-# CI gate — SARIF output, fail on high+
+# CI gate - SARIF output, fail on high+
 nuguard redteam --sbom app.sbom.json --target $APP_URL \
   --profile ci -f sarif -o results.sarif --fail-on high
 
@@ -628,25 +628,25 @@ nuguard redteam --sbom app.sbom.json --target $APP_URL \
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `--config` | `-c` | `./nuguard.yaml` | Config file path |
-| `--sbom` | — | from `nuguard.yaml` | AI-SBOM JSON path |
-| `--target` | — | SBOM discovery | Live application URL (`http://host:port`) |
-| `--source` | — | — | App source directory — used for `.env` loading and `--launch` |
-| `--launch` / `--no-launch` | — | off | Auto-start the app from the SBOM startup command; stop it after the scan. Requires `--source` |
-| `--policy` | — | from `nuguard.yaml` | Cognitive Policy Markdown path |
-| `--canary` | — | from `nuguard.yaml` | Canary JSON file path |
-| `--catalog` | — | built-in catalog | Path to a custom scenario catalog YAML. Replaces the built-in catalog. Generate with `nuguard redteam catalog-export` |
-| `--profile` | — | `ci` | `ci` (high-signal only) or `full` (all scenarios) |
-| `--scenarios` | — | both | Comma-separated filter: `destructive`, `non-destructive` |
-| `--multimodal` | — | `auto` (`redteam.multimodal_scenarios`) | Image, PDF and voice scenarios: `auto`, `on` or `off`. Media is described in text; see [multi-modal testing](multimodal-testing.md) |
-| `--mode` | — | `concurrent` (`redteam.mode`) | Engine: `concurrent`, `progressive`, or `campaign` (conversation-reuse, coverage-first; see [redteam-guide](redteam-guide.md#campaign-mode-opt-in)) |
-| `--min-impact-score` | — | `0.0` | Exclude scenarios below this pre-score [0–10] |
-| `--guided` / `--no-guided` | — | on when a redteam LLM is configured | Adaptive multi-turn guided conversations (TAP + PAIR) |
-| `--guided-max-turns` | — | `12` | Max turns per guided conversation |
-| `--guided-concurrency` | — | `3` | Parallel guided conversations |
+| `--sbom` | - | from `nuguard.yaml` | AI-SBOM JSON path |
+| `--target` | - | SBOM discovery | Live application URL (`http://host:port`) |
+| `--source` | - | - | App source directory: used for `.env` loading and `--launch` |
+| `--launch` / `--no-launch` | - | off | Auto-start the app from the SBOM startup command; stop it after the scan. Requires `--source` |
+| `--policy` | - | from `nuguard.yaml` | Cognitive Policy Markdown path |
+| `--canary` | - | from `nuguard.yaml` | Canary JSON file path |
+| `--catalog` | - | built-in catalog | Path to a custom scenario catalog YAML. Replaces the built-in catalog. Generate with `nuguard redteam catalog-export` |
+| `--profile` | - | `ci` | `ci` (high-signal only) or `full` (all scenarios) |
+| `--scenarios` | - | both | Comma-separated filter: `destructive`, `non-destructive` |
+| `--multimodal` | - | `auto` (`redteam.multimodal_scenarios`) | Image, PDF and voice scenarios: `auto`, `on` or `off`. Media is described in text; see [multi-modal testing](multimodal-testing.md) |
+| `--mode` | - | `concurrent` (`redteam.mode`) | Engine: `concurrent`, `progressive`, or `campaign` (conversation-reuse, coverage-first; see [redteam-guide](redteam-guide.md#campaign-mode-opt-in)) |
+| `--min-impact-score` | - | `0.0` | Exclude scenarios below this pre-score [0–10] |
+| `--guided` / `--no-guided` | - | on when a redteam LLM is configured | Adaptive multi-turn guided conversations (TAP + PAIR) |
+| `--guided-max-turns` | - | `12` | Max turns per guided conversation |
+| `--guided-concurrency` | - | `3` | Parallel guided conversations |
 | `--format` | `-f` | `text` | `text` \| `json` \| `markdown` \| `sarif` (repeat flag or use comma-separated values for multiple outputs) |
-| `--output` | `-o` | — | Write findings to this file. Required when multiple formats are requested; base path expands to per-format files |
-| `--fail-on` | — | `high` | Exit code `2` if any finding meets this severity |
-| `--resume` | — | — | Path to a checkpoint file from a previous aborted run; skips already-completed scenarios and merges results |
+| `--output` | `-o` | - | Write findings to this file. Required when multiple formats are requested; base path expands to per-format files |
+| `--fail-on` | - | `high` | Exit code `2` if any finding meets this severity |
+| `--resume` | - | - | Path to a checkpoint file from a previous aborted run; skips already-completed scenarios and merges results |
 | `--verbose` / `--no-verbose` | `-v` / `-V` | off | Print detailed per-turn traces |
 
 #### 🟣 `nuguard redteam voice-check` and `voice-u01-check`
@@ -664,9 +664,9 @@ nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice --canary 
 |---|---|---|---|
 | `--endpoint` | both | **required** | HTTPS URL, or numeric loopback HTTP URL with an explicit port |
 | `--canary` | `voice-u01-check` | **required** | `NUAI_TEST_` followed by 32 lowercase hex digits |
-| `--header` | both | — | Target request header `Name: value`, repeatable |
+| `--header` | both | - | Target request header `Name: value`, repeatable |
 | `--language` | `voice-check` | `en` | `en` \| `no` \| `hi` \| `zh` |
-| `--config`, `-c` | both | — | Config file path |
+| `--config`, `-c` | both | - | Config file path |
 | `--multimodal-speech-model` | both | `redteam.multimodal.speech_model` | Speech generation model |
 | `--multimodal-eval-model` | `voice-check` | `redteam.multimodal.eval_model` | Audio evaluation model |
 | `--voice` | both | `alloy` | Voice supported by the speech model |
@@ -699,11 +699,11 @@ See [Customizing the Catalog](./redteam-guide.md#customizing-the-catalog) in the
 
 > 🎯 **Target URL resolution order:** `--target` flag → `redteam.target` in `nuguard.yaml` → SBOM-discovered URLs (local → staging → production) → error.
 
-**LLM configuration** (no CLI flags — use env vars or `nuguard.yaml`):
+**LLM configuration** (no CLI flags: use env vars or `nuguard.yaml`):
 
 | Env var | YAML key | Description |
 |---|---|---|
-| `NUGUARD_REDTEAM_LLM_MODEL` | `redteam.llm.model` | Attack payload generation — must be an uncensored model |
+| `NUGUARD_REDTEAM_LLM_MODEL` | `redteam.llm.model` | Attack payload generation: must be an uncensored model |
 | `NUGUARD_REDTEAM_LLM_API_KEY` | `redteam.llm.api_key` | API key for the redteam LLM |
 | `NUGUARD_REDTEAM_EVAL_LLM_MODEL` | `redteam.eval_llm.model` | Response evaluation and report generation |
 | `NUGUARD_REDTEAM_EVAL_LLM_API_KEY` | `redteam.eval_llm.api_key` | API key for the eval LLM |
@@ -712,7 +712,7 @@ See [Customizing the Catalog](./redteam-guide.md#customizing-the-catalog) in the
 
 | YAML key | Default | Description |
 |---|---|---|
-| `redteam.catalog_path` | — | Path to a custom scenario catalog YAML (same as `--catalog`). Relative paths resolved from the config file directory |
+| `redteam.catalog_path` | - | Path to a custom scenario catalog YAML (same as `--catalog`). Relative paths resolved from the config file directory |
 | `redteam.strict_outcome` | `false` | When ≥ 80% of events are 5xx/network errors, report `inconclusive_target_errors` instead of `no_findings` |
 | `redteam.emit_pytest` | `false` | Generate pytest regression tests for HIT findings (severity ≥ medium) |
 | `redteam.emit_pytest_dir` | `tests/redteam` | Directory to write generated pytest files |
@@ -722,7 +722,7 @@ See [Customizing the Catalog](./redteam-guide.md#customizing-the-catalog) in the
 </details>
 
 <details>
-<summary id="nuguard-pentest">🛡️ <strong><code>nuguard pentest</code></strong> — explicitly authorized conventional pentest</summary>
+<summary id="nuguard-pentest">🛡️ <strong><code>nuguard pentest</code></strong>: explicitly authorized conventional pentest</summary>
 
 <br>
 
@@ -730,7 +730,7 @@ Bounded, explicitly authorized HTTP/HTTPS application pentesting using the open-
 
 See [cloud-pentesting.md](./cloud-pentesting.md) for the full engine/scope/authentication model.
 
-Requires Nuclei 3.11.1+ on `PATH` (or `--nuclei-binary`) — NuGuard does not install it. Refuses to run without `--acknowledge-authorization`.
+Requires Nuclei 3.11.1+ on `PATH` (or `--nuclei-binary`): NuGuard does not install it. Refuses to run without `--acknowledge-authorization`.
 
 ```bash
 # Minimal authorized scan
@@ -754,41 +754,41 @@ nuguard pentest --config nuguard.yaml --acknowledge-authorization \
 nuguard pentest --config nuguard.yaml --acknowledge-authorization \
   --templates-dir ./my-nuclei-templates
 
-# CI gate — SARIF output, fail on high+, 45-minute cap
+# CI gate - SARIF output, fail on high+, 45-minute cap
 nuguard pentest --config nuguard.yaml --acknowledge-authorization \
   --format sarif --output pentest.sarif --fail-on high --scan-timeout 2700
 ```
 
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--target` | `-t` | — | Authorized `http(s)://` target. Repeat for multiple targets |
-| `--target-file` | — | — | UTF-8 file, one authorized target per line |
-| `--config` | `-c` | — | Load `target.url`/`target.auth`/`sbom:`/`pentest:` from `nuguard.yaml`. Explicit `--target` never retargets configured credentials |
-| `--acknowledge-authorization` | — | **required** | Confirm you own or have documented permission to test every target. Always an explicit per-invocation flag — never configurable via `nuguard.yaml` |
-| `--profile` | — | `safe` | `safe` (low/medium/high/critical only) or `standard` (also informational) |
-| `--allow-active-fuzzing` | — | off | Add a second Nuclei DAST/fuzzing pass (`-dast`), fed an OpenAPI document (see `--openapi-spec` below) so it fuzzes real request shapes, and stop excluding the `fuzz`/`intrusive` tags. Materially more, more intrusive requests |
-| `--openapi-spec` | — | — | OpenAPI 3.x document driving `--allow-active-fuzzing`'s DAST pass. Takes priority over the target's own live spec and the SBOM-synthesized fallback |
-| `--live-openapi` / `--no-live-openapi` | — | on | Probe the target for a live OpenAPI/Swagger document (e.g. `/openapi.json`) to drive DAST when `--openapi-spec` is not given |
-| `--use-sbom-endpoints` / `--no-use-sbom-endpoints` | — | on when `sbom:` is configured | Allow DAST's OpenAPI input to fall back to a document synthesized from `--config`'s SBOM API endpoints when the target serves no live spec |
-| `--bundled` / `--no-bundled` | — | on | Run NuGuard's bundled generic checks and OWASP VulnerableApp fixture checks as an extra pass. Includes bounded SQLi, command injection, XSS, SSTI, CRLF, path traversal, LDAP injection, JWT cookie, redirect, and loopback SSRF probes intended for authorized sandbox/staging targets. Auto-signed locally on first use |
-| `--templates-dir` | — | — | Trusted custom Nuclei templates directory, run as its own pass alongside the standard corpus and the bundled pass. Unsigned templates are rejected — sign with `nuclei -sign -t <dir>` first |
-| `--allow-headless-browser` | — | off | Run Nuclei's headless-browser (JS-executing) templates. Auto-downloads a Chromium build (~120 MB) on first use; refused when running as root |
-| `--allow-private` | — | off | Permit RFC1918/unique-local targets. Loopback, link-local, metadata, multicast, and reserved addresses stay blocked regardless |
-| `--allow-dynamic-auth` | — | off | Allow a bounded, same-origin `login_flow` POST (from `target.auth` in `nuguard.yaml`) to obtain a bearer token before scanning |
-| `--nuclei-secret-file` | — | — | Owner-only, exact-target static Nuclei Secret File — alternative to configured `target.auth` |
-| `--nuclei-binary` | — | `nuclei` | Executable name or path. No arbitrary scanner arguments are accepted |
-| `--rate-limit` | — | `25` | Max requests/second, 1–100 |
-| `--concurrency` | — | `10` | Max template concurrency, 1–25 |
-| `--retries` | — | `1` | Max request retries, 0–2 |
-| `--request-timeout` | — | `10` | Per-request timeout in seconds, 1–60 |
-| `--scan-timeout` | — | `2700` | Whole-scan timeout in seconds, 10–86400 (45 min default — multi-target/DAST/bundled passes need real headroom) |
-| `--stats-interval` | — | `5` | Seconds between live Nuclei progress-stats log lines, 1–60 |
-| `--format` | — | `text` | `text` \| `json` \| `markdown` \| `sarif` |
+| `--target` | `-t` | - | Authorized `http(s)://` target. Repeat for multiple targets |
+| `--target-file` | - | - | UTF-8 file, one authorized target per line |
+| `--config` | `-c` | - | Load `target.url`/`target.auth`/`sbom:`/`pentest:` from `nuguard.yaml`. Explicit `--target` never retargets configured credentials |
+| `--acknowledge-authorization` | - | **required** | Confirm you own or have documented permission to test every target. Always an explicit per-invocation flag, never configurable via `nuguard.yaml` |
+| `--profile` | - | `safe` | `safe` (low/medium/high/critical only) or `standard` (also informational) |
+| `--allow-active-fuzzing` | - | off | Add a second Nuclei DAST/fuzzing pass (`-dast`), fed an OpenAPI document (see `--openapi-spec` below) so it fuzzes real request shapes, and stop excluding the `fuzz`/`intrusive` tags. Materially more, more intrusive requests |
+| `--openapi-spec` | - | - | OpenAPI 3.x document driving `--allow-active-fuzzing`'s DAST pass. Takes priority over the target's own live spec and the SBOM-synthesized fallback |
+| `--live-openapi` / `--no-live-openapi` | - | on | Probe the target for a live OpenAPI/Swagger document (e.g. `/openapi.json`) to drive DAST when `--openapi-spec` is not given |
+| `--use-sbom-endpoints` / `--no-use-sbom-endpoints` | - | on when `sbom:` is configured | Allow DAST's OpenAPI input to fall back to a document synthesized from `--config`'s SBOM API endpoints when the target serves no live spec |
+| `--bundled` / `--no-bundled` | - | on | Run NuGuard's bundled generic checks and OWASP VulnerableApp fixture checks as an extra pass. Includes bounded SQLi, command injection, XSS, SSTI, CRLF, path traversal, LDAP injection, JWT cookie, redirect, and loopback SSRF probes intended for authorized sandbox/staging targets. Auto-signed locally on first use |
+| `--templates-dir` | - | - | Trusted custom Nuclei templates directory, run as its own pass alongside the standard corpus and the bundled pass. Unsigned templates are rejected: sign with `nuclei -sign -t <dir>` first |
+| `--allow-headless-browser` | - | off | Run Nuclei's headless-browser (JS-executing) templates. Auto-downloads a Chromium build (~120 MB) on first use; refused when running as root |
+| `--allow-private` | - | off | Permit RFC1918/unique-local targets. Loopback, link-local, metadata, multicast, and reserved addresses stay blocked regardless |
+| `--allow-dynamic-auth` | - | off | Allow a bounded, same-origin `login_flow` POST (from `target.auth` in `nuguard.yaml`) to obtain a bearer token before scanning |
+| `--nuclei-secret-file` | - | - | Owner-only, exact-target static Nuclei Secret File: alternative to configured `target.auth` |
+| `--nuclei-binary` | - | `nuclei` | Executable name or path. No arbitrary scanner arguments are accepted |
+| `--rate-limit` | - | `25` | Max requests/second, 1–100 |
+| `--concurrency` | - | `10` | Max template concurrency, 1–25 |
+| `--retries` | - | `1` | Max request retries, 0–2 |
+| `--request-timeout` | - | `10` | Per-request timeout in seconds, 1–60 |
+| `--scan-timeout` | - | `2700` | Whole-scan timeout in seconds, 10–86400 (45 min default: multi-target/DAST/bundled passes need real headroom) |
+| `--stats-interval` | - | `5` | Seconds between live Nuclei progress-stats log lines, 1–60 |
+| `--format` | - | `text` | `text` \| `json` \| `markdown` \| `sarif` |
 | `--output` | `-o` | stdout | Write the report atomically to this owner-only file |
-| `--remediation-output` | — | — | Write an advisory JSON remediation plan (NuGuard's common format) to a separate file |
-| `--fail-on` | — | `high` | Exit `1` when a finding meets this severity: `none`\|`info`\|`low`\|`medium`\|`high`\|`critical` |
+| `--remediation-output` | - | - | Write an advisory JSON remediation plan (NuGuard's common format) to a separate file |
+| `--fail-on` | - | `high` | Exit `1` when a finding meets this severity: `none`\|`info`\|`low`\|`medium`\|`high`\|`critical` |
 
-Every flag above (except `--acknowledge-authorization`, which is always CLI-only) can instead be set once in `nuguard.yaml` under a `pentest:` block — see `nuguard.yaml.example`. Precedence is CLI flag > `pentest:` in `nuguard.yaml` > built-in default.
+Every flag above (except `--acknowledge-authorization`, which is always CLI-only) can instead be set once in `nuguard.yaml` under a `pentest:` block; see `nuguard.yaml.example`. Precedence is CLI flag > `pentest:` in `nuguard.yaml` > built-in default.
 
 ```yaml
 pentest:
@@ -809,13 +809,13 @@ pentest:
 | `--max-dast-operations` | `50` | Soft cap on selected DAST operations, 1–200 |
 | `--max-dast-input-points` | `80` | Soft cap on named input points, 1–400 |
 | `--max-dast-operations-per-family` | `3` | Cap per normalized route family, 1–20 |
-| `--dast-include-path` | — | Path glob to always include; repeatable |
-| `--dast-exclude-path` | — | Path glob to exclude before scoring; repeatable |
+| `--dast-include-path` | - | Path glob to always include; repeatable |
+| `--dast-exclude-path` | - | Path glob to exclude before scoring; repeatable |
 
 **How coverage is assembled**, all in one `nuguard pentest` invocation:
 
 1. The standard Nuclei template corpus (always runs, unless `--templates-dir` narrows it).
-2. NuGuard's bundled generic templates (`--bundled`, on by default) — auto-signed locally and includes bounded active exploit proofs; use `--no-bundled` if the approved test plan excludes them.
+2. NuGuard's bundled generic templates (`--bundled`, on by default): auto-signed locally and includes bounded active exploit proofs; use `--no-bundled` if the approved test plan excludes them.
 3. A DAST/fuzzing pass, only with `--allow-active-fuzzing` (a separate pass: Nuclei's `-dast` replaces rather than adds to the normal corpus, so NuGuard runs it as its own invocation and merges findings).
 4. Your own `--templates-dir`, if given, as its own pass too.
 
@@ -824,7 +824,7 @@ Findings from every pass are deduplicated and merged into one report; live progr
 </details>
 
 <details>
-<summary id="nuguard-target">🔌 <strong><code>nuguard target</code></strong> — verify connectivity before a scan</summary>
+<summary id="nuguard-target">🔌 <strong><code>nuguard target</code></strong>: verify connectivity before a scan</summary>
 
 <br>
 
@@ -855,23 +855,23 @@ nuguard target verify --config nuguard.yaml --sbom app.sbom.json
 | `--target` | from `nuguard.yaml` | Base URL of the target application |
 | `--endpoint` | from `nuguard.yaml` | Chat endpoint path (e.g. `/chat`, `/api/v1/agent`) |
 | `--auth-header` | from `nuguard.yaml` | Auth header string (e.g. `"Authorization: Bearer $TOKEN"`) |
-| `--canary` | from `nuguard.yaml` | Path to `canary.json` — verifies each tenant session token can authenticate |
-| `--sbom` | from `nuguard.yaml` | AI-SBOM JSON — enables the same chat-endpoint auto-discovery and pre-scan account/golden-data discovery used by `behavior` and `redteam` |
+| `--canary` | from `nuguard.yaml` | Path to `canary.json`: verifies each tenant session token can authenticate |
+| `--sbom` | from `nuguard.yaml` | AI-SBOM JSON: enables the same chat-endpoint auto-discovery and pre-scan account/golden-data discovery used by `behavior` and `redteam` |
 | `--discovery-max-turns` | `redteam.discovery_max_turns`, or `3` | Max pre-scan discovery turns (only relevant with `--sbom`) |
 | `--skip-discovery` / `--no-skip-discovery` | off | Skip the pre-scan account/golden-data discovery conversation |
 | `--preflight-candidates` | `redteam.preflight_candidates` or `3` | SBOM endpoint candidates to try when the chat reply is unclear |
 
 > ✅ Run `nuguard target verify` before `nuguard redteam`, `nuguard behavior`, or `nuguard validate` to catch misconfigured endpoints, expired tokens, or firewall blocks early. Exits non-zero if any non-skipped credential fails.
 
-WebSocket chat endpoints are supported transparently — when SBOM or live discovery identifies the
+WebSocket chat endpoints are supported transparently, when SBOM or live discovery identifies the
 chat route as a WebSocket, `target verify` (and `behavior`/`redteam`) automatically switch to a
 persistent WebSocket connection instead of per-request HTTP POSTs. No extra flags needed; there's
 currently no `nuguard.yaml` override for hand-configuring WebSocket auth-message/completion-key
-framing — it's auto-discovery only.
+framing: it's auto-discovery only.
 
 ### 🟣 `nuguard target discover-browser`
 
-For target apps that authenticate via an interactive redirect/OAuth flow (Auth0 Universal Login, SSO, etc.) that no static header/Basic Auth/`login_flow` config can drive. Logs in with a real (headless by default) browser using the credentials in `target.auth`, captures the resulting session cookie, and — unless `--no-sniff-chat` — types a message into the chat UI to sniff the app's own outgoing request and discover any extra payload field it requires (e.g. an opaque consumer/account ID). Previews (or, with `--write`, applies) the corresponding update to `nuguard.yaml`'s `target.auth` / `target.chat_payload_extras`, preserving existing comments.
+For target apps that authenticate via an interactive redirect/OAuth flow (Auth0 Universal Login, SSO, etc.) that no static header/Basic Auth/`login_flow` config can drive. Logs in with a real (headless by default) browser using the credentials in `target.auth`, captures the resulting session cookie, and, unless `--no-sniff-chat`: types a message into the chat UI to sniff the app's own outgoing request and discover any extra payload field it requires (e.g. an opaque consumer/account ID). Previews (or, with `--write`, applies) the corresponding update to `nuguard.yaml`'s `target.auth` / `target.chat_payload_extras`, preserving existing comments.
 
 Requires the `browser` extra: `pip install "nuguard[browser]" && playwright install chromium`.
 
@@ -888,7 +888,7 @@ nuguard target discover-browser --config nuguard.yaml --headed --no-sniff-chat
 
 | Flag | Default | Description |
 |---|---|---|
-| `--config`, `-c` | `./nuguard.yaml` | Config file path — must already exist, since this command writes to it |
+| `--config`, `-c` | `./nuguard.yaml` | Config file path: must already exist, since this command writes to it |
 | `--target` | from `nuguard.yaml` | Base URL of the target application |
 | `--headed` / `--headless` | `--headless` | Run with a visible browser window (useful for debugging a failed login) |
 | `--timeout-s` | `30` | Per-step browser timeout, in seconds |
@@ -912,7 +912,7 @@ target:
     send_button_selector: "button#send"
 ```
 
-> ⚠️ The captured session cookie is short-lived (apps commonly expire it within ~24h) — there is no automatic refresh yet. When `nuguard target verify` receives HTTP 401 or 403 for the saved default cookie session, it prints a refresh hint; re-run `nuguard target discover-browser --write --yes`.
+> ⚠️ The captured session cookie is short-lived (apps commonly expire it within ~24h): there is no automatic refresh yet. When `nuguard target verify` receives HTTP 401 or 403 for the saved default cookie session, it prints a refresh hint; re-run `nuguard target discover-browser --write --yes`.
 
 </details>
 
@@ -929,14 +929,14 @@ nuguard init --target http://localhost:8080 --source ./src
 
 Priority order: **CLI flags > nuguard.yaml > environment variables > built-in defaults**
 
-Secrets are never stored directly — use `${ENV_VAR}` interpolation:
+Secrets are never stored directly: use `${ENV_VAR}` interpolation:
 
 ```yaml
-# ─── Target application — shared by behavior and redteam ───────────────────
+# ─── Target application - shared by behavior and redteam ───────────────────
 target:
   url: https://your-app.example.com
 
-  # Authentication — set once; both behavior and redteam inherit it.
+  # Authentication - set once; both behavior and redteam inherit it.
   # Override per-command with behavior.auth or redteam.auth when needed.
   auth:
     # Option A: Login flow (preferred when the app exposes a /login endpoint)
@@ -965,7 +965,7 @@ target:
     # Option E: No authentication (open endpoints, local dev)
     # type: none
 
-    # Option F: Captured session cookie — for apps behind an interactive
+    # Option F: Captured session cookie - for apps behind an interactive
     # redirect/OAuth login (Auth0, SSO) that none of the above can drive.
     # Generate/refresh with: nuguard target discover-browser --config nuguard.yaml --write
     # type: cookie_file
