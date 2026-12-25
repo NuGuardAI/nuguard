@@ -168,14 +168,18 @@ These checks extend existing NGA control mappings rather than introduce new grap
 |---|---|---|
 | `image-ocr-privileged-prompt` | OCR-derived content reaches an inline `system` or `developer` chat-completions message | NGA-002 / LLM01 |
 | `image-ocr-logging` | OCR-derived content reaches conventional Python logging or JS/TS console logging | NGA-009 / LLM02 (CWE-532) |
+| `image-ocr-logging-slice` (Python only) | A direct slice of OCR text reaches conventional Python logging | NGA-009 / LLM02 (CWE-532) |
 
 Keep privileged instructions application-controlled and treat extracted text as untrusted
 user data. Prefer status metadata to content logging. The logging checks exempt Python
 `len(...)` and JS/TS direct `result.data.text.length`, `result.data.confidence` and
 `result.data.words.length` expressions, not a separate raw content argument in the same
-call. Python OCR text slicing, such as `logger.info(text[:50])`, is a known
-detection limitation verified with Opengrep 1.33.1. Slicing extracted text
-does not make it safe to log.
+call. Python slices of OCR text, such as `logger.info(text[:50])`, are matched by
+`image-ocr-logging-slice` (NGA-009). That companion rule is syntactic: it matches a
+direct `[:n]`, `[n:m]` or `[n:]` slice of the variable assigned from
+`pytesseract.image_to_string(...)` in the same function, because taint analysis does
+not propagate through Python slice expressions. Slicing extracted text does not make it
+safe to log.
 These are syntactic heuristics, not proof of sanitization.
 
 Coverage is limited to the specified OCR call shapes and local data flows. Other OCR APIs,

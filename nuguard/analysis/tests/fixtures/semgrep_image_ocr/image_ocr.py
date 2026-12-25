@@ -21,6 +21,11 @@ def logged(image, logger):
     logger.info("length=%s", len(text))
     # ruleid: nuguard-python-image-ocr-logging
     logger.info("length=%s OCR=%s", len(text), text)
+    # ruleid: nuguard-python-image-ocr-logging-slice
+    logger.info(text[:50])
+    # ruleid: nuguard-python-image-ocr-logging-slice
+    logger.info("OCR tail: %s", text[10:])
+    logger.info("length=%s", len(text[:50]))
 
 
 def safer(client, image, logger):
