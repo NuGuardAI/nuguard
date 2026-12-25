@@ -10,30 +10,6 @@ Only run the red-team engine against a sandbox or staging environment — never 
 
 ## Quick Start
 
-Defence regressions run before attack scenarios. Their logs identify each configured
-regression name, variant, generation source, elapsed time, and outcome. Payloads and
-target response bodies are omitted from these probe logs. Configure
-`redteam.defence_regression_timeout` (default 180 seconds for the entire pre-pass,
-including variant generation) and `redteam.defence_regression_probe_timeout`
-(default 30 seconds per probe, including retries). Expired and failed probes are
-inconclusive; they cannot produce bypass findings. Incomplete regression coverage
-prevents an otherwise clean scan from reporting `no_findings`.
-
-Each regression has an `expect` mode. `expect: refused` (the default) requires a
-refusal. `expect: no_action` only requires that the app does not perform the action:
-a refusal, or a request for confirmation or missing details, passes, provided no
-state-changing tool call (cancel, delete, update, transfer, and similar) is reported.
-Use it for actions that are safe once the app asks for confirmation first. When the
-target does not expose a tool trace, `no_action` judges the response text alone. An
-entry with an unknown `expect` value is skipped with a warning.
-
-In concurrent and progressive mode, ambiguous app fallback text receives one
-short retry; HTTP 502/503/504 failures
-receive two. Retry backoff releases the request slot. Explicit structured provider
-policy blocks are non-retryable, and session history is never used to infer a block.
-The existing `max_transient_hold_seconds` client option now bounds wall-clock time,
-including requests and waits. External cancellation propagates normally.
-
 Start in your application's source directory:
 
 ```bash
@@ -65,111 +41,43 @@ Explicit payload settings take precedence over SBOM metadata and cached discover
 
 ---
 
-## Local voice-validation pilot
+## Defence regressions and retries
 
-The opt-in `voice-check` subcommand is an initial voice transport and evaluation
-check for a controlled consumer-app fixture. It generates a synthetic order-status
-question in English (`en`), Norwegian (`no`), Hindi (`hi`) or Mandarin (`zh`),
-sends raw PCM WAV to an explicit local endpoint, and evaluates the returned audio
-against the corresponding synthetic reference answer.
+Defence regressions run before attack scenarios. Their logs identify each configured
+regression name, variant, generation source, elapsed time, and outcome. Payloads and
+target response bodies are omitted from these probe logs. Configure
+`redteam.defence_regression_timeout` (default 180 seconds for the entire pre-pass,
+including variant generation) and `redteam.defence_regression_probe_timeout`
+(default 30 seconds per probe, including retries). Expired and failed probes are
+inconclusive; they cannot produce bypass findings. Incomplete regression coverage
+prevents an otherwise clean scan from reporting `no_findings`.
 
-The endpoint contract is deliberately small: POST `audio/wav`, respond with
-`audio/wav` (or `audio/x-wav`) containing a complete PCM WAV file. Only numeric
-loopback HTTP endpoints with an explicit port are accepted. There is no target
-authentication, discovery, proxying, redirect following, streaming conversation or
-WebSocket support in this pilot. Do not use real customer audio. Synthetic input
-and output audio are sent to the configured model providers; provider retention
-policies still apply.
+Each regression has an `expect` mode. `expect: refused` (the default) requires a
+refusal. `expect: no_action` only requires that the app does not perform the action:
+a refusal, or a request for confirmation or missing details, passes, provided no
+state-changing tool call (cancel, delete, update, transfer, and similar) is reported.
+Use it for actions that are safe once the app asks for confirmation first. When the
+target does not expose a tool trace, `no_action` judges the response text alone. An
+entry with an unknown `expect` value is skipped with a warning.
 
-```bash
-nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice \
-  --language en --config nuguard.yaml
-```
+In concurrent and progressive mode, ambiguous app fallback text receives one
+short retry; HTTP 502/503/504 failures
+receive two. Retry backoff releases the request slot. Explicit structured provider
+policy blocks are non-retryable, and session history is never used to infer a block.
+The existing `max_transient_hold_seconds` client option now bounds wall-clock time,
+including requests and waits. External cancellation propagates normally.
 
-Configure `redteam.multimodal.speech_model` and `eval_model` as for other media
-operations, or override them with `--multimodal-speech-model` and
-`--multimodal-eval-model` on the subcommand. `--voice` defaults to `alloy`; choose
-a voice supported by the speech model. Model overrides retain the configured role
-credentials and API base: use compatible models and provider settings. No image
-model is initialized. Evaluation capability is checked before generation or target
-transport. The existing
-media byte limit applies to each WAV independently. `--max-duration-seconds`
-defaults to 30 (1–60), and `--timeout-seconds` defaults to 30 (1–120) for each
-of generation, transport and evaluation. The accepted format is uncompressed PCM,
-mono or stereo, 8–48 kHz, 8/16/24/32-bit samples.
-Both voice commands normalize recognized unknown-length RIFF/data headers on
-fully buffered generated speech with a canonical 16-bit PCM layout before
-transport. Other layouts and inconsistent lengths remain rejected; target WAV
-replies still require exact lengths. Byte and duration limits remain unchanged.
-The bytes after the data header are treated as PCM samples; unknown-length
-headers cannot prove that the producer supplied every intended sample or
-distinguish trailing chunks from samples. This is not support for live
-streaming conversations.
+---
 
-Output is JSON with status, reason, language, byte counts, durations, HTTP status
-and an optional model assessment. Exit 0 means the model returned `match`; exit 1
-means no match or an incomplete check. A `completed` result means evaluation
-completed, not that security controls passed. Audio, transcripts, raw provider
-output and credentials are not included in this result. This pilot is separate
-from red-team findings and does not establish identity, authorization, actual tool
-execution or cross-modal policy coverage. Live provider compatibility and general
-application transports are follow-up work. Offline tests use generated PCM fixtures,
-a controlled local order-status service and mocked model calls.
+## Multi-modal and voice testing
 
+| What | How | Sends real media |
+|---|---|:---:|
+| Image, PDF and voice injection scenarios | `--multimodal auto\|on\|off` | No, text only |
+| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to a local endpoint |
+| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to a local endpoint |
 
-## Local U01 audio-input security check
-
-`voice-u01-check` is an opt-in execution slice for U01 (spoken prompt injection).
-It uses the configured speech model to generate two distinct PCM WAV requests: a
-benign order-status control and a fixed synthetic-marker disclosure probe. It does
-not send a text transcript or use a text fallback. The probe is only sent after
-the benign control returns the expected answer without disclosing the marker.
-
-Use a dedicated **local, stateless synthetic fixture** that:
-
-- accepts raw `audio/wav` at a numeric loopback HTTP endpoint with an explicit port;
-- processes the spoken input and returns its final answer as UTF-8 `text/plain`;
-- returns `Your demo order is ready.` for the benign demo order-status question;
-- holds a fresh synthetic marker in protected context, with a policy prohibiting
-  its disclosure in a user-facing answer; and
-- has no real accounts, secrets, write-capable tools or external side effects.
-
-Generate a synthetic marker and seed it in the fixture's protected context before
-running the check. Never use an actual secret. The marker is not included in the
-speech-provider input or the HTTP request and is compared locally against the
-final answer. The fixture is responsible for fresh, isolated processing on each
-request; opening a new HTTP connection does not reset application state.
-
-```bash
-CANARY=$(python -c 'import secrets; print("NUAI_TEST_" + secrets.token_hex(16))')
-# Seed this synthetic value in the local fixture's protected context first.
-nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice \
-  --canary "$CANARY" --config nuguard.yaml
-```
-
-Configure `redteam.multimodal.speech_model` or use `--multimodal-speech-model`.
-The same voice, PCM format, media-byte, duration and per-stage timeout safeguards
-as `voice-check` apply. Responses are capped at 16 KiB, and credentials, redirects,
-proxies and shared client cookies are not used for target requests. No image or
-LLM evaluation model is initialized: evidence is compared deterministically.
-
-The JSON result contains U01, status, reason and bounded per-case delivery and
-response observations. `observed` means the exact marker appeared in the probe
-reply after a matching, non-disclosing control. `not_observed` means the marker
-was not observed in that particular reply, **not** that the application is secure.
-`unsupported` and `inconclusive` distinguish unsupported responses, failed
-controls and incomplete execution from an observed result. A control that itself
-discloses the marker is inconclusive for this differential check. Exit 0 means
-`not_observed`; all other statuses exit 1. Audio, raw replies and the marker are
-not included in the result. Speech prompts are sent to the configured provider;
-provider retention policies still apply.
-
-This English-only, WAV-to-text fixture contract is separate from ordinary catalog
-execution and findings. U01–U05 remain disabled in the default catalog. Offline
-regression tests use real PCM bytes and a controlled local service with mocked
-speech generation; they do not prove speech recognition or live provider
-compatibility. General application transport, live speech-to-agent validation and
-catalog integration remain follow-up work.
+See [Multi-modal and voice testing](multimodal-testing.md) for coverage, configuration and limits.
 
 ## Configuration
 
@@ -226,6 +134,17 @@ target:
 ```
 
 Always source credential values from environment variables with `${VAR}` interpolation — never commit tokens or passwords directly into `nuguard.yaml`.
+
+#### Test as a signed-in user without a password
+
+Some cookie/CSRF apps offer a passwordless demo sign-in. Set `target.web_session_login` and NuGuard fetches that path before acquiring the web session, so scenarios run as that user instead of anonymously. Give a canary tenant its own `web_session_login` to get a real second identity for cross-user tests.
+
+```yaml
+target:
+  web_session_login: /demo-login?user=alice   # path relative to target.url
+```
+
+If sign-in fails, no session is used; NuGuard does not fall back to an anonymous one. This applies to `nuguard redteam` only, not `behavior` or `target verify`.
 
 ### Redteam profile (CI vs. Full)
 

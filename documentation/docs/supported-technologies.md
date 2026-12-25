@@ -174,3 +174,15 @@ nuguard analyze --sbom app.sbom.json --format markdown
 ```
 
 If a technology is detected only by the generic signal layer, treat it as a lead rather than proof. Use the evidence path and line number to confirm the component, then open a feature request with a minimal example when deeper extraction is needed.
+
+## Modalities
+
+| Modality | Detected in SBOM | Source rules | Live testing |
+|---|:---:|---|---|
+| Text | ✅ | ✅ | Behavior and red-team |
+| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; local WAV checks |
+| Image | ✅ input and output | OCR flows | Text simulation |
+| PDF / document | — | — | Text simulation |
+| Video | Aggregate flag only | — | — |
+
+See [multi-modal and voice testing](multimodal-testing.md) for what each level does and does not prove.
