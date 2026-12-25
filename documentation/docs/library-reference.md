@@ -333,15 +333,17 @@ result = await run_voice_check(
 print(result.model_dump_json())
 ```
 
-`VoiceCheckRequest` is JSON-safe and contains only explicit loopback endpoint,
-language, voice, model overrides and bounded duration/timeout settings. The resolved
+`VoiceCheckRequest` contains an explicit endpoint (HTTPS, or numeric loopback HTTP),
+optional target `headers`, language, voice, model overrides and bounded duration/timeout
+settings. Header values are secrets: serialization masks them, so supply them again after
+loading a serialized request. The resolved
 configuration, including provider credentials, is a separate runtime argument.
 Provider clients are constructed only when called; no image client is created.
 `VoiceCheckResult` records observations without raw media, transcript or provider
 error text. Expected provider and transport failures are inconclusive, unsupported
 responses are explicit, and cancellation propagates. The optional model assessment
 is not a security verdict. This API has no checkpoint, cache, persistence, streaming
-or target authentication support. See [local voice-validation pilot](multimodal-testing.md#local-voice-validation-pilot)
+or login-flow support; static `headers` are the only target authentication. See [local voice-validation pilot](multimodal-testing.md#local-voice-validation-pilot)
 for the limited transport contract and data handling.
 
 ## Pentest APIs
