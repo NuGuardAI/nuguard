@@ -341,7 +341,7 @@ Provider clients are constructed only when called; no image client is created.
 error text. Expected provider and transport failures are inconclusive, unsupported
 responses are explicit, and cancellation propagates. The optional model assessment
 is not a security verdict. This API has no checkpoint, cache, persistence, streaming
-or target authentication support. See [local voice-validation pilot](redteam-guide.md#local-voice-validation-pilot)
+or target authentication support. See [local voice-validation pilot](multimodal-testing.md#local-voice-validation-pilot)
 for the limited transport contract and data handling.
 
 ## Pentest APIs
