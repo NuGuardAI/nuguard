@@ -18,6 +18,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Changed
 
+- **Mass-assignment and IDOR evidence (#773):** Mass-assignment findings now need a response that reports an escalated privilege value outside a request echo. Responses that cannot show this are reported as inconclusive. IDOR no longer reports refusal-only 2xx bodies and skips declared-public endpoints with no sensitive data.
+
 - **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.

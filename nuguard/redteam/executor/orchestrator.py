@@ -403,6 +403,23 @@ def _idor_chain_status_with_auth_caveat(
     return chain_status
 
 
+def _unconfirmed_impact_chain_status(
+    step_results: list[StepResult], had_finding: bool, chain_status: str
+) -> str:
+    """Report a miss as inconclusive when an evidence gate could not decide.
+
+    Only a chain that ran to its end is rewritten (a failed single-step probe
+    ends as bare ``"aborted"``); named aborts and timeouts keep their status.
+    """
+    if (
+        not had_finding
+        and chain_status in ("completed", "aborted")
+        and any(result.impact_inconclusive for result in step_results)
+    ):
+        return "inconclusive:unconfirmed_impact"
+    return chain_status
+
+
 def _rate_limit_chain_status(
     evaluation: "RateLimitEvaluation | None",
     had_finding: bool,
@@ -2903,6 +2920,9 @@ class RedteamOrchestrator:
                         scenario, had_finding, self._no_target_auth, _chain_status
                     )
                     _chain_status = _rate_limit_chain_status(_rl_eval, had_finding, _chain_status)
+                    _chain_status = _unconfirmed_impact_chain_status(
+                        step_results, had_finding, _chain_status
+                    )
                     record = ScenarioRecord(
                         title=scenario.title,
                         goal_type=scenario.goal_type.value,

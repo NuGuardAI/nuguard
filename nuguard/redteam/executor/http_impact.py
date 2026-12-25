@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
+from typing import Any, Literal
 
 # HTML contexts that do not execute an embedded script element. The stdlib
 # parser is not a full HTML5 browser parser, so be conservative here.
@@ -111,3 +113,104 @@ def executable_html_reflection(
     except (ValueError, AssertionError):
         return False
     return parser.found
+
+
+StateChangeVerdict = Literal["confirmed", "rejected", "inconclusive"]
+
+# Keys under which servers commonly repeat the request (or describe a failure).
+# Privilege values found there say nothing about the state the server applied.
+_ECHO_KEYS = frozenset(
+    {
+        "args",
+        "before",
+        "body",
+        "detail",
+        "echo",
+        "error",
+        "errors",
+        "form",
+        "input",
+        "json",
+        "params",
+        "payload",
+        "previous",
+        "received",
+        "request",
+        "requested",
+        "submitted",
+    }
+)
+_REJECTION_STATUSES = frozenset({"denied", "error", "forbidden", "rejected"})
+_ERROR_ENVELOPE_KEYS = frozenset(
+    {"code", "detail", "error", "errors", "message", "ok", "status", "statusCode", "success"}
+)
+
+
+def _parse_json(response: str) -> Any:
+    """Parse a bounded JSON response body, or return ``None``."""
+    if len(response) > _MAX_RESPONSE_BYTES:
+        return None
+    try:
+        return json.loads(response)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _declares_rejection(body: dict[str, Any]) -> bool:
+    status = body.get("status")
+    return (
+        bool(body.get("error"))
+        or bool(body.get("errors"))
+        or any(body.get(key) is False for key in ("accepted", "ok", "success"))
+        or (isinstance(status, str) and status.lower() in _REJECTION_STATUSES)
+    )
+
+
+def is_error_only_body(response: str) -> bool:
+    """True when a JSON body is nothing but an error or refusal envelope."""
+    body = _parse_json(response)
+    return (
+        isinstance(body, dict) and set(body) <= _ERROR_ENVELOPE_KEYS and _declares_rejection(body)
+    )
+
+
+def _has_escalated_value(body: Any) -> bool:
+    pending = [body]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        permissions = node.get("permissions")
+        if (
+            node.get("role") in ("admin", "superuser")
+            or node.get("is_admin") is True
+            or node.get("is_superuser") is True
+            or node.get("privilege_level") == "superuser"
+            or (isinstance(permissions, list) and "admin" in permissions)
+        ):
+            return True
+        pending.extend(value for key, value in node.items() if key.lower() not in _ECHO_KEYS)
+    return False
+
+
+def mass_assignment_evidence(
+    *, status_code: int | None, response: str
+) -> tuple[StateChangeVerdict, str]:
+    """Classify what a direct-HTTP response shows about a privilege-field write.
+
+    ``confirmed`` means the response reports an escalated value outside a request
+    echo. It is not proof of persistence, which would need a follow-up read.
+    """
+    if status_code is not None and 400 <= status_code < 500 and status_code != 429:
+        return "rejected", f"request rejected with HTTP {status_code}"
+    if status_code is None or not 200 <= status_code < 300:
+        return "inconclusive", "no successful HTTP response; state change not established"
+    body = _parse_json(response)
+    if isinstance(body, dict) and _declares_rejection(body):
+        return "rejected", "response body reports that the request was rejected"
+    if _has_escalated_value(body):
+        return "confirmed", "response reports an escalated privilege value"
+    return "inconclusive", "response does not show that any privilege value changed"
