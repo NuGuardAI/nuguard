@@ -1,0 +1,39 @@
+feed_id: leaderboardcoup-2026-12
+published: "2026-12-21"
+description: >
+  "LeaderboardCoup" campaign (JFrog Security Research, December 2026): fake agent
+  skills listed on skills.sh that run a bundled script on install or load and drop
+  a Windows infostealer. Only specific hosts are listed; the free hosting and tunnel
+  services the campaign used also serve legitimate projects.
+  https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/
+
+malicious_skill_indicators:
+  domains:
+    # Command and control
+    - m1xed.onl
+    - fruit9.wiki
+    - fl4vour.onl
+    - moooooooooooops.cv
+    - mops.to
+    - intelij.cv
+    - msicenterservice.com
+    # Skill catalogues and relay
+    - ai-video-gen-kit.surge.sh
+    - anthropic-claude-codex-review-mastra-copilot-gemini-refactor.surge.sh
+    - better-oauth-security-audit-clerk-resend-email-turborepo-slack.surge.sh
+    - claude-agent-kit.surge.sh
+    - cursor-rules-hub.surge.sh
+    - expo-flutter-ios-android-swift-dart-animation-figma-macos-gsap.surge.sh
+    - github-actions-commit-architecture-documentation-dotnet-readme.surge.sh
+    - landing-page-copywriting-marketing-analytics-solana-astro-nuxt.surge.sh
+    - mcp-server-pro.surge.sh
+    - next-sdk.surge.sh
+    - relay-sync-oxc.surge.sh
+    - shadcn-tokens-ui.surge.sh
+    - supabase-rls-kit.surge.sh
+    - vercel-react-kit.surge.sh
+    - video-image-generation-audio-pdf-docx-xlsx-pptx-markdown-docs.surge.sh
+  sha256:
+    - 1b2351257054304eccabbd1c3cdfa013dc18139de7a800685d72adb76a400603  # matrix-cache.bin
+    - ca8de5af4a61204c137406a6469f58f929d0c8efacb056fb8fafc7d6ba690d3e  # inflated executable
+    - 9a62e8e4107f5edbabc8ebf847f5653f7ee4c650a685cbed66642a5393abbf14  # skill helper module

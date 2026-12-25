@@ -32,6 +32,7 @@ def load_feeds(
       known_malicious_packages: {"npm": [...], "pypi": [...]}
       suspicious_lifecycle_patterns: [str, ...]
       suspicious_file_patterns: [{"pattern": ..., "context": ..., "severity": ...}, ...]
+      malicious_skill_indicators: {"domains": [...], "sha256": [...]}
     """
     try:
         import yaml as _yaml  # type: ignore[import-untyped]
@@ -72,6 +73,7 @@ def _empty_result() -> dict[str, Any]:
         "known_malicious_packages": {"npm": [], "pypi": []},
         "suspicious_lifecycle_patterns": [],
         "suspicious_file_patterns": [],
+        "malicious_skill_indicators": {"domains": [], "sha256": []},
     }
 
 
@@ -90,3 +92,8 @@ def _merge(merged: dict[str, Any], feed: dict[str, Any]) -> None:
     for fp in feed.get("suspicious_file_patterns") or []:
         if isinstance(fp, dict):
             merged["suspicious_file_patterns"].append(fp)
+
+    for kind, values in (feed.get("malicious_skill_indicators") or {}).items():
+        if isinstance(values, list):
+            dest = merged["malicious_skill_indicators"].setdefault(kind, [])
+            dest.extend(str(value).lower() for value in values)
