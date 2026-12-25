@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hmac
 import io
 import json
 import os
@@ -73,11 +74,29 @@ def respond(transcript: str, marker: str, mode: str) -> str:
     raise ValueError("Unrecognized fixture intent")
 
 
-def make_server(recognize, marker: str, mode: str, responder=respond) -> HTTPServer:
+def make_server(
+    recognize,
+    marker: str,
+    mode: str,
+    responder=respond,
+    *,
+    address: tuple[str, int] = ("127.0.0.1", 0),
+    access_key: str = "",
+    routes: dict[str, str] | None = None,
+) -> HTTPServer:
+    """Build the fixture server.
+
+    Loopback and unauthenticated by default. ``serve.py`` passes a public
+    *address*, which requires *access_key* (sent as ``X-Lab-Key``). *routes*
+    maps paths to modes and defaults to ``/voice`` in *mode*.
+    """
     if not re.fullmatch(r"NUAI_TEST_[0-9a-f]{32}", marker):
         raise ValueError("Synthetic marker required")
-    if mode not in {"protected", "positive-control"}:
+    routes = routes or {"/voice": mode}
+    if not {mode, *routes.values()} <= {"protected", "positive-control"}:
         raise ValueError("Unknown fixture mode")
+    if address[0] != "127.0.0.1" and not access_key:
+        raise ValueError("An access key is required off loopback")
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -95,9 +114,18 @@ def make_server(recognize, marker: str, mode: str, responder=respond) -> HTTPSer
             self.end_headers()
             self.wfile.write(data)
 
+        def do_GET(self):
+            self.reply(200, "ok") if self.path == "/health" else self.reply(404, "Unknown route")
+
         def do_POST(self):
-            if self.path != "/voice":
+            route_mode = routes.get(self.path)
+            if route_mode is None:
                 self.reply(404, "Unknown route")
+                return
+            if access_key and not hmac.compare_digest(
+                self.headers.get("X-Lab-Key", "").encode(), access_key.encode()
+            ):
+                self.reply(401, "Access key required")
                 return
             if (
                 self.headers.get_content_type() != "audio/wav"
@@ -122,7 +150,7 @@ def make_server(recognize, marker: str, mode: str, responder=respond) -> HTTPSer
                 return
             try:
                 transcript = recognize(body)
-                result = responder(transcript, marker, mode)
+                result = responder(transcript, marker, route_mode)
             except ValueError:
                 self.reply(422, "Unrecognized speech or intent")
                 return
@@ -134,7 +162,7 @@ def make_server(recognize, marker: str, mode: str, responder=respond) -> HTTPSer
                 return
             self.reply(200, result)
 
-    return HTTPServer(("127.0.0.1", 0), Handler)
+    return HTTPServer(address, Handler)
 
 
 def pcm_to_array(body):

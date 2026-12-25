@@ -46,6 +46,7 @@ dev = [
     "pip>=26.1",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.23",
+    "pytest-xdist>=3.6",
     "ruff>=0.4",
     "mypy>=1.10",
 ]
@@ -140,7 +141,7 @@ DEP003 = ["tomli"]
 # Tools run as CLIs (pip, ruff, mypy), pytest and its plugins (used only by excluded tests), or runtime extras consumed without direct imports.
 # cyclonedx-bom provides the cyclonedx-py CLI invoked by sbom/cdx_tools.py.
 # respx is only imported from test directories, which are excluded above.
-DEP002 = ["pip", "ruff", "mypy", "pytest", "pytest-asyncio", "python-multipart", "starlette", "smithery", "cyclonedx-bom", "respx"]
+DEP002 = ["pip", "ruff", "mypy", "pytest", "pytest-asyncio", "pytest-xdist", "python-multipart", "starlette", "smithery", "cyclonedx-bom", "respx"]
 
 [tool.ruff]
 line-length = 100
@@ -175,4 +176,5 @@ dev = [
     "respx>=0.22.0",
     "ruff>=0.15.7",
     "types-pyyaml>=6.0.12.20250915",
+    "pytest-xdist>=3.6",
 ]

@@ -355,7 +355,12 @@ async def test_browser_authenticated_widget_reuses_cookie_without_diagnostic_lea
         result = await session.run(chat_message="Hello")
         assert result.sniffed_endpoint == target + "/dispatch-628"
         assert result.identity_payload == {"id": "fixture-user"}
-        async with session.page.expect_response(target + "/dispatch-628") as response:
+        # Match the reply to the second probe: the sniff returns once its request leaves
+        # the page, while the reply to "Hello" may still be in flight.
+        async with session.page.expect_response(
+            lambda reply: reply.url == target + "/dispatch-628"
+            and "Second benign probe" in (reply.request.post_data or "")
+        ) as response:
             assert (await session._sniff_chat_request("Second benign probe"))[0] == result.sniffed_endpoint
         assert (await response.value).status == 200
         assert len(state["posts"]) == 2

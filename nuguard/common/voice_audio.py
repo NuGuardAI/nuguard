@@ -2,22 +2,36 @@
 
 from __future__ import annotations
 
+import re
 import struct
 from urllib.parse import urlsplit
 
+from pydantic import SecretStr
+
 from nuguard.common.multimodal import MediaPayload
 
+_RESERVED_HEADERS = frozenset(
+    {"accept", "accept-encoding", "content-length", "content-type", "host", "transfer-encoding"}
+)
 
-def validate_local_voice_endpoint(value: str) -> str:
-    """Require a numeric loopback HTTP endpoint with no credentials or URL extras."""
+
+def validate_voice_endpoint(value: str) -> str:
+    """Require HTTPS, or HTTP on a numeric loopback address with an explicit port.
+
+    URL credentials, query strings and fragments are rejected either way.
+    """
     try:
         url = urlsplit(value)
-        valid = (
+        port = url.port  # raises ValueError when out of range
+        loopback_http = (
             url.scheme == "http"
-            and url.hostname in ("127.0.0.1", "::1")
-            and url.port is not None
-            and 1 <= url.port <= 65535
-            and url.netloc in (f"127.0.0.1:{url.port}", f"[::1]:{url.port}")
+            and port is not None
+            and port >= 1
+            and url.netloc in (f"127.0.0.1:{port}", f"[::1]:{port}")
+        )
+        https = url.scheme == "https" and bool(url.hostname) and "@" not in url.netloc and port != 0
+        valid = (
+            (loopback_http or https)
             and url.path.startswith("/")
             and not url.query
             and not url.fragment
@@ -26,8 +40,21 @@ def validate_local_voice_endpoint(value: str) -> str:
     except ValueError:
         valid = False
     if not valid:
-        raise ValueError("Voice check requires an explicit numeric loopback HTTP endpoint")
+        raise ValueError("Voice check requires an HTTPS or numeric loopback HTTP endpoint")
     return value
+
+
+def validate_voice_headers(headers: dict[str, SecretStr]) -> dict[str, SecretStr]:
+    """Reject malformed headers and any that would change the audio protocol."""
+    for name, secret in headers.items():
+        value = secret.get_secret_value()
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", name):
+            raise ValueError("Invalid voice target header name")
+        if name.lower() in _RESERVED_HEADERS:
+            raise ValueError("Voice target headers cannot override the audio protocol")
+        if not value or not value.isascii() or not value.isprintable():
+            raise ValueError("Invalid voice target header value")
+    return headers
 
 
 def wav_duration(media: MediaPayload, *, max_seconds: float) -> float:

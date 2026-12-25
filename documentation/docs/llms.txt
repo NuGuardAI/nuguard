@@ -12,6 +12,7 @@ License: Apache-2.0 · Built by NuGuard AI (https://nuguard.ai/)
 
 Start here for an implementation-oriented path: quick-start.md
 Technology coverage matrix: supported-technologies.md
+Image, document and voice coverage: multimodal-testing.md
 
 ---
 
@@ -144,8 +145,8 @@ nuguard sbom generate --from-repo https://github.com/org/repo --ref main
 ```
 
 **LLM enrichment** (optional, `--llm`): verifies uncertain detections, enriches node
-descriptions, generates a use-case summary and IaC security briefing. Default model:
-`gemini/gemini-3.6-flash`. API key via `LITELLM_API_KEY`.
+descriptions, generates a use-case summary and IaC security briefing. There is no default
+model: set `llm.model` or `LITELLM_MODEL`. API key via `LITELLM_API_KEY`.
 
 ---
 

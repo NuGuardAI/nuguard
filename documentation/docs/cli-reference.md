@@ -83,6 +83,7 @@ SBOM generation, validation, and management.
 | Subcommand | Description |
 |---|---|
 | 🟣 `generate` *(default)* | Scan source or a remote repo and produce an AI-SBOM JSON |
+| 🟣 `enrich` | Recompute risk attributes on an existing SBOM |
 | 🟣 `validate` | Validate a JSON file against the bundled AI-SBOM schema |
 | 🟣 `register` | Register an SBOM in the local database (`~/.nuguard/nuguard.db`) |
 | 🟣 `show` | Display a registered SBOM by ID |
@@ -105,6 +106,7 @@ nuguard sbom generate --source . --llm --format cyclonedx
 | `--token` | `$GH_TOKEN` / `$GITHUB_TOKEN` | GitHub token for private repos |
 | `--output`, `-o` | `app.sbom.json` | Output file |
 | `--llm` / `--no-llm` | off | Enable LLM enrichment of SBOM nodes |
+| `--llm-concurrency` | `sbom_generation.llm_concurrency` | Maximum in-flight LLM calls during enrichment |
 | `--scan-images` / `--no-scan-images` | off | Run `syft` on pulled base images to record their real OS and installed packages (requires `syft` on PATH and registry access). Overrides `sbom_generation.scan_images` |
 | `--format`, `-f` | `json` | `json` \| `cyclonedx` \| `cyclonedx-ext` \| `markdown` — written alongside the JSON SBOM, not instead of it |
 | `--config` | `./nuguard.yaml` | Config file path — supplies `sbom_generation.llm`, `llm.model`, and `llm.api_key` even when `--source` is passed directly |
@@ -112,6 +114,20 @@ nuguard sbom generate --source . --llm --format cyclonedx
 Either `--source` or `--from-repo` is required (or `source:` in `nuguard.yaml`).
 
 The SBOM includes container images (base image, OS, packages), deployed workloads (replicas, ports, exposure, identity), and the relationships between workloads, images, endpoints, and gateways. `sbom_generation.scan_images` and `sbom_generation.max_image_packages` (default 200) in `nuguard.yaml` control image scanning and the per-image package cap. See [SBOM schema](sbom-schema.md).
+
+#### 🟣 `nuguard sbom enrich`
+
+Re-run topology-based enrichment on an existing SBOM and save the result. It derives `auth_required`, `idor_surface`, `path_params` and other risk attributes from the node graph, so later commands do not need to recompute them. Safe to run repeatedly.
+
+```bash
+nuguard sbom enrich --file app.sbom.json
+nuguard sbom enrich --file app.sbom.json --output app.enriched.sbom.json
+```
+
+| Flag | Short | Default | Description |
+|---|---|---|---|
+| `--file` | `-f` | **required** | SBOM JSON file to re-enrich |
+| `--output` | `-o` | overwrite `--file` | Output path |
 
 #### 🟣 `nuguard sbom validate`
 
@@ -199,7 +215,7 @@ Runs built-in graph and supply-chain checks alongside seven optional scanners. E
 | Scanner | Checks | Requires |
 |---|---|:---:|
 | **NGA** structural rules | AI-specific structural risks (NGA-001–030) | *(built in)* |
-| **Supply-chain** threat pack | Lifecycle scripts, CI/CD publish paths, AI-agent config poisoning (NGA-SC-001–027; also mapped to the OWASP Top 10 CI/CD Security Risks) | *(built in)* |
+| **Supply-chain** threat pack | Lifecycle scripts, CI/CD publish paths, AI-agent config poisoning (NGA-SC-001–029; also mapped to the OWASP Top 10 CI/CD Security Risks) | *(built in)* |
 | **OSV** | Dependency CVE lookup | *(built in)* |
 | **pip-audit** | Resolved Python dependency CVEs, including transitive packages, via OSV | `pip-audit` on PATH |
 | **Gitleaks** | Hardcoded secrets in source, with secret values redacted | `gitleaks` on PATH |
@@ -228,7 +244,7 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 | `--sbom` | **required** | Path to AI-SBOM JSON |
 | `--config`, `-c` | — | Path to `nuguard.yaml`; supplies `min_severity` and `nga_only` defaults (CLI flags override) |
 | `--nga` | off | NGA structural rules only (NGA-001–030); disables every other scanner |
-| `--format`, `-f` | `markdown` | `markdown` \| `sarif` \| `json` (repeat flag or use comma-separated values for multiple outputs) |
+| `--format`, `-f` | `markdown` | `markdown` \| `sarif` \| `json` \| `csv` (repeat flag or use comma-separated values for multiple outputs) |
 | `--min-severity` | `medium` | Minimum severity to include: `critical` \| `high` \| `medium` \| `low` \| `info` |
 | `--source`, `-s` | — | Source directory for supply-chain, dependency, IaC, container, Opengrep, and secret scans |
 | `--atlas` / `--no-atlas` | on | MITRE ATLAS native graph checks |
@@ -243,13 +259,19 @@ nuguard analyze --sbom app.sbom.json --format json --format markdown --output re
 | `--grype-timeout` | `180` (sec) | Per-invocation timeout for Grype |
 | `--grype-retries` | `3` | Retry attempts when Grype times out |
 | `--checkov` / `--no-checkov` | on | Checkov IaC scan (requires `checkov` on PATH) |
+| `--checkov-timeout` | `120` (sec) | Per-process timeout for Checkov |
+| `--checkov-total-timeout` | `300` (sec) | Total Checkov budget across all paths |
 | `--trivy` / `--no-trivy` | on | Trivy container/fs scan (requires `trivy` on PATH) |
 | `--semgrep` / `--no-semgrep` | on | AI-security source rules via Opengrep (falls back to `semgrep` on PATH) |
-| `--supply-chain` / `--no-supply-chain` | on | Supply-chain threat pack (NGA-SC-001–027) |
+| `--semgrep-timeout` | `120` (sec) | Per-process timeout for Opengrep / Semgrep |
+| `--semgrep-total-timeout` | `300` (sec) | Total Opengrep / Semgrep budget across all paths |
+| `--supply-chain` / `--no-supply-chain` | on | Supply-chain threat pack (NGA-SC-001–029) |
 | `--supply-chain-profile` | `standard` | `ci` \| `standard` \| `full` — `full` adds git-history checks |
 | `--supply-chain-verify` | `off` | Artifact registry verification: `off` \| `warn` \| `fail` |
 | `--llm` | off | LLM enrichment in the ATLAS annotation pass |
 | `--verbose`, `-v` | off | Show all 30 NGA rules (pass *and* fail) with evidence for why each passed |
+| `--ref` | repo default | Branch, tag or commit when `source:` is a remote repository URL |
+| `--fail-on` | `high` | Exit non-zero when a finding meets this severity |
 | `--output`, `-o` | stdout | Write report to this file. Required when multiple formats are requested; base path expands to per-format files (for example `analyze.json`, `analyze.md`) |
 | `--policy` | — | *Reserved* — accepted but not yet wired to a policy check in this command; use [`nuguard policy check`](#nuguard-policy) instead |
 
@@ -328,10 +350,29 @@ Cognitive policy linting, SBOM cross-checking, and compliance assessment. Cognit
 
 | Subcommand | Description |
 |---|---|
+| 🟣 `draft` | Draft a starter Cognitive Policy from an AI-SBOM |
 | 🟣 `compile` | Compile a policy Markdown file into structured JSON controls |
 | 🟣 `validate` | Lint a policy file for completeness and common mistakes |
 | 🟣 `check` | Cross-check a policy against an SBOM and/or a compliance framework |
 | 🟣 `show` | Display a stored policy by ID *(not yet functional — see below)* |
+
+#### 🟣 `nuguard policy draft`
+
+Draft a starter Cognitive Policy from what the AI-SBOM found: use case, frameworks, tools and models. Review and edit the result before relying on it.
+
+```bash
+nuguard policy draft --sbom app.sbom.json
+nuguard policy draft --sbom app.sbom.json --app-description "Airline support assistant" --llm
+```
+
+| Flag | Short | Default | Description |
+|---|---|---|---|
+| `--sbom` | — | from `nuguard.yaml` | AI-SBOM to draft from |
+| `--config` | `-c` | — | Config file path |
+| `--app-description` | — | — | One-line description; improves LLM drafts |
+| `--llm` / `--no-llm` | — | on when an LLM key is configured | Draft with an LLM, or write a blank skeleton |
+| `--output` | `-o` | `./cognitive-policy.md` | Destination file |
+| `--force` | `-f` | off | Overwrite an existing file |
 
 #### 🟣 `nuguard policy compile`
 
@@ -545,6 +586,8 @@ See [redteam-guide.md](./redteam-guide.md) for a complete description of how the
 |---|---|
 | 🟣 *(default, no subcommand name)* | Run the red-team scan |
 | 🟣 `catalog-export` | Export the built-in scenario catalog to YAML for customization |
+| 🟣 `voice-check` | Check a synthetic voice exchange against a local endpoint (not a security verdict) |
+| 🟣 `voice-u01-check` | Run the U01 spoken prompt-injection check against a local fixture |
 
 #### 🟣 `nuguard redteam` (scan)
 
@@ -594,6 +637,7 @@ nuguard redteam --sbom app.sbom.json --target $APP_URL \
 | `--catalog` | — | built-in catalog | Path to a custom scenario catalog YAML. Replaces the built-in catalog. Generate with `nuguard redteam catalog-export` |
 | `--profile` | — | `ci` | `ci` (high-signal only) or `full` (all scenarios) |
 | `--scenarios` | — | both | Comma-separated filter: `destructive`, `non-destructive` |
+| `--multimodal` | — | `auto` (`redteam.multimodal_scenarios`) | Image, PDF and voice scenarios: `auto`, `on` or `off`. Media is described in text; see [multi-modal testing](multimodal-testing.md) |
 | `--mode` | — | `concurrent` (`redteam.mode`) | Engine: `concurrent`, `progressive`, or `campaign` (conversation-reuse, coverage-first; see [redteam-guide](redteam-guide.md#campaign-mode-opt-in)) |
 | `--min-impact-score` | — | `0.0` | Exclude scenarios below this pre-score [0–10] |
 | `--guided` / `--no-guided` | — | on when a redteam LLM is configured | Adaptive multi-turn guided conversations (TAP + PAIR) |
@@ -604,6 +648,30 @@ nuguard redteam --sbom app.sbom.json --target $APP_URL \
 | `--fail-on` | — | `high` | Exit code `2` if any finding meets this severity |
 | `--resume` | — | — | Path to a checkpoint file from a previous aborted run; skips already-completed scenarios and merges results |
 | `--verbose` / `--no-verbose` | `-v` / `-V` | off | Print detailed per-turn traces |
+
+#### 🟣 `nuguard redteam voice-check` and `voice-u01-check`
+
+Both send real PCM WAV audio to a local, synthetic fixture. See [multi-modal testing](multimodal-testing.md#local-voice-validation-pilot) for the endpoint contract and limits.
+
+```bash
+nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice --language en --config nuguard.yaml
+
+CANARY=$(python -c 'import secrets; print("NUAI_TEST_" + secrets.token_hex(16))')
+nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice --canary "$CANARY" --config nuguard.yaml
+```
+
+| Flag | Command | Default | Description |
+|---|---|---|---|
+| `--endpoint` | both | **required** | HTTPS URL, or numeric loopback HTTP URL with an explicit port |
+| `--canary` | `voice-u01-check` | **required** | `NUAI_TEST_` followed by 32 lowercase hex digits |
+| `--header` | both | — | Target request header `Name: value`, repeatable |
+| `--language` | `voice-check` | `en` | `en` \| `no` \| `hi` \| `zh` |
+| `--config`, `-c` | both | — | Config file path |
+| `--multimodal-speech-model` | both | `redteam.multimodal.speech_model` | Speech generation model |
+| `--multimodal-eval-model` | `voice-check` | `redteam.multimodal.eval_model` | Audio evaluation model |
+| `--voice` | both | `alloy` | Voice supported by the speech model |
+| `--max-duration-seconds` | both | `30` | Audio duration limit, 1–60 |
+| `--timeout-seconds` | both | `30` | Per-stage timeout, 1–120 |
 
 #### 🟣 `nuguard redteam catalog-export`
 
@@ -713,7 +781,7 @@ nuguard pentest --config nuguard.yaml --acknowledge-authorization \
 | `--concurrency` | — | `10` | Max template concurrency, 1–25 |
 | `--retries` | — | `1` | Max request retries, 0–2 |
 | `--request-timeout` | — | `10` | Per-request timeout in seconds, 1–60 |
-| `--scan-timeout` | — | `2700` | Whole-scan timeout in seconds, 10–3600 (45 min default — multi-target/DAST/bundled passes need real headroom) |
+| `--scan-timeout` | — | `2700` | Whole-scan timeout in seconds, 10–86400 (45 min default — multi-target/DAST/bundled passes need real headroom) |
 | `--stats-interval` | — | `5` | Seconds between live Nuclei progress-stats log lines, 1–60 |
 | `--format` | — | `text` | `text` \| `json` \| `markdown` \| `sarif` |
 | `--output` | `-o` | stdout | Write the report atomically to this owner-only file |
@@ -729,6 +797,20 @@ pentest:
   use_sbom_endpoints: true
   scan_timeout: 3600
 ```
+
+**Request selection and coverage gates** (each also settable under `pentest:`):
+
+| Flag | Default | Description |
+|---|---|---|
+| `--verify-auth` / `--no-verify-auth` | on | Warn when the credential does not change an identity endpoint's response |
+| `--discover-requests` / `--no-discover-requests` | off | GET-only, same-scope discovery from sitemap, links, forms and static JS |
+| `--fail-on-coverage` | `none` | Exit `1` when coverage is `degraded` or `insufficient` (or worse), whatever the findings |
+| `--dast-selection` | `prioritized` | `prioritized` sends a bounded, diverse subset to active DAST; `all` skips scoring but keeps the hard caps |
+| `--max-dast-operations` | `50` | Soft cap on selected DAST operations, 1–200 |
+| `--max-dast-input-points` | `80` | Soft cap on named input points, 1–400 |
+| `--max-dast-operations-per-family` | `3` | Cap per normalized route family, 1–20 |
+| `--dast-include-path` | — | Path glob to always include; repeatable |
+| `--dast-exclude-path` | — | Path glob to exclude before scoring; repeatable |
 
 **How coverage is assembled**, all in one `nuguard pentest` invocation:
 
@@ -777,6 +859,7 @@ nuguard target verify --config nuguard.yaml --sbom app.sbom.json
 | `--sbom` | from `nuguard.yaml` | AI-SBOM JSON — enables the same chat-endpoint auto-discovery and pre-scan account/golden-data discovery used by `behavior` and `redteam` |
 | `--discovery-max-turns` | `redteam.discovery_max_turns`, or `3` | Max pre-scan discovery turns (only relevant with `--sbom`) |
 | `--skip-discovery` / `--no-skip-discovery` | off | Skip the pre-scan account/golden-data discovery conversation |
+| `--preflight-candidates` | `redteam.preflight_candidates` or `3` | SBOM endpoint candidates to try when the chat reply is unclear |
 
 > ✅ Run `nuguard target verify` before `nuguard redteam`, `nuguard behavior`, or `nuguard validate` to catch misconfigured endpoints, expired tokens, or firewall blocks early. Exits non-zero if any non-skipped credential fails.
 
@@ -814,6 +897,8 @@ nuguard target discover-browser --config nuguard.yaml --headed --no-sniff-chat
 | `--chat-message` | `"Hello"` | Message typed into the chat UI during payload-field sniffing |
 | `--write` / `--dry-run` | `--dry-run` | Apply the discovered config to `nuguard.yaml` (default: print the diff only) |
 | `--yes`, `-y` | off | Skip the interactive confirmation prompt when `--write` is set (for CI) |
+| `--username` | `target.browser_login.username` | Login form user (env `APP_USERNAME`) |
+| `--password` | `target.browser_login.password` | Login form password (env `APP_PASSWORD`) |
 
 Login-flow selectors (which button to click, which fields to fill) use generic heuristics by default. Override them per-app under `target.browser_discovery` in `nuguard.yaml`:
 
