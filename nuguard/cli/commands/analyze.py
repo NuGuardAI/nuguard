@@ -169,7 +169,7 @@ def analyze(
         ),
     ),
     supply_chain: bool = typer.Option(True, "--supply-chain/--no-supply-chain",
-                                      help="Run supply-chain threat pack (NGA-SC-001–027)."),
+                                      help="Run supply-chain threat pack (NGA-SC-001–029)."),
     supply_chain_profile: Optional[str] = typer.Option(
         None, "--supply-chain-profile",
         help="Supply-chain scan profile: ci | standard | full. [default: standard]",

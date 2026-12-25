@@ -10,6 +10,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
 
+- **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
+
 - **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the local audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
 
 - **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.

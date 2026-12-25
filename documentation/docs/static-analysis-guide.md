@@ -70,7 +70,7 @@ MITRE ATLAS: AML.T0040, AML.T0000, AML.T0016
 
 ### 2. The rest of the software infrastructure
 
-27 more structural rules (`NGA-SC-001`–`NGA-SC-027`), plus seven optional third-party scanners:
+29 more structural rules (`NGA-SC-001`–`NGA-SC-029`), plus seven optional third-party scanners:
 cover everything *around* the AI stack: the CI/CD pipeline that ships it, its dependencies, its
 IaC, and the containers it runs in. This is where a compromised build pipeline or a malicious
 package gets caught before it ever reaches the AI components above.
@@ -85,9 +85,10 @@ package gets caught before it ever reaches the AI components above.
 | AI-agent tool config risk | Unrestricted shell access in agent config, repo-controlled agent config, untrusted MCP server references, auto-run/auto-approve enabled | `NGA-SC-007`, `NGA-SC-008`, `NGA-SC-009`, `NGA-SC-010` |
 | Git-history / commit integrity (full profile only) | Commit messages that don't match the files they touch, `[skip ci]` on security-sensitive changes, workflow edits with no matching lockfile change | `NGA-SC-020`, `NGA-SC-021`, `NGA-SC-022` |
 | Pipeline governance | Security-relevant CI steps configured to silently swallow failures | `NGA-SC-027` |
+| Malicious agent skills | Skills that run code on install or load, or decode and execute hidden content, including inside their own `node_modules`; files matching known-malicious domains or hashes | `NGA-SC-025`, `NGA-SC-028`, `NGA-SC-029` |
 
-Rule coverage scales with `--supply-chain-profile`: `ci` (12 fast rules) → `standard` (24 rules,
-default) → `full` (all 27, adds the git-history heuristics above: slower since it walks commit
+Rule coverage scales with `--supply-chain-profile`: `ci` (14 fast rules) → `standard` (26 rules,
+default) → `full` (all 29, adds the git-history heuristics above: slower since it walks commit
 history).
 
 **Third-party scanners**, run concurrently alongside the structural rules and independently
