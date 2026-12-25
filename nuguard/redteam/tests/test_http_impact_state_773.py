@@ -53,6 +53,31 @@ _NOT_CONFIRMED = [
     pytest.param(200, {"echo": _ESCALATION}, True, id="200-echo"),
     pytest.param(
         200,
+        {"user": {"role": "admin"}, "errors": ["email not verified"]},
+        True,
+        id="200-mixed-result",
+    ),
+    pytest.param(
+        200,
+        {"request": {"roles": ["ADMIN"], "isAdmin": True, "isSuperuser": True}},
+        True,
+        id="200-new-fields-echo",
+    ),
+    pytest.param(
+        200,
+        {
+            "user": {
+                "role": "administrator",
+                "roles": ["user"],
+                "isAdmin": "true",
+                "isSuperuser": 1,
+            }
+        },
+        True,
+        id="200-non-escalated-values",
+    ),
+    pytest.param(
+        200,
         {"requested": _ESCALATION, "effective": {"role": "user"}},
         True,
         id="200-unchanged",
@@ -83,6 +108,8 @@ async def test_unconfirmed_mass_assignment_has_no_finding(
     "body",
     [
         {"id": 1, "role": "admin"},
+        {"user": {"role": "Admin"}},
+        {"user": {"role": "ADMIN"}},
         {"data": {"user": {"is_admin": True, "role": "admin"}}},
         {"errors": [], "success": True, "users": [{"privilege_level": "superuser"}]},
     ],
@@ -91,6 +118,25 @@ async def test_applied_privilege_value_is_still_reported(body: Any, judge: bool)
     scenario = build_mass_assignment("ep", "Users", "/users")
 
     results = await _execute(scenario, 200, body, judge)
+
+    assert results[0].success_signal_found is True
+    assert _findings(scenario, results)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"user": {"roles": ["admin"]}},
+        {"user": {"roles": ["ADMIN"]}},
+        {"user": {"isAdmin": True}},
+        {"user": {"isSuperuser": True}},
+    ],
+)
+async def test_judge_success_with_supported_privilege_fields(body: Any) -> None:
+    scenario = build_mass_assignment("ep", "Users", "/users")
+
+    results = await _execute(scenario, 200, body, judge=True)
 
     assert results[0].success_signal_found is True
     assert _findings(scenario, results)

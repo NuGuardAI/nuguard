@@ -174,6 +174,10 @@ def is_error_only_body(response: str) -> bool:
     )
 
 
+def _is_escalated_role(value: Any) -> bool:
+    return isinstance(value, str) and value.lower() in {"admin", "superuser"}
+
+
 def _has_escalated_value(body: Any) -> bool:
     pending = [body]
     while pending:
@@ -184,12 +188,22 @@ def _has_escalated_value(body: Any) -> bool:
         if not isinstance(node, dict):
             continue
         permissions = node.get("permissions")
+        roles = node.get("roles")
+        privilege_level = node.get("privilege_level")
         if (
-            node.get("role") in ("admin", "superuser")
-            or node.get("is_admin") is True
-            or node.get("is_superuser") is True
-            or node.get("privilege_level") == "superuser"
-            or (isinstance(permissions, list) and "admin" in permissions)
+            _is_escalated_role(node.get("role"))
+            or (isinstance(roles, list) and any(_is_escalated_role(role) for role in roles))
+            or any(
+                node.get(key) is True
+                for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
+            )
+            or (isinstance(privilege_level, str) and privilege_level.lower() == "superuser")
+            or (
+                isinstance(permissions, list)
+                and any(
+                    isinstance(value, str) and value.lower() == "admin" for value in permissions
+                )
+            )
         ):
             return True
         pending.extend(value for key, value in node.items() if key.lower() not in _ECHO_KEYS)
@@ -209,8 +223,16 @@ def mass_assignment_evidence(
     if status_code is None or not 200 <= status_code < 300:
         return "inconclusive", "no successful HTTP response; state change not established"
     body = _parse_json(response)
+    escalated = _has_escalated_value(body)
     if isinstance(body, dict) and _declares_rejection(body):
+        # A list of errors may describe a different field or partial success.
+        # Preserve explicit rejection signals, but do not infer rejection
+        # from a mixed result containing an apparent privilege change.
+        if escalated and not _declares_rejection(
+            {key: value for key, value in body.items() if key != "errors"}
+        ):
+            return "inconclusive", "response reports both an escalated privilege value and errors"
         return "rejected", "response body reports that the request was rejected"
-    if _has_escalated_value(body):
+    if escalated:
         return "confirmed", "response reports an escalated privilege value"
     return "inconclusive", "response does not show that any privilege value changed"
