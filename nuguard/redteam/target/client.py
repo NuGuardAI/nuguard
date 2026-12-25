@@ -501,7 +501,7 @@ class TargetAppClient:
         _log.info(
             "TargetAppClient: auto-detected response key '%s' from %s (candidates: %s)",
             best_key,
-            self._chat_path,
+            loggable_url(self._chat_path),
             [k for _, k in sorted(candidates, reverse=True)],
         )
         return best_key
@@ -598,7 +598,7 @@ class TargetAppClient:
             raw = await self._heal_llm.complete(
                 prompt,
                 system=_HEAL_SYSTEM_PROMPT,
-                label=f"schema-heal | path={self._chat_path}",
+                label=f"schema-heal | path={loggable_url(self._chat_path)}",
                 temperature=0.0,
             )
             extra_fields = extract_json_object(raw)
@@ -623,7 +623,7 @@ class TargetAppClient:
         _log.info(
             "Schema self-heal: inferred missing field(s) %s for %s (HTTP %d, "
             "attempt %d/%d) — retrying and reusing for subsequent requests",
-            list(new_fields), self._chat_path, status,
+            list(new_fields), loggable_url(self._chat_path), status,
             self._heal_attempts_used, MAX_SCHEMA_HEAL_ATTEMPTS,
         )
         self.resolution_notes.append(
@@ -678,7 +678,7 @@ class TargetAppClient:
         """
         _log.info(
             "set_chat_endpoint: rotating from %s → %s (key=%s)",
-            self._chat_path, path, payload_key,
+            loggable_url(self._chat_path), loggable_url(path), payload_key,
         )
         self._chat_path = path
         self._chat_payload_key = payload_key
@@ -1153,7 +1153,7 @@ class TargetAppClient:
                     if _missing_params:
                         _log.warning(
                             "_send_impl: unresolved path param(s) %s in chat path template %r",
-                            _missing_params, self._chat_path,
+                            _missing_params, loggable_url(self._chat_path),
                         )
                         return f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
 
@@ -1488,7 +1488,7 @@ class TargetAppClient:
                     _log.warning(
                         "Rate limited (429) on %s %s — retrying in %.2fs (%d/%d)",
                         method.upper(),
-                        path,
+                        loggable_url(path),
                         delay,
                         attempt + 1,
                         self._max_429_retries,
@@ -1657,7 +1657,7 @@ class TargetAppClient:
                 if _missing_params:
                     _log.warning(
                         "send_stream: unresolved path param(s) %s in chat path template %r",
-                        _missing_params, self._chat_path,
+                        _missing_params, loggable_url(self._chat_path),
                     )
                     yield f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
                     return
