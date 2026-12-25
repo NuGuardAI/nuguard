@@ -19,6 +19,10 @@ Every catalog entry carries:
 
 ---
 
+## Multi-modal injection scenarios (text simulation)
+
+Alongside the catalog entries, the generator can add image, PDF, voice and multilingual voice injection scenarios. They are gated on SBOM modality evidence and controlled by `--multimodal auto|on|off`. Media is described in text; no file or audio is sent. See [multi-modal testing](multimodal-testing.md#3-simulate-media-attacks).
+
 ## Actual audio objectives (U01–U05)
 
 These entries define planned security coverage, not runnable audio tests.

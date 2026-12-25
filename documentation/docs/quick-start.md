@@ -46,6 +46,17 @@ Use an isolated deployment and a dedicated test account. After target verificati
 - **Expected behavior:** [Behavior testing](behavior-guide.md) checks the application against its policy: `nuguard behavior --config nuguard.yaml --policy cognitive_policy.md`.
 - **Adversarial AI behavior:** [Red-team testing](redteam-guide.md) probes prompts, tools, and data paths: `nuguard redteam --config nuguard.yaml --sbom app.sbom.json --policy cognitive_policy.md --scenarios non-destructive --profile ci`.
 
+### Does your app take images, documents or voice?
+
+| Question | Start with |
+|---|---|
+| Which modalities does it use? | `summary.modality_support` in `app.sbom.json` |
+| Is transcript, OCR or upload handling risky in source? | `nuguard analyze --sbom app.sbom.json --source .` |
+| Does it follow instructions hidden in media? | `nuguard redteam ... --multimodal auto` (text simulation) |
+| Does a voice path leak under spoken injection? | `nuguard redteam voice-u01-check` (real audio, local fixture) |
+
+[Multi-modal and voice testing](multimodal-testing.md) explains what each one does and does not prove.
+
 ### Pentest the web surface
 
 For conventional HTTP vulnerabilities, install [Nuclei](https://github.com/projectdiscovery/nuclei) 3.11.1 or newer, then run an authorized test:

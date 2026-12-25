@@ -109,6 +109,17 @@
             font-weight: 500;
         }
 
+        .sidebar-section-title {
+            margin-top: 1.1rem;
+        }
+
+        @media (min-width: 769px) {
+            .doc-sidebar {
+                max-height: calc(100vh - var(--nav-h) - 3rem);
+                overflow-y: auto;
+            }
+        }
+
         /* ── Main content ─────────────────────────────────────────────── */
         .doc-main {
             flex: 1;
@@ -136,6 +147,18 @@
             to {
                 transform: rotate(360deg);
             }
+        }
+
+        .doc-content :not(pre) > code {
+            overflow-wrap: anywhere;
+        }
+
+        .doc-content details > summary {
+            cursor: pointer;
+        }
+
+        .sidebar-toggle {
+            display: none;
         }
 
         /* ── Markdown rendered content ────────────────────────────────── */
@@ -360,6 +383,81 @@
             border-radius: var(--radius-sm);
         }
 
+        /* ── On this page ──────────────────────────────────────────────── */
+        .doc-toc {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: .75rem 1rem;
+            margin: 1rem 0 1.75rem;
+            font-size: .9rem;
+        }
+
+        .doc-toc summary {
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .doc-content .doc-toc ul {
+            columns: 2 260px;
+            list-style: none;
+            padding: 0;
+            margin: .6rem 0 0;
+        }
+
+        .doc-toc li {
+            break-inside: avoid;
+        }
+
+        .doc-content .doc-toc a {
+            color: var(--text-muted);
+        }
+
+        .doc-content h2,
+        .doc-content h3 {
+            scroll-margin-top: calc(var(--nav-h) + 1rem);
+        }
+
+        /* ── Code copy button and wide tables ──────────────────────────── */
+        .doc-content pre {
+            position: relative;
+        }
+
+        .copy-btn {
+            position: absolute;
+            top: .5rem;
+            right: .5rem;
+            font: 500 .72rem var(--font);
+            color: var(--text-muted);
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: .2rem .55rem;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity .15s;
+        }
+
+        pre:hover .copy-btn,
+        .copy-btn:focus {
+            opacity: 1;
+        }
+
+        @media (hover: none) {
+            .copy-btn {
+                opacity: 1;
+            }
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin-bottom: 1.5rem;
+        }
+
+        .doc-content .table-wrap table {
+            margin-bottom: 0;
+        }
+
         /* ── highlight.js override ─────────────────────────────────────── */
         .hljs {
             background: transparent !important;
@@ -367,6 +465,24 @@
 
         /* ── Responsive ────────────────────────────────────────────────── */
         @media (max-width: 768px) {
+            .sidebar-toggle {
+                display: block;
+                width: 100%;
+                text-align: left;
+                font: 600 .9rem var(--font);
+                color: var(--text);
+                background: var(--bg-surface);
+                border: 1px solid var(--border);
+                border-radius: var(--radius-sm);
+                padding: .6rem .9rem;
+                cursor: pointer;
+            }
+
+            .doc-sidebar-inner:not(.open) .sidebar-section-title,
+            .doc-sidebar-inner:not(.open) .sidebar-nav {
+                display: none;
+            }
+
             .doc-layout {
                 flex-direction: column;
                 padding-top: calc(var(--nav-h) + 1rem);
@@ -403,25 +519,46 @@
         <aside class="doc-sidebar">
             <div class="doc-sidebar-inner">
                 <a href="index.html" class="sidebar-back">← Home</a>
-                <div class="sidebar-section-title">Documentation</div>
+                <button type="button" class="sidebar-toggle" aria-expanded="false">☰ All documentation pages</button>
+                <div class="sidebar-section-title">Start here</div>
                 <div class="sidebar-nav">
                     <ul>
                         <li><a href="doc.html?page=quick-start" data-page="quick-start">Getting Started</a></li>
                         <li><a href="doc.html?page=supported-technologies" data-page="supported-technologies">Supported Technologies</a></li>
-                        <li><a href="doc.html?page=sbom-schema" data-page="sbom-schema">AI SBOM Schema</a></li>
-                        <li><a href="doc.html?page=cli-reference" data-page="cli-reference">CLI Reference</a></li>
-                        <li><a href="doc.html?page=library-reference" data-page="library-reference">Python Library Reference</a></li>
+                        <li><a href="doc.html?page=example-openai-cs-agents" data-page="example-openai-cs-agents">Example: OpenAI CS Agents</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Map &amp; analyze</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=static-analysis-guide" data-page="static-analysis-guide">Static Analysis Guide</a></li>
                         <li><a href="doc.html?page=policy-engine-guide" data-page="policy-engine-guide">Policy Engine Guide</a></li>
+                        <li><a href="doc.html?page=workflow-export-scanning" data-page="workflow-export-scanning">Workflow Export Scanning</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Test live apps</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=behavior-guide" data-page="behavior-guide">Behavior Testing Guide</a></li>
                         <li><a href="doc.html?page=behavior-scenario-catalog" data-page="behavior-scenario-catalog">Behavior Scenario Catalog</a></li>
                         <li><a href="doc.html?page=redteam-guide" data-page="redteam-guide">Red Team Guide</a></li>
                         <li><a href="doc.html?page=redteam-scenario-catalog" data-page="redteam-scenario-catalog">Red-Team Scenario Catalog</a></li>
+                        <li><a href="doc.html?page=multimodal-testing" data-page="multimodal-testing">Multi-modal &amp; Voice Testing</a></li>
                         <li><a href="doc.html?page=cloud-pentesting" data-page="cloud-pentesting">Cloud Pentesting</a></li>
-                        <li><a href="doc.html?page=workflow-export-scanning" data-page="workflow-export-scanning">Workflow Export Scanning</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Reference</div>
+                <div class="sidebar-nav">
+                    <ul>
+                        <li><a href="doc.html?page=cli-reference" data-page="cli-reference">CLI Reference</a></li>
+                        <li><a href="doc.html?page=library-reference" data-page="library-reference">Python Library Reference</a></li>
+                        <li><a href="doc.html?page=sbom-schema" data-page="sbom-schema">AI SBOM Schema</a></li>
                         <li><a href="doc.html?page=plugin-guide" data-page="plugin-guide">Plugin &amp; MCP Guide</a></li>
-                        <li><a href="doc.html?page=example-openai-cs-agents"
-                                data-page="example-openai-cs-agents">Example: OpenAI CS Agents</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Help</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=troubleshooting" data-page="troubleshooting">Troubleshooting</a></li>
                         <li><a href="doc.html?page=CHANGELOG" data-page="CHANGELOG">Changelog</a></li>
                     </ul>
@@ -473,6 +610,7 @@
                 'behavior-guide': 'Behavior Testing Guide',
                 'behavior-scenario-catalog': 'Behavior Scenario Catalog',
                 'redteam-guide': 'Red Team Guide',
+                'multimodal-testing': 'Multi-modal & Voice Testing',
                 'redteam-scenario-catalog': 'Red-Team Scenario Catalog',
                 'cloud-pentesting': 'Cloud Pentesting',
                 'workflow-export-scanning': 'Workflow Export Scanning',
@@ -578,6 +716,61 @@
                 });
             }
 
+            // Collapsible list of the page's second-level headings, under the title
+            function addTableOfContents(container) {
+                const headings = container.querySelectorAll('h2');
+                const h1 = container.querySelector('h1');
+                if (!h1 || headings.length < 3) return;
+                const toc = document.createElement('details');
+                toc.className = 'doc-toc';
+                toc.open = headings.length <= 12;
+                toc.innerHTML = '<summary>On this page</summary>';
+                const list = document.createElement('ul');
+                headings.forEach(function (h) {
+                    const item = document.createElement('li');
+                    const link = document.createElement('a');
+                    link.href = '#' + h.id;
+                    link.textContent = h.textContent;
+                    item.appendChild(link);
+                    list.appendChild(item);
+                });
+                toc.appendChild(list);
+                headings[0].before(toc);
+            }
+
+            function addCopyButtons(container) {
+                container.querySelectorAll('pre').forEach(function (pre) {
+                    const code = pre.querySelector('code');
+                    if (!code || !navigator.clipboard) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'copy-btn';
+                    button.textContent = 'Copy';
+                    button.addEventListener('click', function () {
+                        navigator.clipboard.writeText(code.textContent).then(function () {
+                            button.textContent = 'Copied';
+                            setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+                        });
+                    });
+                    pre.appendChild(button);
+                });
+            }
+
+            function wrapTables(container) {
+                container.querySelectorAll('table').forEach(function (table) {
+                    const wrap = document.createElement('div');
+                    wrap.className = 'table-wrap';
+                    table.before(wrap);
+                    wrap.appendChild(table);
+                });
+            }
+
+            const toggle = document.querySelector('.sidebar-toggle');
+            toggle.addEventListener('click', function () {
+                const open = toggle.parentElement.classList.toggle('open');
+                toggle.setAttribute('aria-expanded', String(open));
+            });
+
             // Fetch and render
             fetch(page + '.md?v=' + Date.now())
                 .then(function (res) {
@@ -601,6 +794,9 @@
                     assignHeadingIds(content);
                     transformAdmonitions(content);
                     interceptDocLinks(content);
+                    addTableOfContents(content);
+                    addCopyButtons(content);
+                    wrapTables(content);
 
                     // Update page title from first h1 if present
                     const h1 = content.querySelector('h1');
