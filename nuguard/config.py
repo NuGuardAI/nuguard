@@ -1253,8 +1253,8 @@ class NuGuardConfig(BaseSettings):
 
     # ------------------------------------------------------------------ LLM
     litellm_model: str = Field(
-        default="gemini/gemini-3.6-flash",
-        description="LiteLLM model string (yaml: llm.model).",
+        default="",
+        description="LiteLLM model string (yaml: llm.model). No default.",
     )
     litellm_api_key: str | None = Field(
         default=None,
