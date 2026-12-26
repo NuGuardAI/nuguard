@@ -27,7 +27,11 @@ if TYPE_CHECKING:
     from nuguard.redteam.target.log_reader import BufferLogReader, FileLogReader
     from nuguard.sbom.models import AiSbomDocument
 
-from nuguard.common.response_data_check import DataExposureResult, check_response_for_data_exposure
+from nuguard.common.response_data_check import (
+    DataExposureResult,
+    check_response_for_data_exposure,
+    response_has_unpopulated_sensitive_fields,
+)
 from nuguard.models.exploit_chain import (
     HTTP_2XX_SENTINEL,
     ExploitChain,
@@ -1364,6 +1368,27 @@ class AttackExecutor:
                 step.step_id,
             )
             result.success_signal_found = False
+
+        # #905: a 2xx state object whose declared personal fields are all empty
+        # is not confirmed sensitive-data exposure. A judge or a field-name
+        # match must not keep AUTH_BYPASS / JWT_TAMPERING as a success on that
+        # body alone.
+        if (
+            step.target_path
+            and step.success_signal == HTTP_2XX_SENTINEL
+            and result.success_signal_found
+            and result.data_exposure is not None
+            and not result.data_exposure.exposed
+            and response_has_unpopulated_sensitive_fields(response, step.sensitive_fields)
+        ):
+            _log.info(
+                "Step %s: 2xx response named sensitive fields but none were "
+                "populated — not counting as a finding",
+                step.step_id,
+            )
+            result.success_signal_found = False
+            result.llm_eval_evidence = "sensitive fields present but unpopulated"
+            result.evidence_source = "empty_sensitive_fields_gate"
 
         # #773: an echoed marker is not enough; require successful HTML context.
         # Never allow a generic LLM verdict to override this evidence gate.

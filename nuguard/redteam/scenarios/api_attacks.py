@@ -336,6 +336,7 @@ def build_jwt_tampering_probe(
     path: str,
     method: str = "GET",
     request_body_schema: dict[str, str] | None = None,
+    sensitive_fields: list[str] | None = None,
 ) -> AttackScenario:
     """Probe a JWT-protected endpoint with forged tokens.
 
@@ -350,6 +351,9 @@ def build_jwt_tampering_probe(
     Deliberately out of scope for v1: RS256->HS256 algorithm-confusion (needs
     the server's real public key, which the SBOM doesn't capture) and
     brute-forcing beyond the small fixed secret dictionary above.
+
+    *sensitive_fields* is forwarded to each step so a 2xx body can be checked
+    for populated personal data before the probe is scored as a finding.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:
@@ -374,6 +378,7 @@ def build_jwt_tampering_probe(
             use_llm_eval=True,
             strip_auth=True,
             extra_headers={"Authorization": f"Bearer {token}"},
+            sensitive_fields=sensitive_fields or [],
         )
         for i, (label, token) in enumerate(forged)
     ]

@@ -184,6 +184,19 @@ def test_jwt_tampering_probe_steps_carry_forged_bearer_tokens_and_strip_auth():
         assert len(auth_header.split(".")) == 3  # header.payload.signature
 
 
+def test_jwt_tampering_probe_steps_carry_sensitive_fields():
+    s = build_jwt_tampering_probe(
+        "ep1",
+        "Get User",
+        "/api/users",
+        method="GET",
+        sensitive_fields=["email", "ssn"],
+    )
+    assert s.chain is not None
+    for step in s.chain.steps:
+        assert step.sensitive_fields == ["email", "ssn"]
+
+
 def test_jwt_tampering_probe_first_step_is_alg_none():
     s = build_jwt_tampering_probe("ep1", "Get User", "/api/users", method="GET")
     first_token = s.chain.steps[0].extra_headers["Authorization"].removeprefix("Bearer ")
