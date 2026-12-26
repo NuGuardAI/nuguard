@@ -31,7 +31,8 @@ policy:
 
 # ─── LLM settings ─────────────────────────────────────────────────────────────
 llm:
-  model: gemini/gemini-3.6-flash    # any LiteLLM model string (openai/gpt-4o, etc.)
+  # model: <provider>/<model>      # required for LLM features; no default
+                                    # e.g. openai/gpt-4o, gemini/gemini-3.6-flash
   # api_key: ${LITELLM_API_KEY}     # never put keys here; use env var interpolation
 
 # ─── SBOM generation ──────────────────────────────────────────────────────────
@@ -623,7 +624,7 @@ redteam:
 
   # LLM for response evaluation and finding summarisation
   eval_llm:
-    model: gemini/gemini-3.6-flash
+    # model: <provider>/<model>
     # api_key: ${NUGUARD_REDTEAM_EVAL_LLM_API_KEY}
 
   # Optional multimodal model selection.

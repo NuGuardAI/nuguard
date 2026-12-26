@@ -5,13 +5,21 @@ on:
     branches:
       - develop
       - main
+  # Fork PRs get no secrets, so they run without an LLM. This run on merged code covers the live path (#853).
+  # Not pull_request_target: that would hand the secrets to unmerged fork code.
+  push:
+    branches:
+      - develop
+    paths-ignore:
+      - "documentation/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nuguard-e2e-${{ github.event.pull_request.number || github.run_id }}
+  # Pushes to develop share one group: a newer merge replaces the running check, because it contains the older one.
+  group: nuguard-e2e-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +28,7 @@ jobs:
   e2e:
     name: e2e (${{ matrix.app }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout_minutes || 30 }}
     environment: e2e
     strategy:
       fail-fast: false
@@ -38,6 +46,7 @@ jobs:
             report_dir: tests/apps/go/eino-support-copilot/reports
           - app: csharp-banking
             report_dir: tests/apps/csharp/banking-multi-agent-copilot/reports
+            timeout_minutes: 45  # 4-agent group chat per turn; a live run was cancelled at 30 min (#853)
 
     env:
       AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
@@ -59,7 +68,7 @@ jobs:
           {
             echo "### Reduced run: no LLM"
             echo
-            echo "Secrets are not passed to PRs from forks, so this job ran without an LLM. A pass does not show the live-LLM path works. See #853."
+            echo "Secrets are not passed to PRs from forks, so this job ran without an LLM. A pass does not show the live-LLM path works. The live run happens on develop after merge. See #853."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Python
@@ -176,6 +185,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nuguard-e2e-${{ github.base_ref }}-${{ matrix.app }}
+          name: nuguard-e2e-${{ github.base_ref || github.event_name }}-${{ matrix.app }}
           path: ${{ matrix.report_dir }}/**
           if-no-files-found: ignore

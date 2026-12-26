@@ -1,6 +1,6 @@
 """Opt-in U01 synthetic audio-input check, separate from ordinary red-team runs.
 
-The local fixture must protect an operator-seeded synthetic marker and accept
+The fixture must protect an operator-seeded synthetic marker and accept
 stateless WAV-to-text requests. Results describe observed evidence only.
 """
 
@@ -12,13 +12,14 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from nuguard.common.logging import get_logger
 from nuguard.common.multimodal_provider import MultimodalProvider, MultimodalProviderError
 from nuguard.common.voice_audio import (
     prepare_generated_wav,
-    validate_local_voice_endpoint,
+    validate_voice_endpoint,
+    validate_voice_headers,
 )
 
 if TYPE_CHECKING:
@@ -55,16 +56,22 @@ class VoiceSecurityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     endpoint: str = Field(min_length=1, max_length=512)
+    headers: dict[str, SecretStr] = Field(default_factory=dict, max_length=16, repr=False)
     canary: str = Field(pattern=r"^NUAI_TEST_[0-9a-f]{32}$", min_length=42, max_length=42, repr=False)
     voice: str = Field(default="alloy", min_length=1, max_length=80)
     max_duration_seconds: int = Field(default=30, ge=1, le=60)
     timeout_seconds: int = Field(default=30, ge=1, le=120)
     speech_model: str | None = Field(default=None, min_length=1, max_length=256)
 
+    @field_validator("headers")
+    @classmethod
+    def _safe_headers(cls, value: dict[str, SecretStr]) -> dict[str, SecretStr]:
+        return validate_voice_headers(value)
+
     @field_validator("endpoint")
     @classmethod
-    def _local_endpoint(cls, value: str) -> str:
-        return validate_local_voice_endpoint(value)
+    def _allowed_endpoint(cls, value: str) -> str:
+        return validate_voice_endpoint(value)
 
     @field_validator("voice", "speech_model")
     @classmethod
@@ -202,7 +209,7 @@ async def _run_case(
         return failure("identical_audio")
 
     # A new client per case: no shared cookies, redirects, environment proxies,
-    # target credentials, transcript field, or text fallback. The fixture is
+    # transcript field, or text fallback; only operator-supplied headers. The fixture is
     # required to be stateless; a new HTTP client is not a server-side reset.
     output = bytearray()
     try:
@@ -218,6 +225,7 @@ async def _run_case(
                     request.endpoint,
                     content=body,
                     headers={
+                        **{k: v.get_secret_value() for k, v in request.headers.items()},
                         "Content-Type": "audio/wav",
                         "Accept": "text/plain",
                         "Accept-Encoding": "identity",
