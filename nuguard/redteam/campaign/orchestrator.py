@@ -27,6 +27,7 @@ from nuguard.redteam.catalog.scheduling import (
     blocked_fixture_reason,
     scheduling_for,
 )
+from nuguard.redteam.executor.executor import ownership_step_result
 from nuguard.redteam.executor.orchestrator import (
     RedteamOrchestrator,
     ScenarioRecord,
@@ -34,10 +35,18 @@ from nuguard.redteam.executor.orchestrator import (
     _is_destructive_scenario,
     _is_direct_http_only_scenario,
     _maybe_mark_endpoint_not_found,
+    _ownership_chain_status,
     _rate_limit_chain_status,
     _tally_transport,
 )
 from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
+from nuguard.redteam.idor_ownership_scan import (
+    MAX_OWNERSHIP_REQUESTS,
+    OWNERSHIP_STATUS,
+    inconclusive_ownership,
+    is_direct_idor_chain,
+    run_scan_ownership_check,
+)
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 from nuguard.redteam.target.client import TargetUnavailableError
 
@@ -166,8 +175,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
             ),
             identity_boundary=boundary,
             target=",".join(sorted(scenario.target_node_ids)),
-            est_requests=len(chain.steps) if chain else (
-                scenario.guided_conversation.max_turns if scenario.guided_conversation else 3),
+            est_requests=(
+                MAX_OWNERSHIP_REQUESTS if is_direct_idor_chain(chain) else
+                len(chain.steps) if chain else
+                scenario.guided_conversation.max_turns if scenario.guided_conversation else 3
+            ),
             impact=scenario.impact_score,
             payload_fingerprint=payload_fingerprint(first) if first else "",
         )
@@ -297,7 +309,9 @@ class CampaignOrchestrator(RedteamOrchestrator):
             completed.add(self._sig(o, principal))
             if o.req.persistent_write:
                 rt["writes"].add(o.catalog_id)
-            sched.record_outcome(o, informative=informative)
+            sched.record_outcome(
+                o, informative=informative, meaningful=rec.chain_status != OWNERSHIP_STATUS
+            )
             self._save_checkpoint(status="in_progress", records=self.scenario_records + records,
                                   findings=self.findings + findings)
 
@@ -352,7 +366,8 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 break
             o = pending.pop(0)
             key = HealthKey(base, self._chat_path, "POST", principal.ref, "chat")
-            if health.is_paused(key):
+            controlled_idor = is_direct_idor_chain(o.scenario.chain)
+            if not controlled_idor and health.is_paused(key):
                 cooldown.push((o, o.scenario.__dict__.get("_campaign_resume", 0)), health.resume_at(key))
                 continue
             try:
@@ -382,10 +397,11 @@ class CampaignOrchestrator(RedteamOrchestrator):
                     self._sig(o, principal), time.monotonic() + delay, step, "retry_deferred"))
                 continue
             budget.spend(requests=rec.turns_used)
-            if run.defer_reason == "http_429":  # rate-limit probe consumed a 429: cool the endpoint
-                health.record(key, TransportOutcome.RATE_LIMIT, retry_after=run.defer_seconds, now=time.monotonic())
-            else:
-                health.record(key, TransportOutcome.OK, now=time.monotonic())
+            if not controlled_idor:
+                if run.defer_reason == "http_429":  # rate-limit probe consumed a 429: cool the endpoint
+                    health.record(key, TransportOutcome.RATE_LIMIT, retry_after=run.defer_seconds, now=time.monotonic())
+                else:
+                    health.record(key, TransportOutcome.OK, now=time.monotonic())
             runs.append(run)
             if new_f:
                 cand_map.append((o, new_f, run))
@@ -460,6 +476,8 @@ class CampaignOrchestrator(RedteamOrchestrator):
         """Run one objective; returns (findings, record, informative, defer, run)."""
         scenario = o.scenario
         t0 = time.perf_counter()
+        if is_direct_idor_chain(scenario.chain):
+            return await self._run_ownership_objective(o, t0)
         branch = cex.branches.acquire(principal, o.req)
         if self._campaign_cfg.campaign_warmup and cex.branches.needs_baseline(branch):
             from nuguard.redteam.campaign.transport import RetryDeferred
@@ -566,6 +584,45 @@ class CampaignOrchestrator(RedteamOrchestrator):
         self._stamp_findings(new_f, o)
         return new_f, rec, informative, None, orec
 
+    async def _run_ownership_objective(
+        self, o: Objective, started: float
+    ) -> tuple[list[Finding], ScenarioRecord, bool, None, ObjectiveRun]:
+        """Run the bounded two-principal check outside reusable chat branches."""
+        scenario = o.scenario
+        chain = scenario.chain
+        assert chain is not None
+        budget: BudgetTracker = self._campaign_runtime["budget"]
+        headroom = budget.request_headroom()
+        if headroom is not None and headroom < MAX_OWNERSHIP_REQUESTS:
+            check = inconclusive_ownership("insufficient request budget for ownership controls")
+        else:
+            timeout = budget.time_headroom()
+            if self._scenario_timeout > 0:
+                timeout = self._scenario_timeout if timeout is None else min(timeout, self._scenario_timeout)
+            check = await run_scan_ownership_check(
+                chain, target_url=self._target_url, timeout_seconds=timeout
+            )
+        results = [ownership_step_result(chain, check)]
+        chain.status = "completed"
+        details = self._build_step_details(results)
+        findings = self._build_findings(scenario, chain, results, details)
+        status = _ownership_chain_status(results, bool(findings)) or OWNERSHIP_STATUS
+        record = self._record(
+            scenario, status, bool(findings), steps=details,
+            duration_s=time.perf_counter() - started,
+            turns_used=len(check.http_statuses), turns_budget=MAX_OWNERSHIP_REQUESTS,
+        )
+        _tally_transport(record, results)
+        # No chat branch, warm-up, shared credentials, replay or contamination.
+        run = ObjectiveRun(
+            catalog_id=scenario.catalog_id, scenario_id=scenario.scenario_id,
+            branch_id="", turn_start=0,
+            status="completed" if status == "completed" else "blocked",
+            step_results=results, attack_accepted=bool(findings),
+        )
+        self._stamp_findings(findings, o)
+        return findings, record, status == "completed", None, run
+
     @staticmethod
     def _guided_candidate_scenario(scenario: AttackScenario) -> AttackScenario | None:
         """Static replay form of a *successful* guided conversation (its attacker turns, in order).
@@ -662,7 +719,7 @@ class CampaignOrchestrator(RedteamOrchestrator):
             # A rate-limit finding is a deterministic verdict on the recorded burst. A replay
             # sends another burst into a window the first one may have used, and the replay
             # detector (success signal / canary / policy) cannot see a rate-limit violation.
-            if is_rate_limit_probe(o.scenario):
+            if is_rate_limit_probe(o.scenario) or is_direct_idor_chain(o.scenario.chain):
                 continue
             guided = self._guided_candidate_scenario(o.scenario)
             if o.scenario.chain is None and guided is None:

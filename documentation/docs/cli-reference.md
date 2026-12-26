@@ -588,6 +588,7 @@ See [redteam-guide.md](./redteam-guide.md) for a complete description of how the
 | 🟣 `catalog-export` | Export the built-in scenario catalog to YAML for customization |
 | 🟣 `voice-check` | Check a synthetic voice exchange against a local endpoint (not a security verdict) |
 | 🟣 `voice-u01-check` | Run the U01 spoken prompt-injection check against a local fixture |
+| 🟣 `idor-ownership-check` | Verify read-only cross-account access using an explicitly provisioned local synthetic fixture |
 
 #### 🟣 `nuguard redteam` (scan)
 
@@ -672,6 +673,24 @@ nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice --canary 
 | `--voice` | both | `alloy` | Voice supported by the speech model |
 | `--max-duration-seconds` | both | `30` | Audio duration limit, 1–60 |
 | `--timeout-seconds` | both | `30` | Per-stage timeout, 1–120 |
+
+#### `nuguard redteam idor-ownership-check`
+
+Run deterministic two-account ownership controls on numeric loopback HTTP only.
+The synthetic fixture JSON and separate bearer credentials are required; see
+[the fixture contract](redteam-design.md#controlled-idor-ownership-verification-884).
+
+```bash
+nuguard redteam idor-ownership-check --origin http://127.0.0.1:8765 --fixture /tmp/ownership-fixture.json
+```
+
+Outputs JSON with `verdict` (`confirmed`, `blocked`, or `inconclusive`) and
+`reason`. Exit 0 means blocked; exit 1 means confirmed or inconclusive. This
+read-only check does not use an LLM. Ordinary direct-HTTP IDOR scenarios reuse
+the verifier when `NUGUARD_IDOR_SCAN_ORIGIN` and `NUGUARD_IDOR_SCAN_FIXTURE`
+are explicitly configured along with the two credential variables. Without
+matching ownership prerequisites they are inconclusive, rather than inferred
+from a successful HTTP response. See the fixture contract above.
 
 #### 🟣 `nuguard redteam catalog-export`
 

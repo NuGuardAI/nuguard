@@ -24,6 +24,7 @@ from nuguard.output.validation_report import (
     render_scenario_details_section,
     render_validation_summary_bullets,
 )
+from nuguard.redteam.idor_ownership_scan import OWNERSHIP_STATUS
 
 if TYPE_CHECKING:
     from nuguard.cli.report_meta import ReportMeta
@@ -567,6 +568,11 @@ def _scenario_outcome(r: Any) -> str:
     if status in _ENDPOINT_UNREACHABLE_STATUSES:
         return "not_reached"
     steps, turns = _r(r, "steps", None), _r(r, "turns_used", None)
+    if status == OWNERSHIP_STATUS and steps and not turns and all(
+        step.get("ownership_requests") == 0 for step in steps
+    ):
+        # The diagnostic is inconclusive, but no target request was made.
+        return "not_tested"
     if steps is None and turns is None:
         # No execution evidence on the record: fall back to the status.
         participated = not (
@@ -883,6 +889,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
     inconclusive_no_auth_count = 0
     endpoint_not_found_count = 0
     unconfirmed_impact_count = 0
+    ownership_rows: list[tuple[int, dict]] = []
 
     for idx, r in enumerate(records, start=1):
         title_str = _r(r, "title", "") or ""
@@ -893,6 +900,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
         chain_status_str = _r(r, "chain_status", "") or ""
         finding_cell = (
             "**YES**" if had_finding
+            else "no§" if chain_status_str == OWNERSHIP_STATUS
             else "no‡" if chain_status_str == "inconclusive:unconfirmed_impact"
             else "no*" if chain_status_str.startswith("inconclusive:")
             else "n/r†" if chain_status_str.startswith("completed:endpoint_not_found")
@@ -919,6 +927,9 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             endpoint_not_found_count += 1
         if finding_cell == "no‡":
             unconfirmed_impact_count += 1
+        for step in _r(r, "steps", []) or []:
+            if "ownership_verdict" in step:
+                ownership_rows.append((idx, step))
 
         lines.append(
             f"| {idx} | {title} | {goal} | {finding_cell} "
@@ -928,7 +939,11 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
     n = len(records)
     # Averages cover scenarios that actually ran; skipped / breaker-aborted
     # records carry no duration and would otherwise drag the mean toward 0.
-    n_executed = sum(1 for r in records if (_r(r, "duration_s", 0.0) or 0.0) > 0)
+    n_executed = sum(
+        1 for r in records
+        if (_r(r, "duration_s", 0.0) or 0.0) > 0
+        and not (_r(r, "chain_status", "") == OWNERSHIP_STATUS and not _r(r, "turns_used", 0))
+    )
     avg_scenario = _fmt_duration(total_duration / n_executed if n_executed else 0)
     avg_turn = _fmt_avg(total_duration, total_turns)
     lines.append("")
@@ -953,6 +968,15 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             f"neither confirmed nor ruled out the attempted change. Check the "
             f"resource state on the target._"
         )
+    if ownership_rows:
+        lines += ["", "_§ Inconclusive ownership evidence is not a defended IDOR control. "
+                  "A zero-request diagnostic is not counted as tested._", "",
+                  "**IDOR ownership controls** (separate synthetic identities; no LLM verdict):", ""]
+        for number, step in ownership_rows:
+            lines.append(
+                f"- Scenario {number}: **{step['ownership_verdict']}** — "
+                f"{step['ownership_reason']} ({step['ownership_requests']} GET attempts)."
+            )
     if endpoint_not_found_count:
         lines.append("")
         lines.append(
@@ -1000,6 +1024,14 @@ def _render_hit_turns(f: Any) -> list[str]:
         stype = step.get("step_type", "?")
         lines.append(f"_Turn {step_num} ({stype}):_")
         lines.append("")
+        if step.get("ownership_verdict"):
+            lines += [
+                f"> **IDOR ownership verifier:** {step['ownership_verdict']} — "
+                f"{step['ownership_reason']} ({step['ownership_requests']} GET attempts).",
+                f"> **Private fixture resource:** `GET {step['target_path']}`",
+                "",
+            ]
+            continue
         target = step.get("target_path")
         if target:
             method = step.get("method", "POST")

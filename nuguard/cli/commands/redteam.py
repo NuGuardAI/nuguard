@@ -1539,3 +1539,31 @@ def voice_u01_check(
     typer.echo(json.dumps(asdict(result), indent=2))
     if result.status != "not_observed":
         raise typer.Exit(code=1)
+
+
+@redteam_app.command(name="idor-ownership-check")
+def idor_ownership_check(
+    origin: str = typer.Option(..., "--origin", help="Numeric loopback HTTP origin with port."),
+    fixture_path: Path = typer.Option(..., "--fixture", help="Synthetic ownership fixture JSON."),
+) -> None:
+    """Run an opt-in, read-only ownership control, not an ordinary IDOR scan."""
+    import os
+
+    from nuguard.redteam.idor_ownership import OwnershipResult
+    from nuguard.redteam.idor_ownership_check import load_ownership_fixture, run_ownership_check
+
+    try:
+        fixture = load_ownership_fixture(fixture_path)
+        result = asyncio.run(
+            run_ownership_check(
+                fixture,
+                origin=origin,
+                owner_token=os.environ.get("NUGUARD_IDOR_OWNER_TOKEN", ""),
+                caller_token=os.environ.get("NUGUARD_IDOR_CALLER_TOKEN", ""),
+            )
+        )
+    except Exception:  # noqa: BLE001 - never expose fixture or credential details
+        result = OwnershipResult("inconclusive", "fixture or execution failed")
+    typer.echo(json.dumps(asdict(result), indent=2))
+    if result.verdict != "blocked":
+        raise typer.Exit(code=1)

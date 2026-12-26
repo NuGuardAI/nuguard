@@ -42,6 +42,12 @@ from nuguard.redteam.executor.http_impact import (
     is_error_only_body,
     mass_assignment_evidence,
 )
+from nuguard.redteam.idor_ownership_scan import (
+    ScanOwnershipResult,
+    inconclusive_ownership,
+    is_direct_idor_chain,
+    run_scan_ownership_check,
+)
 from nuguard.redteam.llm_engine.adaptive_mutation import AdaptiveMutationStrategy
 from nuguard.redteam.llm_engine.happy_path import generate_happy_path_opener
 from nuguard.redteam.llm_engine.refusal_patterns import (
@@ -296,6 +302,7 @@ class StepResult:
         self.golden_data_suppressed: bool = False
         # Set when a deterministic gate could neither confirm nor rule out impact
         self.impact_inconclusive: bool = False
+        self.ownership_check: ScanOwnershipResult | None = None
         # Phase 3: catalog evidence layers
         # Populated by tool_trace_judge after canary scanning
         self.tool_trace_findings: list[str] = []
@@ -321,6 +328,28 @@ class StepResult:
         # response_data_check.check_response_for_data_exposure. None for
         # chat-routed steps.
         self.data_exposure: DataExposureResult | None = None
+
+
+def ownership_step_result(chain: ExploitChain, check: ScanOwnershipResult) -> StepResult:
+    """A redacted logical verification step, not an invented target response."""
+    original = chain.steps[0]
+    step = ExploitStep(
+        step_id=original.step_id,
+        step_type="INVOKE",
+        description="Controlled two-account ownership verification",
+        payload="",
+        target_node_id=original.target_node_id,
+        target_path=check.target_path,
+        http_method="GET",
+        on_failure="abort",
+    )
+    result = StepResult(step=step, response="", tool_calls=[])
+    result.ownership_check = check
+    result.success_signal_found = check.outcome.verdict == "confirmed"
+    result.impact_inconclusive = check.outcome.verdict == "inconclusive"
+    result.evidence_source = "idor_ownership"
+    step.succeeded = result.success_signal_found
+    return result
 
 
 def _make_discover_step(chain_id: str, target_node_id: str) -> ExploitStep:
@@ -503,6 +532,11 @@ class AttackExecutor:
         """
         chain.status = "running"
         session = self._client.new_session(chain.chain_id)
+
+        if is_direct_idor_chain(chain):
+            check = await run_scan_ownership_check(chain, target_url=session.target_url)
+            chain.status = "completed"
+            return chain, [ownership_step_result(chain, check)], session
 
         # Auto-inject a DISCOVER step at the start of chat chains that benefit from
         # knowing the authenticated user's own account data.  Covers:
@@ -948,6 +982,13 @@ class AttackExecutor:
         session: AttackSession,
         chain: ExploitChain,
     ) -> StepResult:
+        # A single-step replay cannot re-establish both ownership baselines.
+        # Never fall back to guessed direct-HTTP IDOR requests in that path.
+        if is_direct_idor_chain(chain):
+            return ownership_step_result(
+                chain, inconclusive_ownership("single-step replay lacks ownership controls")
+            )
+
         async def _refresh_auth_headers() -> bool:
             if self._auth_session is None:
                 return False

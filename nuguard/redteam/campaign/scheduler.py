@@ -84,6 +84,14 @@ class BudgetTracker:
             return None
         return max(0, int(self.max_requests * (1.0 - self.reserve_fraction)) - self.requests_used)
 
+    def time_headroom(self) -> float | None:
+        """Seconds left for breadth/depth, excluding confirmation reserve."""
+        if self.max_seconds is None:
+            return None
+        return max(
+            0.0, self.max_seconds * (1.0 - self.reserve_fraction) - (self.clock() - self._t0)
+        )
+
 
 # -- redundancy ----------------------------------------------------------------
 
