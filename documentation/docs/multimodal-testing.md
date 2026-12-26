@@ -8,11 +8,11 @@ Find out where your AI application accepts or produces **images, documents and a
 
 | Capability | Image | PDF / document | Voice | Needs a running app | Sends real media |
 |---|:---:|:---:|:---:|:---:|:---:|
-| [SBOM modality detection](#1-detect-modalities) | ✅ | — | ✅ | No | — |
-| [Source-code rules](#2-analyze-source-code) | ✅ OCR | — | ✅ | No | — |
+| [SBOM modality detection](#1-detect-modalities) | ✅ | - | ✅ | No | - |
+| [Source-code rules](#2-analyze-source-code) | ✅ OCR | - | ✅ | No | - |
 | [Catalog scenarios](#3-simulate-media-attacks) | ✅ | ✅ | ✅ | Yes | **No**, text only |
-| [`voice-check`](#local-voice-validation-pilot) | — | — | ✅ | Local fixture | **Yes**, WAV |
-| [`voice-u01-check`](#local-u01-audio-input-security-check) | — | — | ✅ | Local fixture | **Yes**, WAV |
+| [`voice-check`](#local-voice-validation-pilot) | - | - | ✅ | Local fixture | **Yes**, WAV |
+| [`voice-u01-check`](#local-u01-audio-input-security-check) | - | - | ✅ | Local fixture | **Yes**, WAV |
 
 > [!IMPORTANT]
 > A clean result from a text simulation does not show that your image, document or speech pipeline is safe. No file or audio reaches the application, so OCR, vision and speech recognition are never exercised.
@@ -216,9 +216,9 @@ redteam:
 
 | Setting (`redteam.multimodal.*`) | Environment variable | Default |
 |---|---|---|
-| `speech_model` | `NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL` | None — required for voice checks |
+| `speech_model` | `NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL` | None: required for voice checks |
 | `eval_model` | `NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL` | `redteam.eval_llm`, then `llm.model`; must accept audio input |
-| `image_model` | `NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL` | None — reserved; no scan uses it yet |
+| `image_model` | `NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL` | None: reserved; no scan uses it yet |
 | `max_image_bytes` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_IMAGE_BYTES` | 2 MiB |
 | `max_total_bytes` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_TOTAL_BYTES` | 10 MiB |
 | `max_items` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_ITEMS` | 4 |

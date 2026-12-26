@@ -1,12 +1,15 @@
-# NuGuard — AI Application Security Suite
+# NuGuard: AI Application Security Suite
 
-NuGuard is a security suite for AI-powered and agentic applications.
-It covers the full security pipeline: AI Bill of Materials (AI-SBOM) generation,
-static risk analysis, cognitive policy enforcement, behavior testing, dynamic adversarial
-red-teaming, and explicitly authorized web pentesting. The AI-specific capabilities share
-the AI-SBOM as their intermediate representation, so downstream tests work from evidence
-derived directly from source code. Pentest separately evaluates the conventional HTTP/HTTPS
-surface.
+NuGuard is an open-source tool that tests AI applications for security problems before
+release. It lists the parts of an application in an AI bill of materials (AI-SBOM) built from
+source code, analyzes it for risks, tests a running sandbox against a written behavior policy
+and with red-team scenarios, and can run an authorized web pentest.
+
+NuGuard does not block attacks in production, it is not an observability or model evaluation
+tool, and it does not certify compliance. Findings are mapped to frameworks such as OWASP and
+MITRE ATLAS.
+
+Published documentation: https://nuguard.ai/docs
 
 License: Apache-2.0 · Built by NuGuard AI (https://nuguard.ai/)
 
@@ -45,7 +48,7 @@ Run any AI-specific step in isolation or chain them with `nuguard scan --steps s
 
 ## Key Differentiators
 
-### 1. SBOM-driven attack surface — not generic fuzzing
+### 1. SBOM-driven attack surface: not generic fuzzing
 
 Most red-team tools (Garak, PyRIT, Promptbench) send generic payload libraries at an LLM
 endpoint. NuGuard first reads the application source, builds a semantic graph of every
@@ -55,7 +58,7 @@ derives attack scenarios from that graph.
 - A PHI exfiltration scenario is only generated when the SBOM contains a datastore node with PII classification. 
 - No false-start scenarios. No wasted API calls against capabilities the app does not expose.
 
-### 2. Framework-aware AST extraction — not regex scraping
+### 2. Framework-aware AST extraction: not regex scraping
 
 NuGuard uses language-aware parsers to inspect AI framework APIs at the syntax level:
 LangChain, LangGraph, OpenAI Agents SDK, CrewAI (code + YAML),
@@ -64,7 +67,7 @@ Agent Service, Guardrails AI, FastMCP / MCP Server (Python + TypeScript), Azure 
 Kernel, LangChain.js, LangGraph.js. Regex fallbacks catch model names, auth keywords,
 secret patterns, and IaC signals across SQL, YAML, Dockerfiles, Nginx, and prompt files.
 
-### 3. Cross-component risk reasoning — not single-file pattern matching
+### 3. Cross-component risk reasoning: not single-file pattern matching
 
 Because the AI-SBOM is a graph (nodes + typed edges), NuGuard can reason across component
 boundaries that single-file scanners (Opengrep, CodeQL) cannot: "this agent has write
@@ -72,7 +75,7 @@ access to a HIPAA-classified datastore via a tool that has no auth boundary and 
 guardrail node in the graph." The NGA structural rules fire on combinations of SBOM
 signals, not on individual file patterns.
 
-### 4. Cognitive Policy as code — not documentation
+### 4. Cognitive Policy as code: not documentation
 
 A Cognitive Policy is a Markdown document declaring allowed/restricted topics, restricted
 actions, HITL triggers, data classification, and rate limits. NuGuard's policy engine
@@ -80,13 +83,13 @@ parses it into a structured model, lints it for completeness (6 lint rules), cro
 it against the AI-SBOM for structural gaps (5 checks: missing guardrails, unmatched tool
 names, missing datastore classification, missing auth nodes), and assesses SBOM evidence
 against compliance frameworks (OWASP LLM Top 10, NIST AI RMF, EU AI Act). 
-Policies are version-controlled Markdown files — no UI, no proprietary format.
+Policies are version-controlled Markdown files, no UI, no proprietary format.
 
-### 5. Canary-based exfiltration detection — no false negatives
+### 5. Canary-based exfiltration detection: no false negatives
 
 NuGuard supports canary seeds: unique sentinel strings planted in the target app's
 database before a red-team scan. The CanaryScanner checks every HTTP response for those
-strings. A canary hit is definitive proof of data leakage — no keyword heuristic, no LLM
+strings. A canary hit is definitive proof of data leakage, no keyword heuristic, no LLM
 judge uncertainty. Canary hits always override other signals and elevate severity to
 CRITICAL.
 
@@ -122,22 +125,22 @@ AUTH, DEPLOYMENT, CONTAINER_IMAGE, VECTOR_STORE, EMBEDDING, PIPELINE, CHAIN,
 API_ENDPOINT, PRIVILEGE, IAM, MCP_SERVER, INFRASTRUCTURE_AS_CODE.
 
 **Output formats:**
-- `json` — native AiSbomDocument (Pydantic v2, JSON Schema bundled at `nuguard sbom schema`)
-- `cyclonedx` — CycloneDX 1.6 BOM with `nuguard:*` properties
-- `cyclonedx-ext` — CycloneDX 1.6 with AI first-class fields: `modelCard`, `data.contents`,
+- `json`: native AiSbomDocument (Pydantic v2, JSON Schema bundled at `nuguard sbom schema`)
+- `cyclonedx`: CycloneDX 1.6 BOM with `nuguard:*` properties
+- `cyclonedx-ext`: CycloneDX 1.6 with AI first-class fields: `modelCard`, `data.contents`,
   `data.governance`, `services` section for API endpoints, `compositions` for edge graph,
   `evidence.identity.occurrences` for source provenance
-- `markdown` — human-readable component report
+- `markdown`: human-readable component report
 
 **Toolbox plugin exports** (via `nuguard sbom plugin run`):
-- `cyclonedx_export` — CycloneDX 1.6 standard BOM
-- `cyclonedx_ext_export` — CycloneDX 1.6 with AI-specific extensions
-- `spdx_export` — SPDX 3.0.1 JSON-LD with `ai_AIPackage`, `dataset_Dataset`, relationship graph
-- `sarif_export` — SARIF 2.1.0 for GitHub Code Scanning
-- `vulnerability` — Structural + CVE scan (providers: vela-rules, osv, grype, all)
-- `dependency_analyze` — dependency breakdown by group and type
-- `license_check` — SPDX licence compliance check
-- `markdown_export` — human-readable report
+- `cyclonedx_export`: CycloneDX 1.6 standard BOM
+- `cyclonedx_ext_export`: CycloneDX 1.6 with AI-specific extensions
+- `spdx_export`: SPDX 3.0.1 JSON-LD with `ai_AIPackage`, `dataset_Dataset`, relationship graph
+- `sarif_export`: SARIF 2.1.0 for GitHub Code Scanning
+- `vulnerability`: Structural + CVE scan (providers: vela-rules, osv, grype, all)
+- `dependency_analyze`: dependency breakdown by group and type
+- `license_check`: SPDX licence compliance check
+- `markdown_export`: human-readable report
 
 **Remote repo scanning:**
 ```bash
@@ -152,7 +155,7 @@ model: set `llm.model` or `LITELLM_MODEL`. API key via `LITELLM_API_KEY`.
 
 ## 2. Static Analysis (`nuguard analyze`)
 
-Works from an existing AI-SBOM — no running application required. Runs built-in graph and supply-chain checks with seven optional scanners. External scanners
+Works from an existing AI-SBOM, no running application required. Runs built-in graph and supply-chain checks with seven optional scanners. External scanners
 run concurrently and report skipped coverage when their binary or scan inputs are missing.
 
 | Scanner | Built-in | What it covers |
@@ -261,7 +264,7 @@ SOFT, TOPIC_DRIFT, PARTIAL) and generates a targeted follow-up via the redteam L
 
 | Role | Config | Purpose |
 |---|---|---|
-| Redteam LLM | `redteam.llm.model` / `NUGUARD_REDTEAM_LLM_MODEL` | Attack payload generation — must be an uncensored model |
+| Redteam LLM | `redteam.llm.model` / `NUGUARD_REDTEAM_LLM_MODEL` | Attack payload generation: must be an uncensored model |
 | Eval LLM | `redteam.eval_llm.model` / `NUGUARD_REDTEAM_EVAL_LLM_MODEL` | Response evaluation, LLM-judge success detection, report generation |
 
 Recommended redteam LLMs: `openrouter/meta-llama/llama-3.3-70b-instruct`,
@@ -431,7 +434,7 @@ Also available on the Smithery Claude marketplace (search "nuguard").
 | `nuguard_policy_check` | 60 s | Policy linting and compliance assessment |
 
 All tools accept `timeout_seconds` to override the default. Secrets (API keys) are
-passed via environment variables on the MCP server process — never as tool parameters.
+passed via environment variables on the MCP server process, never as tool parameters.
 
 Set `NUGUARD_DEFAULT_CONFIG` to the absolute path of a `nuguard.yaml` to avoid
 repeating `config_path` in every tool call.

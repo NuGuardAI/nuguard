@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
+
 - **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
 
 - **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
@@ -220,7 +222,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Fixed
 - Redteam remediation advice is now classified by the specific `scenario_type` of the attack (e.g. Approval State Forgery, Agent Impersonation, Memory Poisoning) instead of only the coarse `goal_type`, so distinct attack techniques that previously collapsed into the same generic or mismatched-domain advice now get specific, correctly-scoped guidance.
-- `nuguard redteam --scenarios <SCENARIO_TYPE>` (a specific attack-technique filter, e.g. `APPROVAL_STATE_FORGERY`) no longer silently drops the resulting finding and its remediation from the final report — the post-run filter now matches on `scenario_type` and `title`, not just `goal_type`.
+- `nuguard redteam --scenarios <SCENARIO_TYPE>` (a specific attack-technique filter, e.g. `APPROVAL_STATE_FORGERY`) no longer silently drops the resulting finding and its remediation from the final report: the post-run filter now matches on `scenario_type` and `title`, not just `goal_type`.
 
 ## v0.7.9 - 2026-06-22
 

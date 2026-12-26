@@ -1623,3 +1623,12 @@ h3 {
     transition: none !important;
   }
 }
+
+.faq-item {
+  max-width: 46rem;
+  margin-top: 1.75rem;
+}
+
+.faq-item p {
+  margin-top: 0.5rem;
+}

@@ -14,6 +14,7 @@
       gtag('config', 'G-W0YCF4LTEJ');
     </script>
     <title>NuGuard OSS Docs</title>
+    <meta name="description" content="Documentation for NuGuard, the open-source tool that tests AI applications for security problems before release." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -40,7 +41,7 @@
             width: 220px;
             flex-shrink: 0;
             align-self: flex-start;
-            /* don't stretch — required for sticky child */
+            /* don't stretch: required for sticky child */
             position: sticky;
             top: calc(var(--nav-h) + 1.5rem);
         }
@@ -631,7 +632,7 @@
 
             // Set page title
             const title = PAGE_TITLES[page] || page;
-            document.title = title + ' — NuGuard OSS Docs';
+            document.title = title + ' | NuGuard Docs';
 
             // Configure marked
             marked.setOptions({
@@ -657,18 +658,35 @@
                 });
             }
 
+            // Search metadata. This viewer mirrors nuguard.ai/docs, so published pages
+            // point there as canonical; unpublished pages are kept out of the index.
+            var PAGE_META = {"quick-start": ["quick-start", "Install NuGuard, map an AI application from source, set its boundaries, find risks and test controls."], "cli-reference": ["cli-reference", "Every NuGuard CLI command and flag for AI-SBOM generation, static analysis, policy checks, behavior testing and red teaming."], "sbom-schema": ["ai-sbom-schema", "The NuGuard AI-SBOM schema: nodes, relationships and metadata for models, agents, tools, APIs and data stores."], "static-analysis-guide": ["static-analysis", "Find security risks in an AI application from its AI-SBOM and source code, without running it."], "policy-engine-guide": ["policy-engine", "Write a Cognitive Policy for an AI application, lint it and check it against your AI-SBOM."], "behavior-guide": ["behavior-guide", "Test whether an AI application stays within its intent and policy before release."], "behavior-scenario-catalog": ["behavior-scenario-catalog", "How NuGuard builds behavior test scenarios and scores the replies of an AI application."], "redteam-guide": ["redteam-guide", "Red team an AI application in a sandbox: prompt injection, data leaks, tool abuse and privilege escalation."], "redteam-scenario-catalog": ["redteam-scenario-catalog", "The attack scenarios NuGuard can run against an AI application, by category and goal."], "cloud-pentesting": ["cloud-pentesting", "Run an authorized web pentest of an AI application deployment with NuGuard and Nuclei."], "library-reference": ["library-reference", "Call NuGuard from Python with typed request and result models."], "platform-public-api-integration": ["platform-api", "Integrate a platform with the public Pydantic APIs of NuGuard."], "workflow-export-scanning": ["workflow-export-scanning", "Scan exported n8n, Langflow, Flowise, Copilot Studio and Sparkflows workflows."], "example-openai-cs-agents": ["example-openai-cs-agents", "A worked NuGuard example on the OpenAI customer service agents demo."], "plugin-guide": ["plugin-guide", "Use NuGuard from Claude Code and other MCP clients."], "troubleshooting": ["troubleshooting", "Fix common NuGuard setup, CLI and scanning problems."], "CHANGELOG": ["changelog", "Changes to NuGuard and its documentation."]};
+            function setSeoTags(name) {
+                var meta = PAGE_META[name];
+                var tag = document.createElement(meta ? 'link' : 'meta');
+                if (meta) {
+                    tag.rel = 'canonical';
+                    tag.href = 'https://nuguard.ai/docs/' + meta[0];
+                    document.querySelector('meta[name="description"]').setAttribute('content', meta[1]);
+                } else {
+                    tag.name = 'robots';
+                    tag.content = 'noindex';
+                }
+                document.head.appendChild(tag);
+            }
+
             // GitHub-style heading slugs so #anchor links have something to scroll to
             // (marked 12 no longer auto-assigns heading ids)
             function assignHeadingIds(container) {
                 const seen = {};
                 container.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(function (h) {
                     // Respect an id already set on the heading (e.g. raw HTML headings
-                    // with a hand-picked id to dodge slug quirks) — don't clobber it.
+                    // with a hand-picked id to dodge slug quirks): don't clobber it.
                     if (h.id) return;
 
                     // Mirror GitHub's slugger: strip punctuation, then turn each
                     // remaining space into its own hyphen (runs of spaces are NOT
-                    // collapsed — "A & B" -> "a--b", matching GitHub's anchors).
+                    // collapsed: "A & B" -> "a--b", matching GitHub's anchors).
                     let slug = h.textContent.toLowerCase().trim()
                         .replace(/[^\w\s-]/g, '')
                         .replace(/\s/g, '-');
@@ -772,6 +790,7 @@
             });
 
             // Fetch and render
+            setSeoTags(page);
             fetch(page + '.md?v=' + Date.now())
                 .then(function (res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -800,7 +819,7 @@
 
                     // Update page title from first h1 if present
                     const h1 = content.querySelector('h1');
-                    if (h1) document.title = h1.textContent + ' — NuGuard OSS Docs';
+                    if (h1) document.title = h1.textContent + ' | NuGuard Docs';
 
                     // Jump to the requested anchor, if any; otherwise land at the top
                     if (window.location.hash) {

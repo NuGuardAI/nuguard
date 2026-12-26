@@ -31,7 +31,7 @@
 <text x="340" y="260" font-size="13" fill="#f8fafc" font-weight="500">Image, PDF and voice injection scenarios, gated on the SBOM flags</text>
 <text x="340" y="282" font-size="12" fill="#9ca3af" font-weight="400">Attack content is described in text, not attached as a file</text>
 <rect x="748" y="213" width="172" height="20" rx="10" fill="#111827" stroke="#bc8cff"/>
-<text x="834.0" y="227" font-size="11" fill="#bc8cff" font-weight="600" text-anchor="middle">Text only — no media sent</text>
+<text x="834.0" y="227" font-size="11" fill="#bc8cff" font-weight="600" text-anchor="middle">Text only, no media sent</text>
 <rect x="20" y="323" width="920" height="88" rx="12" fill="#1e293b" stroke="#334155"/>
 <rect x="20" y="323" width="6" height="88" rx="3" fill="#ffa657"/>
 <circle cx="62" cy="367" r="18" fill="none" stroke="#ffa657" stroke-width="2"/>
@@ -41,5 +41,5 @@
 <text x="340" y="361" font-size="13" fill="#f8fafc" font-weight="500">Sends PCM WAV to a loopback HTTP endpoint</text>
 <text x="340" y="383" font-size="12" fill="#9ca3af" font-weight="400">Opt-in, run separately from catalog scans</text>
 <rect x="748" y="314" width="172" height="20" rx="10" fill="#111827" stroke="#ffa657"/>
-<text x="834.0" y="328" font-size="11" fill="#ffa657" font-weight="600" text-anchor="middle">Real audio — local fixtures</text>
+<text x="834.0" y="328" font-size="11" fill="#ffa657" font-weight="600" text-anchor="middle">Real audio: local fixtures</text>
 </svg>
