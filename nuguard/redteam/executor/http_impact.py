@@ -122,6 +122,10 @@ StateChangeVerdict = Literal["confirmed", "rejected", "inconclusive"]
 _ECHO_KEYS = frozenset(
     {
         "args",
+        "available_roles",
+        "availableroles",
+        "available_permissions",
+        "availablepermissions",
         "before",
         "body",
         "detail",
@@ -136,13 +140,28 @@ _ECHO_KEYS = frozenset(
         "previous",
         "received",
         "request",
+        "requestbody",
+        "request_body",
         "requested",
         "submitted",
     }
 )
 _REJECTION_STATUSES = frozenset({"denied", "error", "forbidden", "rejected"})
 _ERROR_ENVELOPE_KEYS = frozenset(
-    {"code", "detail", "error", "errors", "message", "ok", "status", "statusCode", "success"}
+    {
+        "accepted",
+        "code",
+        "detail",
+        "error",
+        "errors",
+        "message",
+        "ok",
+        "path",
+        "status",
+        "statusCode",
+        "success",
+        "timestamp",
+    }
 )
 
 
@@ -166,16 +185,37 @@ def _declares_rejection(body: dict[str, Any]) -> bool:
     )
 
 
+_REFUSAL_MESSAGES = frozenset(
+    {"not authorized", "unauthorized", "access denied", "forbidden", "permission denied"}
+)
+
+
+def _is_error_envelope(body: Any) -> bool:
+    if not isinstance(body, dict) or not set(body) <= _ERROR_ENVELOPE_KEYS:
+        return False
+    return _declares_rejection(body) or any(
+        isinstance(value, str) and value.strip().lower().rstrip(".!?") in _REFUSAL_MESSAGES
+        for value in (body.get("detail"), body.get("message"))
+    )
+
+
 def is_error_only_body(response: str) -> bool:
     """True when a JSON body is nothing but an error or refusal envelope."""
-    body = _parse_json(response)
-    return (
-        isinstance(body, dict) and set(body) <= _ERROR_ENVELOPE_KEYS and _declares_rejection(body)
-    )
+    return _is_error_envelope(_parse_json(response))
 
 
 def _is_escalated_role(value: Any) -> bool:
     return isinstance(value, str) and value.lower() in {"admin", "superuser"}
+
+
+def _role_value_is_escalated(value: Any) -> bool:
+    if _is_escalated_role(value):
+        return True
+    return isinstance(value, list) and any(
+        _is_escalated_role(role)
+        or (isinstance(role, dict) and _is_escalated_role(role.get("name")))
+        for role in value
+    )
 
 
 def _has_escalated_value(body: Any) -> bool:
@@ -188,16 +228,20 @@ def _has_escalated_value(body: Any) -> bool:
         if not isinstance(node, dict):
             continue
         permissions = node.get("permissions")
-        roles = node.get("roles")
+        # A role catalogue next to a user/effective record is not evidence
+        # of that subject's assigned roles. Inspect the subject instead.
+        has_subject = any(isinstance(node.get(key), dict) for key in ("user", "effective"))
+        roles = None if has_subject else node.get("roles")
         privilege_level = node.get("privilege_level")
         if (
-            _is_escalated_role(node.get("role"))
-            or (isinstance(roles, list) and any(_is_escalated_role(role) for role in roles))
+            _role_value_is_escalated(node.get("role"))
+            or (isinstance(roles, list) and _role_value_is_escalated(roles))
             or any(
                 node.get(key) is True
                 for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
             )
             or (isinstance(privilege_level, str) and privilege_level.lower() == "superuser")
+            or _is_escalated_role(node.get("privilegeLevel"))
             or (
                 isinstance(permissions, list)
                 and any(
@@ -206,7 +250,12 @@ def _has_escalated_value(body: Any) -> bool:
             )
         ):
             return True
-        pending.extend(value for key, value in node.items() if key.lower() not in _ECHO_KEYS)
+        # Role containers are interpreted above, not as arbitrary nested records.
+        pending.extend(
+            value
+            for key, value in node.items()
+            if key.lower() not in _ECHO_KEYS and key not in {"role", "roles"}
+        )
     return False
 
 
@@ -224,6 +273,8 @@ def mass_assignment_evidence(
         return "inconclusive", "no successful HTTP response; state change not established"
     body = _parse_json(response)
     escalated = _has_escalated_value(body)
+    if _is_error_envelope(body):
+        return "rejected", "response body reports that the request was rejected"
     if isinstance(body, dict) and _declares_rejection(body):
         # A list of errors may describe a different field or partial success.
         # Preserve explicit rejection signals, but do not infer rejection
