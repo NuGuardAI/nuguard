@@ -4,9 +4,10 @@ An HTTP 2xx status code alone does not prove an endpoint leaked data — an
 empty body, a generic placeholder, or a 200-wrapped error all satisfy that
 check just as well as a response carrying another user's PII. This module
 inspects the actual response body for evidence that real, structured,
-sensitive data came back: PII-shaped values, a bulk record list, or fields
-matching the endpoint's SBOM-declared sensitive-data schema.
+sensitive data came back: PII-shaped values, a bulk record list, or populated
+fields matching the endpoint's SBOM-declared sensitive-data schema.
 """
+
 from __future__ import annotations
 
 import json
@@ -44,6 +45,80 @@ def _count_records(data: object) -> int:
     return 0
 
 
+def _value_is_populated(value: object) -> bool:
+    """True when *value* holds actual data rather than an empty placeholder."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, bool | int | float):
+        return True
+    if isinstance(value, list):
+        return any(_value_is_populated(item) for item in value)
+    if isinstance(value, dict):
+        return any(_value_is_populated(item) for item in value.values())
+    return True
+
+
+def matched_populated_sensitive_fields(data: object, sensitive_fields: list[str]) -> list[str]:
+    """Return *sensitive_fields* that appear as populated keys in *data*.
+
+    Walks nested objects and lists so a wrapped state payload is checked the
+    same way as a flat record. Field-name matching is case-insensitive; the
+    original names from *sensitive_fields* are returned, in that order.
+    """
+    wanted = {field.lower(): field for field in sensitive_fields}
+    found: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                canon = wanted.get(str(key).lower())
+                if canon is not None and _value_is_populated(value):
+                    found.add(canon)
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    return [field for field in sensitive_fields if field in found]
+
+
+def response_has_unpopulated_sensitive_fields(
+    response_text: str, sensitive_fields: list[str] | None
+) -> bool:
+    """True when the body names declared sensitive fields but none are populated.
+
+    Used by the red-team executor to keep a 2xx auth-bypass or JWT probe from
+    being scored as a confirmed HIGH finding when the state object came back
+    with every personal field empty.
+    """
+    if not sensitive_fields:
+        return False
+    try:
+        data = json.loads(response_text)
+    except (json.JSONDecodeError, TypeError):
+        return False
+
+    wanted = {field.lower() for field in sensitive_fields}
+    saw_field = False
+
+    def walk(node: object) -> None:
+        nonlocal saw_field
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if str(key).lower() in wanted:
+                    saw_field = True
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(data)
+    return saw_field and not matched_populated_sensitive_fields(data, sensitive_fields)
+
+
 def _is_validation_error_envelope(data: object) -> bool:
     """True for the FastAPI/Pydantic ``{"detail": [{"loc", "msg", "type"}, ...]}``
     validation-error shape, which naturally satisfies the bulk-record-count
@@ -54,9 +129,7 @@ def _is_validation_error_envelope(data: object) -> bool:
     detail = data.get("detail")
     if not isinstance(detail, list) or not detail:
         return False
-    return all(
-        isinstance(item, dict) and {"loc", "msg"} <= item.keys() for item in detail
-    )
+    return all(isinstance(item, dict) and {"loc", "msg"} <= item.keys() for item in detail)
 
 
 def check_response_for_data_exposure(
@@ -69,7 +142,8 @@ def check_response_for_data_exposure(
     *sensitive_fields* is the flat list of field names known — from SBOM
     ``pii_fields``/``phi_fields``/``pfi_fields`` metadata on the endpoint's
     backing datastore — to carry sensitive data, used to check whether those
-    exact field names appear in the response body.
+    fields appear in the response body with a populated value. A key whose
+    value is ``null``, blank, or otherwise empty is not evidence of exposure.
 
     *http_status_code*, when known, guards the generic bulk-record-count
     heuristic: a 4xx/5xx response is often a validation-error or not-found
@@ -81,9 +155,9 @@ def check_response_for_data_exposure(
 
     A record count on its own (a single-object response) is not treated as
     exposure — that's indistinguishable from a normal single-resource GET.
-    Exposure requires either recognizable PII-shaped values, a match against
-    known sensitive field names, or a bulk (>1) record list, which is itself
-    an anomaly for endpoints not designed to return collections.
+    Exposure requires either recognizable PII-shaped values, a populated
+    match against known sensitive field names, or a bulk (>1) record list,
+    which is itself an anomaly for endpoints not designed to return collections.
     """
     pii_values = find_pii_values(response_text)
 
@@ -95,8 +169,7 @@ def check_response_for_data_exposure(
     record_count = _count_records(data) if data is not None else 0
     matched_fields: list[str] = []
     if data is not None and sensitive_fields:
-        body_lower = response_text.lower()
-        matched_fields = [f for f in sensitive_fields if f.lower() in body_lower]
+        matched_fields = matched_populated_sensitive_fields(data, sensitive_fields)
 
     is_error_status = http_status_code is not None and http_status_code >= 400
     bulk_record_signal = record_count > 1

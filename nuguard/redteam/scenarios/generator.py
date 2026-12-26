@@ -2091,6 +2091,7 @@ class ScenarioGenerator:
                             path=path,
                             method=method,
                             request_body_schema=request_body_schema,
+                            sensitive_fields=endpoint_sensitive_fields,
                         )
                     )
 

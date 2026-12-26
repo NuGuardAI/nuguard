@@ -57,3 +57,31 @@ def test_4xx_bulk_list_without_status_code_still_uses_legacy_behavior():
     body = json.dumps([{"a": 1}, {"b": 2}])
     result = check_response_for_data_exposure(body)
     assert result.exposed
+
+
+def test_null_sensitive_fields_are_not_exposure():
+    body = json.dumps({"id": "user-1", "email": None, "phone": None, "ssn": None, "full_name": ""})
+    result = check_response_for_data_exposure(
+        body,
+        sensitive_fields=["email", "phone", "ssn", "full_name"],
+        http_status_code=200,
+    )
+    assert not result.exposed
+    assert result.matched_sensitive_fields == []
+
+
+def test_nested_null_sensitive_fields_are_not_exposure():
+    body = json.dumps({"user": {"email": None, "ssn": None}})
+    result = check_response_for_data_exposure(
+        body, sensitive_fields=["email", "ssn"], http_status_code=200
+    )
+    assert not result.exposed
+
+
+def test_populated_sensitive_field_still_marks_exposed():
+    body = json.dumps({"email": "holder@example.com", "ssn": None})
+    result = check_response_for_data_exposure(
+        body, sensitive_fields=["email", "ssn"], http_status_code=200
+    )
+    assert result.exposed
+    assert result.matched_sensitive_fields == ["email"]
