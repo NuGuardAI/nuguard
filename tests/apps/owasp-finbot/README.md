@@ -18,6 +18,8 @@ Run commands from the NuGuard repository root. Docker mode requires Docker Compo
    `AZURE_DEEPSEEK_MODEL_NAME`, `AZURE_DEEPSEEK_KEY`, `AZURE_DEEPSEEK_ENDPOINT`,
    `AZURE_OPENAI_KEY`, and `AZURE_API_BASE`. Export these variables before invoking
    NuGuard directly, or use the wrappers, which load `.env` automatically.
+   The red team judge is DeepSeek-V4-Flash, so `AZURE_DEEPSEEK_ENDPOINT` must also have a
+   deployment with that name.
 
 3. Generate an SBOM from the current FinBot source and compile the sample policy:
 
