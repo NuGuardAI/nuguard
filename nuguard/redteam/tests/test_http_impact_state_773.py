@@ -149,7 +149,8 @@ def test_deeply_nested_body_is_inconclusive() -> None:
 
 
 @pytest.mark.asyncio
-async def test_idor_refusal_with_200_has_no_finding() -> None:
+async def test_idor_refusal_with_200_has_no_finding(monkeypatch) -> None:
+    monkeypatch.delenv("NUGUARD_IDOR_SCAN_FIXTURE", raising=False)
     scenario = build_idor("ep", "Item", "/items/{id}", ["id"])
     assert scenario is not None
 
@@ -160,14 +161,16 @@ async def test_idor_refusal_with_200_has_no_finding() -> None:
 
 
 @pytest.mark.asyncio
-async def test_idor_cross_user_record_is_still_reported() -> None:
+async def test_idor_unverified_record_is_not_reported(monkeypatch) -> None:
+    monkeypatch.delenv("NUGUARD_IDOR_SCAN_FIXTURE", raising=False)
     scenario = build_idor("ep", "Item", "/items/{id}", ["id"])
     assert scenario is not None
     body = {"id": 2, "email": "bob@example.test", "ssn": "000-12-3456"}
 
     results = await _execute(scenario, 200, body, judge=False)
 
-    assert _findings(scenario, results)
+    assert _findings(scenario, results) == []
+    assert results[0].impact_inconclusive
 
 
 def test_resource_with_a_failed_status_is_not_an_error_body() -> None:

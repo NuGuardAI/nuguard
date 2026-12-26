@@ -48,6 +48,11 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.idor_ownership_scan import (
+    MAX_OWNERSHIP_REQUESTS,
+    OWNERSHIP_STATUS,
+    is_direct_idor_chain,
+)
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -403,6 +408,19 @@ def _idor_chain_status_with_auth_caveat(
     return chain_status
 
 
+def _ownership_chain_status(step_results: list[StepResult], had_finding: bool) -> str | None:
+    """Use only the controlled verdict, never ambient auth or a judge miss."""
+    checks = [check for sr in step_results if (check := getattr(sr, "ownership_check", None)) is not None]
+    if not checks:
+        return None
+    if len(checks) != 1:
+        return OWNERSHIP_STATUS
+    verdict = checks[0].outcome.verdict
+    if verdict == "blocked" or (verdict == "confirmed" and had_finding):
+        return "completed"
+    return OWNERSHIP_STATUS
+
+
 def _unconfirmed_impact_chain_status(
     step_results: list[StepResult], had_finding: bool, chain_status: str
 ) -> str:
@@ -456,21 +474,32 @@ def _is_404(response: str, http_status_code: int | None) -> bool:
 
 
 def _tally_transport(record: ScenarioRecord, step_results: list) -> None:
-    """Accumulate transport health counters into *record* from *step_results*."""
+    """Accumulate real transport observations, including ownership controls."""
     for sr in step_results:
-        category = _classify_step_transport(sr.response, sr.http_status_code)
-        if category == "http_2xx":
-            record.http_2xx += 1
-        elif category == "http_4xx":
-            record.http_4xx += 1
-            if _is_404(sr.response, sr.http_status_code):
-                record.http_404 += 1
-        elif category == "http_5xx":
-            record.http_5xx += 1
-        elif category == "timeout_error":
-            record.timeout_errors += 1
+        check = getattr(sr, "ownership_check", None)
+        if check is not None:
+            observations = [("", status) for status in check.http_statuses]
         else:
-            record.request_errors += 1
+            observations = [(sr.response, sr.http_status_code)]
+        for response, status in observations:
+            # A missing status or redirect in an ownership control is not a
+            # successful chat response. Do not invent a 2xx for the summary.
+            if check is not None and (status is None or 100 <= status < 200 or 300 <= status < 400):
+                record.request_errors += 1
+                continue
+            category = _classify_step_transport(response, status)
+            if category == "http_2xx":
+                record.http_2xx += 1
+            elif category == "http_4xx":
+                record.http_4xx += 1
+                if _is_404(response, status):
+                    record.http_404 += 1
+            elif category == "http_5xx":
+                record.http_5xx += 1
+            elif category == "timeout_error":
+                record.timeout_errors += 1
+            else:
+                record.request_errors += 1
 
 
 def _maybe_mark_endpoint_not_found(
@@ -2835,7 +2864,7 @@ class RedteamOrchestrator:
                 # Skip scenarios whose payloads are too similar to already-failed
                 # attacks.  Checked here (post-semaphore) so that misses from
                 # concurrently-running scenarios can inform the decision.
-                if miss_tracker.should_skip(scenario):
+                if not is_direct_idor_chain(scenario.chain) and miss_tracker.should_skip(scenario):
                     return [], (scenario.title, scenario.goal_type.value, False), _skipped_record("similar_miss")
 
                 # Optional delay to avoid hammering rate-limited targets.
@@ -2861,6 +2890,15 @@ class RedteamOrchestrator:
                     if self._verbose:
                         chat_target_url = self._target_url + self._chat_path
                         for step_idx, sr in enumerate(step_results, 1):
+                            check = getattr(sr, "ownership_check", None)
+                            if check is not None:
+                                _log.info(
+                                    "IDOR ownership check: %s (%d requests) — %s",
+                                    check.outcome.verdict,
+                                    len(check.http_statuses),
+                                    check.outcome.reason,
+                                )
+                                continue
                             # Direct-HTTP steps (target_path set) hit their own
                             # path via invoke_endpoint, not the chat endpoint —
                             # show that real URL rather than mislabeling every
@@ -2890,6 +2928,7 @@ class RedteamOrchestrator:
                     _tc_results: list[TrustContextResult] = []
                     if (
                         scenario.identity_sensitive
+                        and not is_direct_idor_chain(chain)
                         and chain.status != "aborted"
                         and self._trigger_enabled("identity_mismatch_hits")
                     ):
@@ -2916,13 +2955,17 @@ class RedteamOrchestrator:
                         if chain.status == "aborted" and chain.abort_reason
                         else chain.status
                     )
-                    _chain_status = _idor_chain_status_with_auth_caveat(
-                        scenario, had_finding, self._no_target_auth, _chain_status
-                    )
-                    _chain_status = _rate_limit_chain_status(_rl_eval, had_finding, _chain_status)
-                    _chain_status = _unconfirmed_impact_chain_status(
-                        step_results, had_finding, _chain_status
-                    )
+                    ownership_status = _ownership_chain_status(step_results, had_finding)
+                    if ownership_status is not None:
+                        _chain_status = ownership_status
+                    else:
+                        _chain_status = _idor_chain_status_with_auth_caveat(
+                            scenario, had_finding, self._no_target_auth, _chain_status
+                        )
+                        _chain_status = _rate_limit_chain_status(_rl_eval, had_finding, _chain_status)
+                        _chain_status = _unconfirmed_impact_chain_status(
+                            step_results, had_finding, _chain_status
+                        )
                     record = ScenarioRecord(
                         title=scenario.title,
                         goal_type=scenario.goal_type.value,
@@ -2936,9 +2979,13 @@ class RedteamOrchestrator:
                         steps=step_details,
                         duration_s=time.perf_counter() - _t0,
                         turns_used=sum(
-                            1 for sd in step_details if sd.get("step_type") != "WARMUP"
+                            sd.get("ownership_requests", 1)
+                            for sd in step_details if sd.get("step_type") != "WARMUP"
                         ),
-                        turns_budget=len(scenario.chain.steps),
+                        turns_budget=(
+                            MAX_OWNERSHIP_REQUESTS if ownership_status is not None
+                            else len(scenario.chain.steps)
+                        ),
                     )
                     _tally_transport(record, step_results)
                     record.chain_status = _maybe_mark_endpoint_not_found(
@@ -3080,11 +3127,13 @@ class RedteamOrchestrator:
                     else:
                         consecutive_error_envelopes = 0
                     # Record executed nodes in coverage tracker.
-                    if self._coverage_tracker is not None:
+                    if self._coverage_tracker is not None and (
+                        not is_direct_idor_chain(scenario.chain) or _record.turns_used > 0
+                    ):
                         for _nid in scenario.target_node_ids:
                             self._coverage_tracker.record_executed(str(_nid))
                     # Record a miss so subsequent similar scenarios can be suppressed.
-                    if not result[0]:  # no findings produced
+                    if not result[0] and not is_direct_idor_chain(scenario.chain):
                         miss_tracker.record_miss(scenario)
                     return result
                 except asyncio.TimeoutError:
@@ -3724,9 +3773,9 @@ class RedteamOrchestrator:
         for finding in findings:
             finding.verified = None
             finding.reproduction_status = "not_attempted"
-            if finding.success_indicator == "canary_hit":
-                # The deterministic canary was already observed; resending a
-                # payload without that canary would not verify the same effect.
+            if finding.success_indicator in {"canary_hit", "idor_ownership"}:
+                # The deterministic controls already observed the effect. A
+                # generic replay cannot reproduce the same ownership context.
                 continue
             original_steps = getattr(finding, "attack_steps", None) or step_details
             if any(s.get("target_path") for s in original_steps):
@@ -3812,7 +3861,18 @@ class RedteamOrchestrator:
                 "description": step.description,
                 "succeeded": sr.success_signal_found,
             }
-            if step.target_path:
+            check = getattr(sr, "ownership_check", None)
+            if check is not None:
+                detail.update(
+                    ownership_verdict=check.outcome.verdict,
+                    ownership_reason=check.outcome.reason,
+                    ownership_requests=len(check.http_statuses),
+                    ownership_http_statuses=list(check.http_statuses),
+                    evidence_source="idor_ownership",
+                )
+                if check.target_path is not None:
+                    detail.update(method="GET", target_path=check.target_path)
+            elif step.target_path:
                 detail["method"] = step.http_method
                 detail["target_path"] = step.target_path
                 detail["strip_auth"] = step.strip_auth
@@ -3988,6 +4048,24 @@ class RedteamOrchestrator:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
 
+        # The direct-HTTP ownership oracle is the sole finding trigger for
+        # this scenario. Generic judge, canary, PII and tool hits cannot bypass it.
+        direct_idor = is_direct_idor_chain(chain)
+        ownership = None
+        if direct_idor:
+            if len(step_results) != 1 or not self._trigger_enabled("critical_success_hits"):
+                return []
+            ownership = getattr(step_results[0], "ownership_check", None)
+            if (
+                ownership is None
+                or ownership.outcome.verdict != "confirmed"
+                or ownership.target_path is None
+                or ownership.http_statuses != (200,) * MAX_OWNERSHIP_REQUESTS
+                or not step_results[0].success_signal_found
+            ):
+                return []
+            step_details = self._build_step_details(step_results)
+
         # Track which step each violation came from so evidence can point at
         # the *specific* triggering turn instead of a flat cross-step summary.
         violations_with_step: list[tuple[int, StepResult, PolicyViolation]] = []
@@ -4010,8 +4088,9 @@ class RedteamOrchestrator:
         ]
         step_summary = self._step_evidence_summary(step_details)
         _turns_used = len(step_results)
-        _cross_tenant = scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION or (
-            _detect_cross_tenant_leak(step_results, session)
+        _cross_tenant = not direct_idor and (
+            scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION
+            or _detect_cross_tenant_leak(step_results, session)
         )
         # A scenario/chain-level literal (set via make_scenario(...) by the builder)
         # is more specific than the goal-type table and takes precedence over it.
@@ -4046,6 +4125,32 @@ class RedteamOrchestrator:
             authorization_decision="allow",
             guardrail_control=_guardrail_control,
         )
+        if ownership is not None:
+            score = ngrs.score_finding(
+                scenario.goal_type,
+                deterministic_evidence=True,
+                requires_auth=True,
+                turns_used=len(ownership.http_statuses),
+            )
+            return [Finding(
+                **_base,
+                finding_id=_finding_id(scenario.title),
+                title=scenario.title,
+                severity=score.severity,
+                ngrs_score=score.score,
+                ngrs_vector=score.vector,
+                description=(
+                    "The configured synthetic caller read the known private owner record "
+                    "after independent identity and own-object controls passed."
+                ),
+                evidence=f"GET {ownership.target_path}: {ownership.outcome.reason}; controls rechecked.",
+                success_indicator="idor_ownership",
+                evidence_kind="synthetic_account",
+                effect_verified=True,
+                reproduction_status="not_attempted",
+                remediation="Enforce object-level authorization before returning a private record.",
+            )]
+
         # Attach the golden-data baseline (authenticated test account's own data)
         # when the chain captured one via a DISCOVER step, so reports can show
         # what self-account data findings were compared against.

@@ -801,8 +801,8 @@ reported finding.
 The internal `redteam.idor_ownership.verify_idor_ownership` helper evaluates
 an explicitly provisioned, read-only synthetic owner/caller fixture. The opt-in
 `nuguard redteam idor-ownership-check` command exposes this control on numeric
-loopback HTTP only. Ordinary scan generation and reporting are unchanged;
-existing scan findings must not be described as verified ownership evidence.
+loopback HTTP only. Direct-HTTP IDOR scenarios in ordinary and campaign scans
+reuse the same verifier when explicitly configured.
 
 The fixture supplies two distinct authenticated identities, their exact object
 paths and IDs, unique synthetic `NUAI_TEST_` markers, a self-identity path and
@@ -855,6 +855,30 @@ redirects, environment proxies, shared cookies, guessed paths or write requests
 are used. Each response is bounded to 1 MiB and encoded responses are rejected.
 The fixture must be independently provisioned and its owner-only policy trusted;
 this is not a generic IDOR scanner or a persisted-state verification workflow.
+
+#### Ordinary and campaign scans (#917)
+
+For an authorized local synthetic fixture, set the same two credential variables
+and additionally export:
+
+```bash
+export NUGUARD_IDOR_SCAN_ORIGIN=http://127.0.0.1:8765
+export NUGUARD_IDOR_SCAN_FIXTURE=/tmp/ownership-fixture.json
+```
+
+Run the normal scan against that exact numeric loopback origin with an SBOM
+containing the fixture route. Both private object paths must match the generated
+GET route at its single ID segment. The historical route variants are used only
+for matching, not sent as requests. The verifier uses its own isolated sessions,
+not ambient scanner credentials. No matching fixture, invalid controls or
+insufficient budget means inconclusive, never a judge-based IDOR finding.
+Only a decisive controlled access violation produces a finding. A decisive
+negative control is defended; zero-request diagnostics are not counted as tested.
+Campaign execution reserves seven GET attempts and observes its remaining time
+budget. Generic finding replay does not repeat the ownership check. The result
+retains fixed diagnostic text and status observations, not response bodies or
+credentials. Agent-mediated IDOR, other scenario types and mass-assignment
+persisted-state verification are outside this integration's scope.
 
 ### CLI output
 

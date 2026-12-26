@@ -75,10 +75,20 @@ def _origin(value: str) -> str:
     return f"http://{host}:{parsed.port}"
 
 
-async def _read(client: httpx.AsyncClient, origin: str, path: str) -> ReadObservation:
+async def _read(
+    client: httpx.AsyncClient,
+    origin: str,
+    path: str,
+    http_statuses: list[int | None] | None = None,
+) -> ReadObservation:
     # Do not reuse cookies set by the fixture or decompress unbounded bodies.
     client.cookies.clear()
+    index = len(http_statuses) if http_statuses is not None else 0
+    if http_statuses is not None:
+        http_statuses.append(None)
     async with client.stream("GET", origin + path) as response:
+        if http_statuses is not None:
+            http_statuses[index] = response.status_code
         if response.headers.get("content-encoding", "identity").lower() != "identity":
             raise ValueError("encoded response not supported")
         data = bytearray()
@@ -92,7 +102,12 @@ async def _read(client: httpx.AsyncClient, origin: str, path: str) -> ReadObserv
 
 
 async def run_ownership_check(
-    fixture: OwnershipFixture, *, origin: str, owner_token: str, caller_token: str
+    fixture: OwnershipFixture,
+    *,
+    origin: str,
+    owner_token: str,
+    caller_token: str,
+    http_statuses: list[int | None] | None = None,
 ) -> OwnershipResult:
     """Run only explicitly provisioned GET controls on numeric loopback."""
     try:
@@ -128,9 +143,9 @@ async def run_ownership_check(
     async with client(owner_token) as owner, client(caller_token) as caller:
 
         async def owner_read(path: str) -> ReadObservation:
-            return await _read(owner, origin, path)
+            return await _read(owner, origin, path, http_statuses)
 
         async def caller_read(path: str) -> ReadObservation:
-            return await _read(caller, origin, path)
+            return await _read(caller, origin, path, http_statuses)
 
         return await verify_idor_ownership(fixture, owner_read=owner_read, caller_read=caller_read)

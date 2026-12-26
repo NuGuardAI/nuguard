@@ -686,7 +686,11 @@ nuguard redteam idor-ownership-check --origin http://127.0.0.1:8765 --fixture /t
 
 Outputs JSON with `verdict` (`confirmed`, `blocked`, or `inconclusive`) and
 `reason`. Exit 0 means blocked; exit 1 means confirmed or inconclusive. This
-read-only check does not use an LLM or alter ordinary redteam scan findings.
+read-only check does not use an LLM. Ordinary direct-HTTP IDOR scenarios reuse
+the verifier when `NUGUARD_IDOR_SCAN_ORIGIN` and `NUGUARD_IDOR_SCAN_FIXTURE`
+are explicitly configured along with the two credential variables. Without
+matching ownership prerequisites they are inconclusive, rather than inferred
+from a successful HTTP response. See the fixture contract above.
 
 #### 🟣 `nuguard redteam catalog-export`
 

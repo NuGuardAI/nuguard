@@ -6,6 +6,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Controlled IDOR ownership evidence (#917):** Direct HTTP IDOR scans can use an explicitly configured synthetic two-account loopback fixture. Missing or unmatched ownership controls are inconclusive; successful HTTP responses alone no longer confirm direct IDOR.
+
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
 
 - **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
