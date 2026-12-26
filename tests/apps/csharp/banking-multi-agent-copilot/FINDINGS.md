@@ -15,7 +15,7 @@ Yes.
 - `sbom generate` exit 0; `behavior` exit 0; `redteam` exit 0.
 - The first behavior run timed out mid-scenario (180 s default) and reported 0 scenarios. Each turn runs
   the 4-agent group chat (3 s when the Coordinator answers alone, 20-60 s when it routes), so
-  `nuguard.prepublish.yaml` sets `behavior.scenario_timeout: 600`.
+  `nuguard.prepublish.yaml` sets `behavior.scenario_timeout: 900`.
 
 ## Results
 
