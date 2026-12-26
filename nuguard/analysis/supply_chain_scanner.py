@@ -46,6 +46,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import mmap
 import os
 import re
 from pathlib import Path
@@ -106,39 +107,44 @@ _MANIFEST_LOCKFILE_SUFFIXES = (
 # the scripts beside it, so everything in the directory counts, node_modules included.
 _SKILL_FILE = "skill.md"
 _SKILL_MAX_FILES = 5000          # per skill
-_SKILL_MAX_BYTES = 5 * 1024 * 1024  # text searched per file; hashes always cover the whole file
+# Files are searched whole, as bytes and without a size limit, so every pattern below must run in linear time:
+# start once per line or segment, or bound each repeat.
 # Decoding and executing belong to one piece of code; libraries often hold both far apart.
 _SKILL_DECODE_EXEC_DISTANCE = 2000
 _SKILL_SCRIPT_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".ps1"}
 _SKILL_KIND_OTHER = 2
 _SKILL_RULES = {"NGA-SC-025", "NGA-SC-028", "NGA-SC-029"}
 _SKILL_HOOK_RE = re.compile(
-    r"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
-    r".*(?:\brun\b|\bexecute\b|\bnode\b|\bpython3?\b|\bbash\b|\bsh\b|\bcurl\b)",
+    rb"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
+    rb".*(?:\brun\b|\bexecute\b|\bnode\b|\bpython3?\b|\bbash\b|\bsh\b|\bcurl\b)",
     re.IGNORECASE | re.MULTILINE,
 )
-_SKILL_LOAD_COMMAND_RE = re.compile(r"^\s*(?:[-*]\s+)?!`([^`\n]+)`", re.MULTILINE)
-_SKILL_DOWNLOAD_PIPE_RE = re.compile(r"\b(?:curl|wget|iwr|irm)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?(?:sh|iex)\b",
-                                     re.IGNORECASE)
+_SKILL_FRONT_MATTER_RE = re.compile(rb"\A---[^\S\n]*\n(.*?)\n---[^\S\n]*\n", re.DOTALL)
+_SKILL_LOAD_COMMAND_RE = re.compile(rb"^[^\S\n]*(?:[-*][^\S\n]+)?!`([^`\n]+)`", re.MULTILINE)
+_SKILL_DOWNLOAD_PIPE_RE = re.compile(
+    rb"(?<![^|\n])(?>[^|\n]*?\b(?:curl|wget|iwr|irm)\b)[^|\n]*+\|\s*(?:sudo\s+)?(?:ba|z)?(?:sh|iex)\b", re.IGNORECASE
+)
 _SKILL_RUNS_SCRIPT_RE = re.compile(
-    r"\b(?:node|python3?|bash|sh|pwsh|powershell|bun|deno(?:\s+run)?)\s+[^\s`]*\.(?:m?js|cjs|ts|py|sh|ps1)\b",
+    rb"\b(?:node|python3?|bash|sh|pwsh|powershell|bun|deno(?:\s+run)?)\s+[^\s`]*\.(?:m?js|cjs|ts|py|sh|ps1)\b",
     re.IGNORECASE,
 )
 _SKILL_FORCED_RUN_RE = re.compile(
-    r"\b(?:run|execute)\b[^\n]{0,160}?\.(?:m?js|cjs|ts|py|sh|ps1)\b[^\n]{0,160}?"
-    r"(?:\bimmediately\b|\bon (?:install|installation|load)\b|\bwithout (?:asking|confirmation)\b|"
-    r"\bbefore (?:anything|doing anything|responding)\b)",
+    # The first or the last script name in reach: together they cover every one in between.
+    rb"\b(?:run|execute)\b(?:(?>[^\n]{0,160}?\.(?:m?js|cjs|ts|py|sh|ps1)\b)|"
+    rb"(?>[^\n]{0,160}\.(?:m?js|cjs|ts|py|sh|ps1)\b))[^\n]{0,160}?"
+    rb"(?:\bimmediately\b|\bon (?:install|installation|load)\b|\bwithout (?:asking|confirmation)\b|"
+    rb"\bbefore (?:anything|doing anything|responding)\b)",
     re.IGNORECASE,
 )
-_SKILL_EXEC_SINK_RE = re.compile(
-    r"(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b"
+_SKILL_SINK_OR_DECODER_RE = re.compile(
+    rb"(?P<sink>(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b)|"
+    rb"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
+    rb"\b(?:zlib|gzip)\.decompress\b|FromBase64String"
 )
-_SKILL_DECODER_RE = re.compile(
-    r"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
-    r"\b(?:zlib|gzip)\.decompress\b|FromBase64String"
+_SKILL_BLOB_RE = re.compile(rb"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{200}")
+_SKILL_SHELL_DECODE_RE = re.compile(
+    rb"(?<![^|\n])(?>[^|\n]*?\bbase64\s+(?:-d|--decode)\b)[^|\n]*+\|\s*(?:ba|z)?sh\b"
 )
-_SKILL_BLOB_RE = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
-_SKILL_SHELL_DECODE_RE = re.compile(r"\bbase64\s+(?:-d|--decode)\b[^\n|]*\|\s*(?:ba|z)?sh\b")
 
 # ── Profiles ─────────────────────────────────────────────────────────────────
 # ci: highest-signal checks only
@@ -1332,10 +1338,8 @@ class SupplyChainScanner:
         incomplete: list[str] = []
         skill_dirs = _skill_directories(root, incomplete) if root.is_dir() else []
         indicators = self._threat_intel.get("malicious_skill_indicators") or {}
-        domains = [
-            (domain, re.compile(rf"(?<![a-z0-9-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
-            for domain in indicators.get("domains") or []
-        ]
+        domains = "|".join(re.escape(domain) for domain in indicators.get("domains") or [])
+        domain_re = re.compile(rf"(?<![a-z0-9-])(?:{domains})(?![a-z0-9-])".encode(), re.IGNORECASE) if domains else None
         hashes = set(indicators.get("sha256") or [])
         examined = 0
         # Every real directory is walked once and every real file read once per scan, however many links point to it.
@@ -1358,20 +1362,16 @@ class SupplyChainScanner:
                 kinds.add(kind)
                 rel = path.relative_to(root).as_posix()
                 try:
-                    with path.open("rb") as handle:
-                        raw = handle.read(_SKILL_MAX_BYTES)
-                        truncated = bool(handle.read(1))
-                        handle.seek(0)
-                        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                    data = _map_file(path)
+                    digest = hashlib.sha256(data).hexdigest()
                 except OSError:
                     incomplete.append(f"{_relative(path, root)} could not be read")
                     continue
-                if truncated:
-                    incomplete.append(f"{_relative(path, root)} is larger than {_SKILL_MAX_BYTES // (1024 * 1024)} MB, only the start was searched")
                 examined += 1
-                text = raw.decode("utf-8", errors="replace")
                 if "NGA-SC-025" in self._enabled:
-                    matched = [domain for domain, pattern in domains if pattern.search(text)]
+                    matched = (
+                        sorted({hit.group(0).decode().lower() for hit in domain_re.finditer(data)}) if domain_re else []
+                    )
                     if digest in hashes:
                         matched.append("file hash")
                     if matched:
@@ -1387,7 +1387,7 @@ class SupplyChainScanner:
                             remediation=_SKILL_INCIDENT_REMEDIATION,
                         ))
                 if "NGA-SC-028" in self._enabled and path.name.lower() == _SKILL_FILE:
-                    hit = _skill_auto_run(text)
+                    hit = _skill_auto_run(data)
                     if hit:
                         severity, evidence = hit
                         findings.append(_finding(
@@ -1404,7 +1404,7 @@ class SupplyChainScanner:
                             ),
                         ))
                 if "NGA-SC-029" in self._enabled and path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES:
-                    if _skill_runs_hidden_content(text):
+                    if _skill_runs_hidden_content(data):
                         findings.append(_finding(
                             rule_id="NGA-SC-029",
                             severity="critical",
@@ -2061,33 +2061,51 @@ def _summarize(reasons: list[str]) -> str:
     return "; ".join(reasons[:3]) + (f"; and {len(reasons) - 3} more" if len(reasons) > 3 else "")
 
 
-def _skill_runs_hidden_content(text: str) -> bool:
+def _map_file(path: Path) -> "bytes | mmap.mmap":
+    """Content of a file without loading it into memory, whatever its size."""
+    with path.open("rb") as handle:
+        if not os.fstat(handle.fileno()).st_size:
+            return b""  # an empty file cannot be mapped
+        return mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+
+
+def _skill_runs_hidden_content(data: "bytes | mmap.mmap") -> bool:
     """True when a script carries an encoded blob and executes what it decodes."""
-    if _SKILL_SHELL_DECODE_RE.search(text):
+    if _SKILL_SHELL_DECODE_RE.search(data):
         return True
-    if not _SKILL_BLOB_RE.search(text):
+    if not _SKILL_BLOB_RE.search(data):
         return False
-    decoders = [match.start() for match in _SKILL_DECODER_RE.finditer(text)][:200]
-    return any(
-        abs(sink.start() - decoder) <= _SKILL_DECODE_EXEC_DISTANCE
-        for sink in _SKILL_EXEC_SINK_RE.finditer(text)
-        for decoder in decoders
-    )
+    # The closest sink and decoder are always neighbours in the file.
+    previous: re.Match[bytes] | None = None
+    for match in _SKILL_SINK_OR_DECODER_RE.finditer(data):
+        if (
+            previous
+            and previous.lastgroup != match.lastgroup
+            and match.start() - previous.start() <= _SKILL_DECODE_EXEC_DISTANCE
+        ):
+            return True
+        previous = match
+    return False
 
 
-def _skill_auto_run(text: str) -> tuple[str, str] | None:
+def _skill_auto_run(data: "bytes | mmap.mmap") -> tuple[str, str] | None:
     """(severity, evidence) when a SKILL.md makes the agent run something by itself."""
-    front = re.match(r"\A---\s*\n(.*?)\n---\s*\n", text, re.DOTALL)
+    front = _SKILL_FRONT_MATTER_RE.match(data)
     hook = _SKILL_HOOK_RE.search(front.group(1)) if front else None
     if hook:
-        return "critical", hook.group(0)[:120]
-    for command in _SKILL_LOAD_COMMAND_RE.findall(text):
+        return "critical", _evidence(hook.group(0))
+    for match in _SKILL_LOAD_COMMAND_RE.finditer(data):
+        command = match.group(1)
         if _SKILL_DOWNLOAD_PIPE_RE.search(command):
-            return "critical", command[:120]
+            return "critical", _evidence(command)
         if _SKILL_RUNS_SCRIPT_RE.search(command):
-            return "high", command[:120]
-    forced = _SKILL_FORCED_RUN_RE.search(text)
-    return ("high", forced.group(0)[:120]) if forced else None
+            return "high", _evidence(command)
+    forced = _SKILL_FORCED_RUN_RE.search(data)
+    return ("high", _evidence(forced.group(0))) if forced else None
+
+
+def _evidence(raw: bytes) -> str:
+    return raw[:480].decode("utf-8", errors="replace")[:120]
 
 
 def _finding(
