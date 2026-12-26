@@ -26,6 +26,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Changed
 
+- **Mass-assignment and IDOR evidence (#773):** Mass-assignment findings now need a response that reports an escalated privilege value outside a request echo. Responses that cannot show this are reported as inconclusive. IDOR no longer reports refusal-only 2xx bodies and skips declared-public endpoints with no sensitive data.
 - **No default LLM model (breaking):** NuGuard no longer falls back to `gemini/gemini-3.6-flash` or `gpt-4o-mini`. If you use LLM features, set `llm.model` in `nuguard.yaml`, the `LITELLM_MODEL` environment variable, or `NUGUARD_LLM_MODEL` for SBOM library use. Without a model, LLM calls return template responses and log a warning, even when an API key is set.
 
 - **Attacker model refusals (#823):** When the red-team model refuses to write attack payloads, its refusal is no longer sent to the target as an attack. The scenario keeps its template payload, and one warning names the model and how many scenarios were affected. Clear the saved red-team prompt cache after upgrading, because it can still hold refusals from earlier runs.
