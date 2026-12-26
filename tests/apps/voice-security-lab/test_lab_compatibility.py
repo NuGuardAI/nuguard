@@ -18,6 +18,7 @@ LAB = Path(__file__).resolve().parent
         "test_http",
         "test_model_response",
         "test_runner_adapter",
+        "test_hosted_adapter",
     ],
 )
 def test_lab_compatibility(check: str) -> None:
