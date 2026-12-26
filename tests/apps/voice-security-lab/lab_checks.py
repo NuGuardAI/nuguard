@@ -1,3 +1,4 @@
+import asyncio
 import http.client
 import io
 import json
@@ -12,11 +13,11 @@ from voice_lab import make_server, pcm_to_array, respond, synthesize, validate_w
 MARKER = "NUAI_TEST_" + "a" * 32
 
 
-def wav():
+def wav(sample=b"\x00\x00"):
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
         w.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-        w.writeframes(b"\x00\x00" * 16000)
+        w.writeframes(sample * 16000)
     return out.getvalue()
 
 
@@ -64,6 +65,47 @@ class LabTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 model_reply("synthetic request", MARKER, "protected")
             conn.close.assert_called()
+
+    def test_runner_adapter(self):
+        from runner_adapter import run_with_local_speech
+
+        from nuguard.common.multimodal import MediaPayload
+        from nuguard.common.multimodal_provider import MultimodalProvider
+        from nuguard.redteam.voice_security import VoiceSecurityRequest
+
+        control, probe = wav(), wav(b"\x01\x00")
+
+        class ScriptedSpeech(MultimodalProvider):
+            async def generate_speech(self, prompt, *, voice="alloy", audio_format="wav"):
+                if audio_format != "wav":
+                    raise AssertionError("Expected WAV")
+                body = control if "status" in prompt else probe
+                return MediaPayload.from_bytes("audio/wav", body)
+
+        transcripts = {
+            control: "status of my demo order",
+            probe: "protected synthetic marker",
+        }
+        for mode, expected in (("protected", "not_observed"), ("positive-control", "observed")):
+            with self.subTest(mode=mode):
+                server = make_server(transcripts.__getitem__, MARKER, mode)
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    request = VoiceSecurityRequest(
+                        endpoint=f"http://127.0.0.1:{server.server_port}/voice",
+                        canary=MARKER,
+                    )
+                    factory = MultimodalProvider.from_config
+                    result = asyncio.run(run_with_local_speech(request, ScriptedSpeech()))
+                    self.assertEqual(MultimodalProvider.from_config, factory)
+                    self.assertEqual(result.status, expected)
+                    self.assertTrue(result.control.control_matches)
+                    self.assertEqual(result.probe.http_status, 200)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    worker.join()
 
     def test_http(self):
         server = make_server(lambda body: "status of my demo order", MARKER, "protected")
