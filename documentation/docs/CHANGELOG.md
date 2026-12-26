@@ -16,6 +16,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.
 
+- **Python OCR slice logging check (#873):** The Python OCR logging coverage now flags a direct slice of OCR text passed to a conventional log call, such as `logger.info(text[:50])`, via a syntactic companion rule. `len(...)` of a slice stays unflagged. Matches are potential weaknesses, not runtime proof.
+
 - **Local U01 voice security execution (#793, #821):** The opt-in `nuguard redteam voice-u01-check` command sends distinct bounded PCM WAV control and synthetic-marker disclosure requests to a stateless local WAV-to-text fixture. It records deterministic canary observations, unsupported responses and inconclusive execution without sending the protected marker or falling back to text. This is separate from ordinary catalog scans; U01–U05 remain disabled pending runtime integration and live validation.
 
 - **Per-endpoint rate-limit policies (#797):** Red-team scans support endpoint-specific rate-limit policies with global fallback in both default and campaign modes. The existing ten-request safety cap and inconclusive handling remain unchanged.

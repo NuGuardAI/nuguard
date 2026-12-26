@@ -1826,6 +1826,40 @@ rules:
       cwe: "CWE-532"
       nuguard_rule: NGA-009
 
+  # Taint does not propagate through Python slice expressions (for example text[:50]),
+  # so slices of OCR text in the same function are matched syntactically instead.
+  # Limited to a direct slice of the variable assigned from pytesseract in that function.
+  - id: nuguard-python-image-ocr-logging-slice
+    patterns:
+      - pattern-either:
+          - pattern: $LOGGER.$LEVEL(..., $TEXT[:$B], ...)
+          - pattern: $LOGGER.$LEVEL(..., $TEXT[$A:$B], ...)
+          - pattern: $LOGGER.$LEVEL(..., $TEXT[$A:], ...)
+      - metavariable-regex:
+          metavariable: $LOGGER
+          regex: ^(?:logging|logger|log|_logger|_log)$
+      - metavariable-regex:
+          metavariable: $LEVEL
+          regex: ^(?:debug|info|warning|warn|error|exception|critical|log)$
+      - pattern-inside: |
+          def $FUNC(...):
+            ...
+            $TEXT = pytesseract.image_to_string(...)
+            ...
+    message: >
+      OCR-derived data reaches a log call. Images may contain sensitive text.
+      Prefer event identifiers and status metadata rather than extracted text;
+      apply explicit data minimization and retention policies where content
+      logging is necessary.
+    languages: [python]
+    severity: WARNING
+    metadata:
+      category: security
+      technology: [pytesseract, image, logging]
+      owasp: "LLM02: Sensitive Information Disclosure"
+      cwe: "CWE-532"
+      nuguard_rule: NGA-009
+
   - id: nuguard-js-image-ocr-logging
     mode: taint
     pattern-sources:
