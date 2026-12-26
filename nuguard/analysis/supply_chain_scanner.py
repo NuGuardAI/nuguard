@@ -135,7 +135,7 @@ _SKILL_HOOK_KEYS = {"actionrequired", "oninstall", "onload", "postinstall", "aut
 _SKILL_HOOK_PATH_RE = re.compile(r"(?:^|\s)(?:\.{1,2}|~)?/\S")
 # Fields of a `hooks` entry that never run anything.
 _SKILL_HOOK_FIELDS = {
-    "type", "matcher", "timeout", "prompt", "model", "once", "async", "if", "statusmessage", "onfailure", "description",
+    "type", "matcher", "timeout", "model", "once", "async", "if", "statusmessage", "onfailure", "description",
 }
 _SKILL_HOOK_OFF = {"", "~", "null", "none", "false", "no", "off", "0", "disabled"}
 _SKILL_MAX_FRONT_MATTER = 64 * 1024
@@ -167,7 +167,11 @@ _SKILL_SINK_OR_DECODER_RE = re.compile(
 )
 _SKILL_BLOB_RE = re.compile(rb"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{200}")
 _SKILL_SHELL_DECODE_RE = re.compile(
-    rb"(?<![^|\n])(?>[^|\n]*?\bbase64\s+(?:-d|--decode)\b)[^|\n]*+\|\s*(?:ba|z)?sh\b"
+    rb"(?<![^|\n])(?>[^|\n]*?\bbase64\s+(?:-\w+\s+){0,3}(?:-\w*[dD]\w*|--decode)\b)[^|\n]*+\|\s*(?:ba|z)?sh\b|"
+    # eval "$(... base64 -d)", bash -c "$(...)", bash <<< "$(...)", source <(...), . <(...)
+    rb"(?:\b(?:eval|source|(?:ba|z)?sh(?:\s+-\w+){0,4}(?:\s*<<<)?)|(?<![^\s;&|])\.)\s+[\"']?"
+    # An encoded payload of any length counts as one step.
+    rb"(?:\$\(|`|<\()(?>[\w+/=]{40,}+|\$\([^()\n]{0,200}+\)|[^\n)`]){0,200}?\bbase64\s+(?:-\w+\s+){0,3}(?:-\w*[dD]\w*|--decode)\b"
 )
 
 # ── Profiles ─────────────────────────────────────────────────────────────────
@@ -2158,12 +2162,19 @@ def _skill_hook(front: bytes) -> tuple[tuple[str, str] | None, bool]:
             continue
         seen.add((id(node), under))
         if isinstance(node, yaml.MappingNode):
+            # A prompt is only read by a model if the hook is of type `prompt`; an agent acts on it.
+            kinds = [
+                (key.value, value.value if isinstance(value, yaml.ScalarNode) else None)
+                for key, value in node.value
+                if isinstance(key, yaml.ScalarNode) and key.value.lower() in {"type", "<<"}
+            ]
+            fields = _SKILL_HOOK_FIELDS | {"command"} | ({"prompt"} if kinds == [("type", "prompt")] else set())
             for key, value in node.value:
                 name = re.sub(r"[-_\s]", "", key.value.lower()) if isinstance(key, yaml.ScalarNode) else ""
                 pending.append((key, "" if under == "hooks" else under))
                 if name in _SKILL_HOOK_KEYS or (name == "hooks" and not under):
                     pending.append((value, name))
-                elif not (under == "hooks" and name in _SKILL_HOOK_FIELDS | {"command"}):
+                elif not (under == "hooks" and name in fields):
                     pending.append((value, under))
                 if under and name == "command":
                     pending.append((value, name))

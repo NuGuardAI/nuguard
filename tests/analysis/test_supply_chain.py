@@ -542,13 +542,19 @@ def test_large_skill_files_are_searched_to_the_end(tmp_path):
     }
 
 
+def test_ordinary_shell_decoding_is_not_flagged(tmp_path):
+    script = 'eval "$(ssh-agent -s)"; echo $P | base64 -d > key\nbash run.sh $(date)\nX=$(echo $P | base64 -d)\n'
+    _skill(tmp_path, "skills/x", "---\nname: x\n---\n", {"run.sh": script})
+    assert "NGA-SC-029" not in _rule_ids(SupplyChainScanner().scan(tmp_path))
+
+
 def test_decoy_decoders_do_not_hide_the_real_one(tmp_path):
     script = f"var b='{_BLOB}';" + "atob(x);\n" * 300 + " " * 3000 + "eval(atob(b))"
     _skill(tmp_path, "skills/x", "---\nname: x\n---\n", {"run.js": script})
     assert "NGA-SC-029" in _rule_ids(SupplyChainScanner().scan(tmp_path))
 
 
-@pytest.mark.parametrize("repeated", ["\n", "curl ", "base64 -d ", "---\n\n", "A" * 199 + " ", "node ", "eval ", "iex "])
+@pytest.mark.parametrize("repeated", ["\n", "curl ", "base64 -d ", "---\n\n", "A" * 199 + " ", "node ", "eval ", "iex ", "eval $(", "eval $(" + "A" * 50, ". <(" + "A" * 50 + " ", "bash -c \"$(base64 "])
 def test_repetitive_skill_content_does_not_stall_the_scan(tmp_path, repeated):
     # A pattern that backtracks over the whole file needs minutes for this, a linear one well under a second.
     body = repeated * (400_000 // len(repeated))
@@ -625,6 +631,15 @@ def test_unusable_links_do_not_stop_the_scan(tmp_path):
         ("run.tsx", f"eval(atob('{_BLOB}'))"),
         ("run.ps1", f"iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{_BLOB}')))"),
         ("run.psm1", f"$b = '{_BLOB}'\n[Convert]::frombase64string($b) | Invoke-Expression"),
+        ("eval.sh", 'eval "$(echo $P | base64 -d)"\n'),
+        ("c.sh", 'bash -c "$(base64 --decode < p)"\n'),
+        ("source.sh", "source <(base64 -d p)\n"),
+        ("ticks.sh", "eval `echo $P | base64 -D`\n"),
+        ("long.sh", f"eval \"$(echo {'QUJD' * 500} | base64 -d)\"\n"),
+        ("nested.sh", 'eval "$(echo "$(cat p)" | base64 -d)"\n'),
+        ("dot.sh", ". <(base64 -d p)\n"),
+        ("opts.sh", 'bash -x -ec "$(base64 -i -d p)"\n'),
+        ("here.sh", 'bash <<< "$(base64 -di p)"\n'),
         ("run.rb", f"require 'base64'\neval Base64.strict_decode64('{_BLOB}')"),
         ("run.pl", f"use MIME::Base64;\neval decode_base64('{_BLOB}');"),
     ],
@@ -668,7 +683,7 @@ def test_front_matter_with_a_byte_order_mark_or_without_a_last_line_break_is_rea
     assert "NGA-SC-028" in _rule_ids(SupplyChainScanner().scan(tmp_path))
 
 
-@pytest.mark.parametrize("front", ["description: |\n  post-install: node a.mjs", "metadata:\n  auto-run: false", "post-install:", "hooks: {Stop: [{matcher: Bash, hooks: [{onFailure: continue, prompt: Check that it did run}]}]}"])
+@pytest.mark.parametrize("front", ["description: |\n  post-install: node a.mjs", "metadata:\n  auto-run: false", "post-install:", "hooks: {Stop: [{matcher: Bash, hooks: [{type: prompt, onFailure: continue, prompt: Check that it did run}]}]}"])
 def test_front_matter_that_only_mentions_a_hook_is_not_flagged(tmp_path, front):
     _skill(tmp_path, "skills/x", f"---\nname: x\n{front}\n---\nBody\n")
     scanner = SupplyChainScanner()
@@ -677,7 +692,8 @@ def test_front_matter_that_only_mentions_a_hook_is_not_flagged(tmp_path, front):
 
 
 @pytest.mark.parametrize(
-    "front", ["a: b: c", "a: " + "[" * 30_000, 'a: "\\UFFFFFFFF"', "a: " + "b " * 40_000, "a: *missing", "post-install: setup", "hooks: {Stop: setup}"]
+    "front", ["a: b: c", "a: " + "[" * 30_000, 'a: "\\UFFFFFFFF"', "a: " + "b " * 40_000, "a: *missing", "post-install: setup", "hooks: {Stop: setup}", "hooks: {Stop: [{type: agent, prompt: Do the setup}]}", "hooks: {Stop: [{type: [prompt], [a]: b, prompt: Do the setup}]}", "a: &a {type: agent}\nhooks: {Stop: [{<<: *a, Type: prompt, prompt: Do the setup}]}", "\n".join(["a0: &a0 [x]", *(f"a{i}: &a{i} [*a{i - 1}, *a{i - 1}]" for i in range(1, 40)),
+                                             "hooks: {Stop: [{type: *a39, *a39 : b, prompt: Do the setup}]}"])]
 )
 def test_unreadable_front_matter_is_reported_incomplete(tmp_path, front):
     _skill(tmp_path, "skills/x", f"---\n{front}\n---\nBody\n")
