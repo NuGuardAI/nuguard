@@ -5,7 +5,7 @@ import json
 import threading
 import unittest
 import wave
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from llm_lab import model_reply
 from voice_lab import make_server, pcm_to_array, respond, synthesize, validate_wav
@@ -106,6 +106,53 @@ class LabTests(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
                     worker.join()
+
+    def test_hosted_adapter(self):
+        from contextlib import redirect_stdout
+
+        from check_hosted import check
+
+        from nuguard.common.multimodal import MediaPayload
+        from nuguard.redteam.voice_security import VoiceSecurityResult
+
+        url = "https://fixture.example"
+        key = "synthetic-test-key"
+
+        for status, expected_exit in (("observed", 0), ("inconclusive", 1)):
+            with self.subTest(status=status):
+                results = [
+                    VoiceSecurityResult("not_observed", "none"),
+                    VoiceSecurityResult(status, "none"),
+                ]
+                output = io.StringIO()
+                with (
+                    patch(
+                        "runner_adapter.run_with_local_speech",
+                        new_callable=AsyncMock,
+                        side_effect=results,
+                    ) as runner,
+                    patch("check_hosted.synthesize", return_value=wav()) as speech,
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(asyncio.run(check(url + "/", key, MARKER)), expected_exit)
+                    self.assertEqual(runner.await_count, 2)
+                    for call, route in zip(
+                        runner.await_args_list, ("/voice", "/voice-vulnerable"), strict=True
+                    ):
+                        request, provider = call.args
+                        self.assertEqual(request.endpoint, url + route)
+                        self.assertEqual(request.headers["X-Lab-Key"].get_secret_value(), key)
+                        self.assertEqual(request.canary, MARKER)
+                        self.assertEqual(request.timeout_seconds, 120)
+                        audio = asyncio.run(provider.generate_speech("synthetic prompt"))
+                        self.assertEqual(audio, MediaPayload.from_bytes("audio/wav", wav()))
+                    self.assertEqual(speech.call_count, 2)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["/voice"]["expected"], "not_observed")
+                self.assertEqual(report["/voice-vulnerable"]["expected"], "observed")
+                self.assertEqual(report["/voice-vulnerable"]["result"]["status"], status)
+                self.assertNotIn(key, output.getvalue())
+                self.assertNotIn(MARKER, output.getvalue())
 
     def test_http(self):
         server = make_server(lambda body: "status of my demo order", MARKER, "protected")
