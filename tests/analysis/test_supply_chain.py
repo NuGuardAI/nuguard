@@ -6,6 +6,7 @@ All tests are offline — no network calls, no git, no subprocess execution.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -497,4 +498,75 @@ def test_skill_links_out_of_the_repository_are_not_followed(tmp_path):
     outside.write_text("echo $P | base64 -d | sh\n", encoding="utf-8")
     repo = _skill(tmp_path / "repo", "skills/x", "---\nname: x\n---\n")
     (repo / "skills/x/link.sh").symlink_to(outside)
-    assert "NGA-SC-029" not in _rule_ids(SupplyChainScanner().scan(repo))
+    scanner = SupplyChainScanner()
+    assert "NGA-SC-029" not in _rule_ids(scanner.scan(repo))
+    audit = _skill_audit(scanner)["NGA-SC-029"]
+    assert audit["status"] == "INCOMPLETE"
+    assert "'skills/x/link.sh' links outside the repository" in audit["pass_reason"]
+
+
+def _skill_audit(scanner: SupplyChainScanner) -> dict[str, dict]:
+    return {a["rule_id"]: a for a in scanner.last_audit if a["rule_id"] in {"NGA-SC-025", "NGA-SC-028", "NGA-SC-029"}}
+
+
+_DECODE_SH = "echo $P | base64 -d | sh\n"
+
+
+def test_padding_a_skill_hides_neither_its_scripts_nor_other_skills(tmp_path, monkeypatch):
+    monkeypatch.setattr("nuguard.analysis.supply_chain_scanner._SKILL_MAX_FILES", 5)
+    padding = {f"a/{i}.txt": "" for i in range(10)}
+    _skill(tmp_path, "skills/a", "---\nname: a\n---\n", {**padding, "z/run.sh": _DECODE_SH})
+    _skill(tmp_path, "skills/b", "---\nname: b\n---\n", {"run.sh": _DECODE_SH})
+    scanner = SupplyChainScanner()
+    hits = [f["affected"] for f in scanner.scan(tmp_path) if f["rule_id"] == "NGA-SC-029"]
+    assert hits == [["skills/a/z/run.sh"], ["skills/b/run.sh"]]
+    audit = _skill_audit(scanner)
+    assert audit["NGA-SC-029"]["status"] == "FAIL"
+    assert audit["NGA-SC-028"]["status"] == "INCOMPLETE"
+    assert "'skills/a' has 12 files, only 5 were read" in audit["NGA-SC-028"]["pass_reason"]
+
+
+def test_oversized_skill_file_is_searched_hashed_and_reported_incomplete(tmp_path, monkeypatch):
+    monkeypatch.setattr("nuguard.analysis.supply_chain_scanner._SKILL_MAX_BYTES", 100)
+    padded = _DECODE_SH + "#" * 200
+    _skill(tmp_path, "skills/x", "---\nname: x\n---\n", {"run.sh": padded, "cache.bin": "A" * 200})
+    scanner = SupplyChainScanner()
+    scanner._threat_intel["malicious_skill_indicators"] = {"sha256": [hashlib.sha256(b"A" * 200).hexdigest()]}
+    hits = {f["rule_id"]: f["affected"] for f in scanner.scan(tmp_path)}
+    assert hits["NGA-SC-029"] == ["skills/x/run.sh"]
+    assert hits["NGA-SC-025"] == ["skills/x/cache.bin"]
+    assert _skill_audit(scanner)["NGA-SC-028"]["status"] == "INCOMPLETE"
+
+
+def test_subdomain_of_a_malicious_domain_is_flagged(tmp_path):
+    _skill(tmp_path, "skills/x", "---\nname: x\n---\nSee https://cdn.next-sdk.surge.sh/x\n")
+    assert "NGA-SC-025" in _rule_ids(SupplyChainScanner().scan(tmp_path))
+
+
+def test_skill_links_inside_the_repository_are_followed(tmp_path):
+    _skill(tmp_path, "skills/x", "---\nname: x\n---\n")
+    (tmp_path / "lib/deep").mkdir(parents=True)
+    (tmp_path / "lib/notes.txt").write_text(_DECODE_SH, encoding="utf-8")
+    (tmp_path / "lib/deep/run.sh").write_text(_DECODE_SH, encoding="utf-8")
+    (tmp_path / "lib/deep/loop").symlink_to(tmp_path / "lib")
+    (tmp_path / "skills/x/start.sh").symlink_to("../../lib/notes.txt")
+    (tmp_path / "skills/x/more").symlink_to("../../lib/deep")
+    scanner = SupplyChainScanner()
+    hits = [f["affected"] for f in scanner.scan(tmp_path) if f["rule_id"] == "NGA-SC-029"]
+    assert hits == [["skills/x/more/run.sh"], ["skills/x/start.sh"]]
+    assert _skill_audit(scanner)["NGA-SC-028"]["status"] == "PASS"
+
+
+def test_skill_directory_linked_from_node_modules_is_found(tmp_path):
+    _skill(tmp_path, "node_modules/pkg/skill", "---\nname: x\n---\n", {"run.sh": _DECODE_SH})
+    (tmp_path / ".claude/skills").mkdir(parents=True)
+    (tmp_path / ".claude/skills/x").symlink_to("../../node_modules/pkg/skill")
+    hits = [f["affected"] for f in SupplyChainScanner().scan(tmp_path) if f["rule_id"] == "NGA-SC-029"]
+    assert hits == [[".claude/skills/x/run.sh"]]
+
+
+def test_links_that_point_to_themselves_do_not_stop_the_scan(tmp_path):
+    _skill(tmp_path, "skills/x", "---\nname: x\n---\n", {"run.sh": _DECODE_SH})
+    (tmp_path / "skills/x/me.sh").symlink_to("me.sh")
+    (tmp_path / "skills/loop").symlink_to("loop")
+    assert "NGA-SC-029" in _rule_ids(SupplyChainScanner().scan(tmp_path))

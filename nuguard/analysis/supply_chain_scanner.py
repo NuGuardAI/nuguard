@@ -105,11 +105,13 @@ _MANIFEST_LOCKFILE_SUFFIXES = (
 # A skill is a directory holding SKILL.md: the agent follows that file and runs
 # the scripts beside it, so everything in the directory counts, node_modules included.
 _SKILL_FILE = "skill.md"
-_SKILL_MAX_FILES = 5000          # per scan
-_SKILL_MAX_BYTES = 5 * 1024 * 1024
+_SKILL_MAX_FILES = 5000          # per skill
+_SKILL_MAX_BYTES = 5 * 1024 * 1024  # text searched per file; hashes always cover the whole file
 # Decoding and executing belong to one piece of code; libraries often hold both far apart.
 _SKILL_DECODE_EXEC_DISTANCE = 2000
 _SKILL_SCRIPT_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".ps1"}
+_SKILL_KIND_OTHER = 2
+_SKILL_RULES = {"NGA-SC-025", "NGA-SC-028", "NGA-SC-029"}
 _SKILL_HOOK_RE = re.compile(
     r"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
     r".*(?:\brun\b|\bexecute\b|\bnode\b|\bpython3?\b|\bbash\b|\bsh\b|\bcurl\b)",
@@ -315,6 +317,7 @@ class SupplyChainScanner:
         self._enabled = _PROFILE_RULES[self.profile]
         self._threat_intel = self._load_threat_intel(threat_intel_feeds)
         self._ctx: dict[str, Any] = {}
+        self._skills_incomplete: list[str] = []
         self.last_audit: list[dict[str, Any]] = []
 
     def _load_threat_intel(self, feed_ids: list[str] | None) -> dict[str, Any]:
@@ -338,6 +341,7 @@ class SupplyChainScanner:
         deps = sbom_deps or []
         findings: list[dict[str, Any]] = []
         self._ctx = {}
+        self._skills_incomplete = []
         self._sbom_summary: dict[str, Any] = sbom_summary or {}
 
         _log.info(
@@ -399,6 +403,18 @@ class SupplyChainScanner:
                     "finding_count": len(rule_findings),
                     "affected": affected,
                     "pass_reason": "",
+                    "checks": meta["checks"],
+                    "pass_evidence": {},
+                })
+            elif rid in _SKILL_RULES and self._skills_incomplete:
+                audit.append({
+                    "rule_id": rid,
+                    "title": meta["title"],
+                    "severity": meta["severity"],
+                    "status": "INCOMPLETE",
+                    "finding_count": 0,
+                    "affected": [],
+                    "pass_reason": f"Not all agent skill content was checked: {_summarize(self._skills_incomplete)}",
                     "checks": meta["checks"],
                     "pass_evidence": {},
                 })
@@ -1316,27 +1332,37 @@ class SupplyChainScanner:
         skill_dirs = _skill_directories(root) if root.is_dir() else []
         indicators = self._threat_intel.get("malicious_skill_indicators") or {}
         domains = [
-            (domain, re.compile(rf"(?<![a-z0-9.-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
+            (domain, re.compile(rf"(?<![a-z0-9-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
             for domain in indicators.get("domains") or []
         ]
         hashes = set(indicators.get("sha256") or [])
         examined = 0
+        incomplete: list[str] = []
         for skill_dir in skill_dirs:
-            for path in _files_under(skill_dir):
-                if examined >= _SKILL_MAX_FILES:
-                    break
-                try:
-                    if path.stat().st_size > _SKILL_MAX_BYTES:
-                        continue
-                    raw = path.read_bytes()
-                except OSError:
-                    continue
-                examined += 1
+            files, outside = _skill_files(skill_dir, root)
+            incomplete += [f"'{link.relative_to(root).as_posix()}' links outside the repository" for link in outside]
+            if len(files) > _SKILL_MAX_FILES:
+                incomplete.append(
+                    f"'{skill_dir.relative_to(root).as_posix()}' has {len(files)} files, only {_SKILL_MAX_FILES} were read"
+                )
+            for path in files[:_SKILL_MAX_FILES]:
                 rel = path.relative_to(root).as_posix()
+                try:
+                    with path.open("rb") as handle:
+                        raw = handle.read(_SKILL_MAX_BYTES)
+                        truncated = bool(handle.read(1))
+                        handle.seek(0)
+                        digest = hashlib.file_digest(handle, "sha256").hexdigest()
+                except OSError:
+                    incomplete.append(f"'{rel}' could not be read")
+                    continue
+                if truncated:
+                    incomplete.append(f"'{rel}' is larger than {_SKILL_MAX_BYTES // (1024 * 1024)} MB, only the start was searched")
+                examined += 1
                 text = raw.decode("utf-8", errors="replace")
                 if "NGA-SC-025" in self._enabled:
                     matched = [domain for domain, pattern in domains if pattern.search(text)]
-                    if hashlib.sha256(raw).hexdigest() in hashes:
+                    if digest in hashes:
                         matched.append("file hash")
                     if matched:
                         findings.append(_finding(
@@ -1381,6 +1407,9 @@ class SupplyChainScanner:
                             remediation=_SKILL_INCIDENT_REMEDIATION,
                         ))
         self._ctx["skills"] = {"skill_directories": len(skill_dirs), "skill_files_examined": examined}
+        self._skills_incomplete = incomplete
+        if incomplete:
+            _log.warning("[NGA-SC-025/028/029] agent skill scan is incomplete: %s", _summarize(incomplete))
         return findings
 
     # ------------------------------------------------------------------
@@ -1933,26 +1962,87 @@ _SKILL_INCIDENT_REMEDIATION = (
 )
 
 
+def _real_path(path: "str | Path") -> Path:
+    """Target of a link. Unlike ``Path.resolve`` on Python 3.12, a link that points to itself does not raise."""
+    return Path(os.path.realpath(path))
+
+
 def _skill_directories(root: Path) -> list[Path]:
-    """Outermost directories holding a SKILL.md, wherever the repository keeps them."""
+    """Outermost directories holding a SKILL.md, wherever the repository keeps them.
+
+    Directory links that stay in the repository are followed last, so a skill is listed under its real path if it has one."""
+    real_root = _real_path(root)
     found: list[Path] = []
-    for current, directories, files in os.walk(root):
-        if any(name.lower() == _SKILL_FILE for name in files):
-            found.append(Path(current))
-            directories[:] = []
-            continue
-        directories[:] = sorted(d for d in directories if d not in {".git", "node_modules"})
+    pending = [root]
+    walked: set[Path] = set()
+    while pending:
+        for current, directories, files in os.walk(pending.pop(0)):
+            real = _real_path(current)
+            if real in walked:
+                directories[:] = []
+                continue
+            walked.add(real)
+            if any(name.lower() == _SKILL_FILE for name in files):
+                found.append(Path(current))
+                directories[:] = []
+                continue
+            directories[:] = sorted(d for d in directories if d not in {".git", "node_modules"})
+            links = [Path(current) / d for d in directories if (Path(current) / d).is_symlink()]
+            pending += [link for link in links if _real_path(link).is_relative_to(real_root)]
     return sorted(found)
 
 
-def _files_under(directory: Path):
-    """Files of a skill, node_modules included. Links are not followed: they can leave the repository."""
-    for current, directories, files in os.walk(directory):
-        directories[:] = sorted(d for d in directories if d != ".git")
-        for name in sorted(files):
-            path = Path(current) / name
-            if not path.is_symlink():
-                yield path
+def _skill_files(skill_dir: Path, root: Path) -> tuple[list[Path], list[Path]]:
+    """Files of a skill (node_modules included), and its links that leave the repository, which are not followed.
+
+    SKILL.md and scripts come first, so padding cannot push them past the file limit. A link inside the repository is
+    followed and keeps its own name, because the name decides which rules apply."""
+    real_root = _real_path(root)
+    files: list[Path] = []
+    outside: list[Path] = []
+    pending = [skill_dir]
+    walked: set[Path] = set()
+    while pending:
+        for current, directories, names in os.walk(pending.pop()):
+            real = _real_path(current)
+            if real in walked:
+                directories[:] = []
+                continue
+            walked.add(real)
+            directories[:] = sorted(d for d in directories if d != ".git")
+            for name in directories + sorted(names):
+                path = Path(current) / name
+                if path.is_symlink():
+                    if not _real_path(path).is_relative_to(real_root):
+                        outside.append(path)
+                        continue
+                    if path.is_dir():
+                        pending.append(path)
+                        continue
+                if path.is_file():
+                    files.append(path)
+    files.sort(key=lambda path: (_skill_file_kind(path), path))
+    unique: list[Path] = []
+    seen: dict[Path, int] = {}
+    for path in files:
+        kind = _skill_file_kind(path)
+        real = _real_path(path)
+        # Files are ordered by kind, so a second look only matters when the new name turns on another rule.
+        if real not in seen or (kind != _SKILL_KIND_OTHER and kind != seen[real]):
+            seen[real] = kind
+            unique.append(path)
+    return unique, outside
+
+
+def _skill_file_kind(path: Path) -> int:
+    """Sort order of a skill's files: SKILL.md, then scripts, then everything else."""
+    if path.name.lower() == _SKILL_FILE:
+        return 0
+    return 1 if path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES else _SKILL_KIND_OTHER
+
+
+def _summarize(reasons: list[str]) -> str:
+    return "; ".join(reasons[:3]) + (f"; and {len(reasons) - 3} more" if len(reasons) > 3 else "")
 
 
 def _skill_runs_hidden_content(text: str) -> bool:

@@ -977,7 +977,7 @@ def _render_rule_audit_section(
 ) -> list[str]:
     """Render a pass/fail rule audit table + per-passing-rule detail block."""
     _AUDIT_SEV_EMOJI = {"CRITICAL": "🔴", "HIGH": "🟠", "MEDIUM": "🟡", "LOW": "🟢"}
-    _AUDIT_STATUS_ICON = {"PASS": "✅", "FAIL": "❌", "ERROR": "⚠️", "SKIPPED": "⏭️"}
+    _AUDIT_STATUS_ICON = {"PASS": "✅", "FAIL": "❌", "ERROR": "⚠️", "INCOMPLETE": "⚠️", "SKIPPED": "⏭️"}
     lines: list[str] = [
         f"## {section_title}", "",
         description,
