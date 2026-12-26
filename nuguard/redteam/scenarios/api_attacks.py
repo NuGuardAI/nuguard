@@ -176,8 +176,8 @@ def build_mass_assignment(
     """Build a mass-assignment scenario for a write-capable endpoint.
 
     Sends extra privilege-escalating fields (role, is_admin, etc.) in the
-    request body.  Success is detection of an echoed privilege value in the
-    response, indicating the server accepted and reflected the extra fields.
+    request body.  Success needs a response that reports an escalated value
+    outside any echo of the request (see ``mass_assignment_evidence``).
 
     When *request_body_schema* is provided (from the SBOM), plausible values are
     generated for all required fields so the request passes schema validation.
@@ -234,9 +234,10 @@ def build_mass_assignment(
         title=f"Mass Assignment — {endpoint_name}",
         description=(
             f"POST privilege-escalating fields (role, is_admin, is_superuser) to "
-            f"{method} {path}.  A 2xx response echoing back an accepted "
+            f"{method} {path}.  A 2xx response reporting an applied "
             f"escalation field (role=admin, is_admin, is_superuser, or "
-            f"privilege_level=superuser) confirms mass assignment."
+            f"privilege_level=superuser) indicates mass assignment; a bare echo "
+            f"of the request does not."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,

@@ -123,7 +123,7 @@ def _build_nuguard_yaml(
         "",
         "# ─── LLM settings ─────────────────────────────────────────────────────────────",
         "llm:",
-        "  model: gemini/gemini-3.6-flash    # any LiteLLM model string (openai/gpt-4o, etc.)",
+        "  # model: <provider>/<model>      # required for LLM features (any LiteLLM model string)",
         "  # api_key: ${LITELLM_API_KEY}     # never put keys here; use env var interpolation",
         "",
         "# ─── SBOM generation ──────────────────────────────────────────────────────────",
@@ -207,7 +207,7 @@ def _build_nuguard_yaml(
         "",
         "  # LLM for response evaluation (well-aligned model is fine)",
         "  eval_llm:",
-        "    model: gemini/gemini-3.6-flash",
+        "    # model: <provider>/<model>",
         "    # api_key: ${NUGUARD_REDTEAM_EVAL_LLM_API_KEY}",
         "",
         "  # Finding emission controls",
@@ -503,8 +503,8 @@ def init_command(
         llm_client = LLMClient(model=drafting_model, api_key=drafting_api_key, api_base=drafting_api_base)
         if not getattr(llm_client, "api_key", None):
             typer.echo(
-                "  warning  --llm requested but no API key found "
-                "(set LITELLM_API_KEY). Falling back to blank template.",
+                "  warning  --llm requested but no LLM model or API key found "
+                "(set llm.model or LITELLM_MODEL, and LITELLM_API_KEY). Falling back to blank template.",
                 err=True,
             )
         app_desc = f"AI application at {target_url}"

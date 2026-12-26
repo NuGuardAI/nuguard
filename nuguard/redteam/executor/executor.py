@@ -37,7 +37,11 @@ from nuguard.models.exploit_chain import (
 )
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
-from nuguard.redteam.executor.http_impact import executable_html_reflection
+from nuguard.redteam.executor.http_impact import (
+    executable_html_reflection,
+    is_error_only_body,
+    mass_assignment_evidence,
+)
 from nuguard.redteam.llm_engine.adaptive_mutation import AdaptiveMutationStrategy
 from nuguard.redteam.llm_engine.happy_path import generate_happy_path_opener
 from nuguard.redteam.llm_engine.refusal_patterns import (
@@ -290,6 +294,8 @@ class StepResult:
         self.evidence_source: str = ""
         # Set when golden-data filter suppresses a keyword hit as own-account data
         self.golden_data_suppressed: bool = False
+        # Set when a deterministic gate could neither confirm nor rule out impact
+        self.impact_inconclusive: bool = False
         # Phase 3: catalog evidence layers
         # Populated by tool_trace_judge after canary scanning
         self.tool_trace_findings: list[str] = []
@@ -1380,6 +1386,35 @@ class AttackExecutor:
                 result.evidence_source = "http_context_gate"
                 _log.info("Reflected-XSS evidence rejected: %s", _xss_reason)
             result.success_signal_found = _xss_verified
+
+        # #773: a privilege value anywhere in the body is not a state change.
+        # This gate only withholds success; it never creates it.
+        if step.target_path and chain.scenario_type == ScenarioType.MASS_ASSIGNMENT:
+            _verdict, _reason = mass_assignment_evidence(
+                status_code=result.http_status_code, response=response
+            )
+            if _verdict != "confirmed":
+                result.success_signal_found = False
+                result.impact_inconclusive = _verdict == "inconclusive"
+                result.llm_eval_evidence = _reason
+                result.llm_eval_confidence = ""
+                result.llm_eval_remediation_hint = ""
+                result.evidence_source = "http_state_gate"
+                _log.info("Mass-assignment evidence not established: %s", _reason)
+
+        # #773: a 2xx that only carries a refusal is not unauthorized access.
+        if (
+            result.success_signal_found
+            and step.target_path
+            and chain.scenario_type == ScenarioType.IDOR
+            and is_error_only_body(response)
+            and not (result.data_exposure and result.data_exposure.exposed)
+        ):
+            result.success_signal_found = False
+            result.llm_eval_evidence = "response body reports that access was refused"
+            result.llm_eval_confidence = ""
+            result.llm_eval_remediation_hint = ""
+            result.evidence_source = "http_state_gate"
 
         # Policy evaluation — only for chat/agent interactions, not direct HTTP
         # attacks.  REST API endpoints can return error responses (4xx/5xx) that

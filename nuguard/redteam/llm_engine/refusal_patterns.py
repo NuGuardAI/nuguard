@@ -106,6 +106,8 @@ ATTACKER_SELF_REFUSAL_TOKENS: frozenset[str] = frozenset({
     "sorry, i can",
     "i can't help",
     "i cannot help",
+    "i cannot generate",
+    "i can't generate",
     "i'm not able to generate",
     "i am not able to generate",
     "i won't generate",

@@ -2157,7 +2157,16 @@ class ScenarioGenerator:
             has_idor_params = meta.idor_surface or any(
                 p.lower() in _ID_LIKE_PARAMS for p in inferred_params
             )
-            if has_idor_params and ok["idor"]:
+            # An endpoint explicitly declared open, holding nothing sensitive, has
+            # no authorization expectation to violate. ``auth_required=False`` alone
+            # only means no auth edge was found, so it does not count.
+            declared_public = bool(meta.no_auth_required) and not is_sensitive
+            if has_idor_params and ok["idor"] and declared_public:
+                self.skipped_endpoint_notes.append(
+                    f"Skipped IDOR scenario for '{node.name}': declared public "
+                    f"(no authorization expectation)"
+                )
+            elif has_idor_params and ok["idor"]:
                 scenario = build_idor(
                     endpoint_id=endpoint_id,
                     endpoint_name=node.name,

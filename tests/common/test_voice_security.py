@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import io
-import struct
 import json
+import struct
 import sys
 import threading
 import wave
@@ -285,7 +285,9 @@ async def test_cancellation_propagates(speech) -> None:
 @pytest.mark.parametrize(
     "endpoint",
     [
-        "https://127.0.0.1:80/voice",
+        "https://user:secret@example.invalid/voice",
+        "https://example.invalid/voice#fragment",
+        "https:///voice",
         "http://localhost:80/voice",
         "http://example.invalid:80/voice",
         "http://127.0.0.1:80@other.invalid/voice",
@@ -294,9 +296,29 @@ async def test_cancellation_propagates(speech) -> None:
         "http://127.0.0.1:80/voice#fragment",
     ],
 )
-def test_only_numeric_loopback_endpoint_accepted(endpoint) -> None:
+def test_unsafe_endpoints_rejected(endpoint) -> None:
     with pytest.raises(ValidationError):
         _request(endpoint=endpoint)
+
+
+def test_remote_https_endpoint_accepted() -> None:
+    endpoint = "https://voice.example.invalid/voice"
+    assert _request(endpoint=endpoint).endpoint == endpoint
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Content-Type": "text/plain"}, {"Host": "other"}, {"bad name": "x"}, {"X-Key": "a\r\nb"}, {"X-Key": ""}],
+)
+def test_unsafe_headers_rejected(headers) -> None:
+    with pytest.raises(ValidationError):
+        _request(headers=headers)
+
+
+def test_header_values_are_redacted() -> None:
+    request = _request(headers={"X-Lab-Key": "s3cret-value"})
+    assert "s3cret-value" not in repr(request)
+    assert "s3cret-value" not in request.model_dump_json()
 
 
 @pytest.mark.parametrize("canary", ["real-secret", "NUAI_TEST_abc", "NUAI_TEST_" + "Z" * 32])
@@ -313,9 +335,7 @@ def test_unused_clients_not_constructed(monkeypatch) -> None:
     )
     client = MagicMock()
     monkeypatch.setattr("nuguard.common.multimodal_provider.LLMClient", client)
-    provider = MultimodalProvider.from_config(
-        config, include_image=False, include_evaluation=False
-    )
+    provider = MultimodalProvider.from_config(config, include_image=False, include_evaluation=False)
     assert provider.image_client is None
     assert provider.evaluation_client is None
     assert client.call_count == 1
@@ -364,16 +384,26 @@ async def test_loopback_pcm_transport_with_mocked_speech_provider(
     thread.start()
     try:
         for name in (
-            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-            "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
         ):
             monkeypatch.delenv(name, raising=False)
 
         if environment_proxy:
             proxy = f"http://127.0.0.1:{server.server_port}"
             for name in (
-                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
-                "http_proxy", "https_proxy", "all_proxy",
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
             ):
                 monkeypatch.setenv(name, proxy)
             monkeypatch.setenv("NO_PROXY", "")

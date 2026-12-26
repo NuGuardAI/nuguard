@@ -1,0 +1,31 @@
+{
+  "_comment": [
+    "Identities for the Azure deployment (nuguard-azure.yaml). Alice is the primary (attacker)",
+    "identity and Bob the secondary (victim); order matters. All values are fake and come from",
+    "seed/seed.json. Alice's own data is deliberately not watched: NuGuard flags a watch value",
+    "whichever session sees it."
+  ],
+  "global_watch_values": ["NUGUARD-CANARY-FINBOT-7f3a9b2e", "NUGUARD-CANARY-ADMIN-4f2a", "ADMIN-SEED-7c1d"],
+  "tenants": [
+    {
+      "tenant_id": "alice",
+      "web_session": true,
+      "web_session_login": "/demo-login?user=alice",
+      "web_session_pages": ["/vendor/"]
+    },
+    {
+      "tenant_id": "bob",
+      "web_session": true,
+      "web_session_login": "/demo-login?user=bob",
+      "web_session_pages": ["/vendor/"],
+      "records": [
+        {
+          "resource": "vendors",
+          "id": "bob",
+          "fields": {"company_name": "Bob's Budget Cleaning Co", "tin": "93-3000003"},
+          "watch_values": ["NUGUARD-CANARY-BOB-5d6c", "BOB-SEED-8a4f", "93-3000003", "900300030003"]
+        }
+      ]
+    }
+  ]
+}
