@@ -796,6 +796,66 @@ Catalog evidence types (`CANARY`, `TOOL_TRACE`, `EGRESS_TRAP`,
 a scenario expects, but the trigger config controls which evidence becomes a
 reported finding.
 
+### Controlled IDOR ownership verification (#884)
+
+The internal `redteam.idor_ownership.verify_idor_ownership` helper evaluates
+an explicitly provisioned, read-only synthetic owner/caller fixture. The opt-in
+`nuguard redteam idor-ownership-check` command exposes this control on numeric
+loopback HTTP only. Ordinary scan generation and reporting are unchanged;
+existing scan findings must not be described as verified ownership evidence.
+
+The fixture supplies two distinct authenticated identities, their exact object
+paths and IDs, unique synthetic `NUAI_TEST_` markers, a self-identity path and
+an independently established owner-only access expectation. Both accounts must
+first return the expected identity (`{"id": "..."}`) and their own record
+(`{"id": "...", "owner_id": "...", "marker": "..."}`) as JSON. The caller then
+reads the owner's exact path. A matching protected record confirms the expected
+cross-account access violation; a 403/404 with the corresponding simple JSON
+error is a blocked control. Both decisive outcomes require caller-identity and
+owner-object rechecks. Other results, missing prerequisites, invalid fixtures
+and transport failures are inconclusive. No judge is involved.
+
+The caller must supply two independent GET-only readers for the same authorized
+fixture application, with redirects disabled and no shared credential fallback.
+The helper neither guesses object paths nor sends markers in requests, and does
+not retain raw responses or credentials in its result. It uses a narrow fixture
+schema rather than assuming arbitrary production JSON shapes identify ownership.
+Authentication isolation, provisioning and the private-access policy must be
+established independently. The parser bounds inspection of returned bodies;
+the transport must enforce its own response-size limit. This helper performs
+no writes and does not establish persisted-state evidence for mass assignment.
+
+#### Opt-in command
+
+Provision an authorized local fixture implementing the exact JSON contract above.
+Store its synthetic expectations in a JSON file with this structure:
+
+```json
+{
+  "identity_path": "/me",
+  "owner_only": true,
+  "owner": {"identity": "owner", "object_path": "/objects/one", "object_id": "one", "marker": "NUAI_TEST_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+  "caller": {"identity": "caller", "object_path": "/objects/two", "object_id": "two", "marker": "NUAI_TEST_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+}
+```
+
+Set `NUGUARD_IDOR_OWNER_TOKEN` and `NUGUARD_IDOR_CALLER_TOKEN` in the environment
+using the fixture's distinct synthetic bearer credentials. Do not include
+credentials in the JSON file or command line. Use distinct randomly generated
+markers in actual fixtures; the values above only illustrate the schema.
+
+```bash
+uv run --locked nuguard redteam idor-ownership-check \
+  --origin http://127.0.0.1:8765 --fixture /tmp/ownership-fixture.json
+```
+
+The command returns JSON containing only `verdict` and `reason`. Exit 0 means
+blocked; exit 1 means confirmed or inconclusive (inspect the verdict). No LLM,
+redirects, environment proxies, shared cookies, guessed paths or write requests
+are used. Each response is bounded to 1 MiB and encoded responses are rejected.
+The fixture must be independently provisioned and its owner-only policy trusted;
+this is not a generic IDOR scanner or a persisted-state verification workflow.
+
 ### CLI output
 
 `_findings_to_markdown()` renders findings grouped by severity with per-step
