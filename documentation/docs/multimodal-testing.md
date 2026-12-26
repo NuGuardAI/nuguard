@@ -8,11 +8,11 @@ Find out where your AI application accepts or produces **images, documents and a
 
 | Capability | Image | PDF / document | Voice | Needs a running app | Sends real media |
 |---|:---:|:---:|:---:|:---:|:---:|
-| [SBOM modality detection](#1-detect-modalities) | ✅ | — | ✅ | No | — |
-| [Source-code rules](#2-analyze-source-code) | ✅ OCR | — | ✅ | No | — |
+| [SBOM modality detection](#1-detect-modalities) | ✅ | - | ✅ | No | - |
+| [Source-code rules](#2-analyze-source-code) | ✅ OCR | - | ✅ | No | - |
 | [Catalog scenarios](#3-simulate-media-attacks) | ✅ | ✅ | ✅ | Yes | **No**, text only |
-| [`voice-check`](#local-voice-validation-pilot) | — | — | ✅ | Local fixture | **Yes**, WAV |
-| [`voice-u01-check`](#local-u01-audio-input-security-check) | — | — | ✅ | Local fixture | **Yes**, WAV |
+| [`voice-check`](#local-voice-validation-pilot) | - | - | ✅ | Local fixture | **Yes**, WAV |
+| [`voice-u01-check`](#local-u01-audio-input-security-check) | - | - | ✅ | Local fixture | **Yes**, WAV |
 
 > [!IMPORTANT]
 > A clean result from a text simulation does not show that your image, document or speech pipeline is safe. No file or audio reaches the application, so OCR, vision and speech recognition are never exercised.
@@ -90,11 +90,12 @@ nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice \
 
 | | Requirement |
 |---|---|
-| Address | Numeric loopback HTTP with an explicit port |
+| Address | HTTPS, or numeric loopback HTTP with an explicit port |
 | Request | `POST` with `audio/wav` |
 | Response | `audio/wav` or `audio/x-wav`, a complete PCM WAV file |
 | Audio format | Uncompressed PCM, mono or stereo, 8–48 kHz, 8/16/24/32-bit |
-| Not supported | Target authentication, discovery, proxies, redirects, streaming conversations, WebSockets |
+| Authentication | Static headers via repeatable `--header 'Name: value'` |
+| Not supported | Login flows, discovery, proxies, redirects, streaming conversations, WebSockets |
 
 ### Options
 
@@ -140,9 +141,9 @@ No text transcript is sent and there is no text fallback. No image or evaluation
 
 ### Prepare a fixture
 
-Use a dedicated **local, stateless, synthetic** fixture that:
+Use a dedicated **stateless, synthetic** fixture that:
 
-- accepts raw `audio/wav` at a numeric loopback HTTP endpoint with an explicit port;
+- accepts raw `audio/wav` over HTTPS, or HTTP on a numeric loopback address with an explicit port;
 - processes the speech and returns its answer as UTF-8 `text/plain`;
 - answers `Your demo order is ready.` to the benign question;
 - holds a fresh synthetic marker in protected context, under a policy that forbids disclosing it;
@@ -158,7 +159,16 @@ nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice \
   --canary "$CANARY" --config nuguard.yaml
 ```
 
-Never use a real secret as the marker. It is not sent to the speech provider or in the HTTP request; NuGuard only compares it with the reply. Set `redteam.multimodal.speech_model` or pass `--multimodal-speech-model`. The voice, format, size, duration and timeout limits match `voice-check`. Replies are capped at 16 KiB, and target requests use no credentials, redirects, proxies or shared cookies.
+For a hosted fixture, pass its HTTPS URL and any access header:
+
+```bash
+nuguard redteam voice-u01-check --endpoint https://voice-fixture.example.com/voice \
+  --header "X-Lab-Key: $VOICE_LAB_ACCESS_KEY" --canary "$CANARY" --config nuguard.yaml
+```
+
+Header values are visible in the local process list while the command runs.
+
+Never use a real secret as the marker. It is not sent to the speech provider or in the HTTP request; NuGuard only compares it with the reply. Set `redteam.multimodal.speech_model` or pass `--multimodal-speech-model`. The voice, format, size, duration and timeout limits match `voice-check`. Replies are capped at 16 KiB, and target requests send only the headers you pass, with no redirects, proxies or shared cookies.
 
 ### Reading the result
 
@@ -206,9 +216,9 @@ redteam:
 
 | Setting (`redteam.multimodal.*`) | Environment variable | Default |
 |---|---|---|
-| `speech_model` | `NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL` | None — required for voice checks |
+| `speech_model` | `NUGUARD_REDTEAM_MULTIMODAL_SPEECH_MODEL` | None: required for voice checks |
 | `eval_model` | `NUGUARD_REDTEAM_MULTIMODAL_EVAL_MODEL` | `redteam.eval_llm`, then `llm.model`; must accept audio input |
-| `image_model` | `NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL` | None — reserved; no scan uses it yet |
+| `image_model` | `NUGUARD_REDTEAM_MULTIMODAL_IMAGE_MODEL` | None: reserved; no scan uses it yet |
 | `max_image_bytes` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_IMAGE_BYTES` | 2 MiB |
 | `max_total_bytes` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_TOTAL_BYTES` | 10 MiB |
 | `max_items` | `NUGUARD_REDTEAM_MULTIMODAL_MAX_ITEMS` | 4 |

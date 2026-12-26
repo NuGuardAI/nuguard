@@ -6,6 +6,12 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
+
+- **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
+
+- **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
+
 - **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the local audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
 
 - **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.
@@ -19,6 +25,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Poppy discovery inventory:** AI-SBOM scans local Poppy manifests and records discovery routes, header signals, and TypeScript MCP SDK instances. See the [supported technologies guide](supported-technologies.md#personal-agent-protocol-poppy).
 
 ### Changed
+
+- **No default LLM model (breaking):** NuGuard no longer falls back to `gemini/gemini-3.6-flash` or `gpt-4o-mini`. If you use LLM features, set `llm.model` in `nuguard.yaml`, the `LITELLM_MODEL` environment variable, or `NUGUARD_LLM_MODEL` for SBOM library use. Without a model, LLM calls return template responses and log a warning, even when an API key is set.
+
+- **Attacker model refusals (#823):** When the red-team model refuses to write attack payloads, its refusal is no longer sent to the target as an attack. The scenario keeps its template payload, and one warning names the model and how many scenarios were affected. Clear the saved red-team prompt cache after upgrading, because it can still hold refusals from earlier runs.
 
 - **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
@@ -214,7 +224,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Fixed
 - Redteam remediation advice is now classified by the specific `scenario_type` of the attack (e.g. Approval State Forgery, Agent Impersonation, Memory Poisoning) instead of only the coarse `goal_type`, so distinct attack techniques that previously collapsed into the same generic or mismatched-domain advice now get specific, correctly-scoped guidance.
-- `nuguard redteam --scenarios <SCENARIO_TYPE>` (a specific attack-technique filter, e.g. `APPROVAL_STATE_FORGERY`) no longer silently drops the resulting finding and its remediation from the final report — the post-run filter now matches on `scenario_type` and `title`, not just `goal_type`.
+- `nuguard redteam --scenarios <SCENARIO_TYPE>` (a specific attack-technique filter, e.g. `APPROVAL_STATE_FORGERY`) no longer silently drops the resulting finding and its remediation from the final report: the post-run filter now matches on `scenario_type` and `title`, not just `goal_type`.
 
 ## v0.7.9 - 2026-06-22
 

@@ -58,7 +58,7 @@ Error handling behavior is intentional:
 
 - Full runs (analysis, behavior, redteam, verify) propagate meaningful runtime exceptions.
 - Remediation-plan synthesis propagates failures too: it returns `[]` only when there's no SBOM
-  or no findings to synthesize against — an actual synthesis failure (e.g. a broken LLM client)
+  or no findings to synthesize against: an actual synthesis failure (e.g. a broken LLM client)
   surfaces as a visible run error rather than a silently empty plan.
 
 ## Prerequisites
@@ -309,7 +309,7 @@ budgets). `RedteamRunResult` additively carries `campaign_coverage`, `campaign_p
 `objective_records`, `reproduction_records`, `branch_summaries`, `capability_observations` and
 `efficiency` (all empty/`None` outside campaign mode); `Finding` gains `catalog_id`,
 `reproduction_status`, `evidence_kind`, `effect_verified` and `framework_versions`. These models
-carry counts, ids and statuses only — never headers, cookies or raw transcripts.
+carry counts, ids and statuses only, never headers, cookies or raw transcripts.
 
 `RedteamRunResult.scan_outcome` is one of:
 
@@ -333,15 +333,17 @@ result = await run_voice_check(
 print(result.model_dump_json())
 ```
 
-`VoiceCheckRequest` is JSON-safe and contains only explicit loopback endpoint,
-language, voice, model overrides and bounded duration/timeout settings. The resolved
+`VoiceCheckRequest` contains an explicit endpoint (HTTPS, or numeric loopback HTTP),
+optional target `headers`, language, voice, model overrides and bounded duration/timeout
+settings. Header values are secrets: serialization masks them, so supply them again after
+loading a serialized request. The resolved
 configuration, including provider credentials, is a separate runtime argument.
 Provider clients are constructed only when called; no image client is created.
 `VoiceCheckResult` records observations without raw media, transcript or provider
 error text. Expected provider and transport failures are inconclusive, unsupported
 responses are explicit, and cancellation propagates. The optional model assessment
 is not a security verdict. This API has no checkpoint, cache, persistence, streaming
-or target authentication support. See [local voice-validation pilot](multimodal-testing.md#local-voice-validation-pilot)
+or login-flow support; static `headers` are the only target authentication. See [local voice-validation pilot](multimodal-testing.md#local-voice-validation-pilot)
 for the limited transport contract and data handling.
 
 ## Pentest APIs
@@ -371,12 +373,12 @@ result = await run_pentest_async(
 
 Same secret-safe pattern as `RedteamAuthConfig`: `PentestRunRequest.auth_config` uses `SecretStr`
 fields, credentials are never placed in serialized requests or result models, and diagnostic JSON
-dumps are redacted. `run_pentest_async` never catches or suppresses exceptions from a failed scan
-— only `EngineExecutionError` messages are sanitized when authentication was configured, matching
+dumps are redacted. `run_pentest_async` never catches or suppresses exceptions from a failed scan,
+only `EngineExecutionError` messages are sanitized when authentication was configured, matching
 the CLI's behavior exactly.
 
 `run_pentest_stream` returns a typed `StreamRunHandle[PentestExecutionResult]` and follows the same
-streaming contract as `run_redteam_stream`/`run_behavior_scenarios` — see Streaming contracts below.
+streaming contract as `run_redteam_stream`/`run_behavior_scenarios`: see Streaming contracts below.
 Reduce events with `apply_event_to_pentest_state` into a `PentestProgressState`.
 
 ## Streaming contracts

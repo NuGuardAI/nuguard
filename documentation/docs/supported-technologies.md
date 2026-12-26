@@ -182,7 +182,7 @@ If a technology is detected only by the generic signal layer, treat it as a lead
 | Text | ✅ | ✅ | Behavior and red-team |
 | Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; local WAV checks |
 | Image | ✅ input and output | OCR flows | Text simulation |
-| PDF / document | — | — | Text simulation |
-| Video | Aggregate flag only | — | — |
+| PDF / document | - | - | Text simulation |
+| Video | Aggregate flag only | - | - |
 
 See [multi-modal and voice testing](multimodal-testing.md) for what each level does and does not prove.

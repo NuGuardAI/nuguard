@@ -1,12 +1,12 @@
 # NuGuard Static Analysis Guide
 
-`nuguard analyze` works entirely from an AI-SBOM document — no running application, no network
+`nuguard analyze` works entirely from an AI-SBOM document, no running application, no network
 access required for the core pass. It looks at your application from two angles at once:
 
-1. **The AI stack itself** — agents, models, tools, prompts, guardrails, and the data/privilege
-   paths between them — using 30 built-in structural rules purpose-built for AI/agentic systems.
-2. **The rest of the software infrastructure around it** — CI/CD pipelines, dependencies, IaC,
-   containers, secrets, and supply-chain integrity — using 27 more structural rules plus seven
+1. **The AI stack itself**: agents, models, tools, prompts, guardrails, and the data/privilege
+   paths between them: using 30 built-in structural rules purpose-built for AI/agentic systems.
+2. **The rest of the software infrastructure around it**: CI/CD pipelines, dependencies, IaC,
+   containers, secrets, and supply-chain integrity: using 27 more structural rules plus seven
    optional third-party scanners (OSV, pip-audit, Gitleaks, Grype, Checkov, Trivy, Opengrep).
 
 Both dimensions produce the same normalized `Finding` model, mapped to OWASP and MITRE ATLAS, and
@@ -16,16 +16,16 @@ rendered as Markdown, SARIF, JSON, or CSV.
 
 ## Quick Start
 
-Static analysis only needs an AI-SBOM — no live target required.
+Static analysis only needs an AI-SBOM, no live target required.
 
 <img src="assets/quickstart-2-analyze.svg" alt="nuguard sbom generate --source <path-to-your-app> --output app.sbom.json. nuguard analyze --sbom app.sbom.json --format markdown." width="760">
 
 **Common changes:**
 
-- `--source` — path to the repo to scan (or `--from-repo <url> --ref <branch>` for a remote repo); enables the supply-chain rules and third-party scanners, which need repo access beyond the SBOM alone
-- `--format` — `markdown` for human review, `json` for automation, `sarif` for code scanning, `csv` for spreadsheets
-- `--min-severity` — raise to `high`/`critical` to cut noise once the codebase is triaged
-- `--fail-on` — exit code `1` when any finding meets this severity (default `high`)
+- `--source`: path to the repo to scan (or `--from-repo <url> --ref <branch>` for a remote repo); enables the supply-chain rules and third-party scanners, which need repo access beyond the SBOM alone
+- `--format`: `markdown` for human review, `json` for automation, `sarif` for code scanning, `csv` for spreadsheets
+- `--min-severity`: raise to `high`/`critical` to cut noise once the codebase is triaged
+- `--fail-on`: exit code `1` when any finding meets this severity (default `high`)
 
 ```bash
 nuguard analyze --sbom app.sbom.json --source . --format markdown
@@ -37,7 +37,7 @@ nuguard analyze --sbom app.sbom.json --source . --format markdown
 
 ### 1. The AI stack
 
-30 structural rules (`NGA-001`–`NGA-030`) run against the AI-SBOM graph itself — no source code
+30 structural rules (`NGA-001`–`NGA-030`) run against the AI-SBOM graph itself, no source code
 re-parsing, just reasoning over the nodes and edges NuGuard already extracted. This is where
 NuGuard differs from generic code scanners: it can flag *combinations* across component
 boundaries, like "this agent has write access to a HIPAA-classified datastore via a tool with no
@@ -59,7 +59,7 @@ guardrail node in the graph," which a single-file scanner can't see.
 **Example finding** (`NGA-006`, rendered Markdown):
 
 ```
-#### 🟠 NGA-006 — Missing authentication on API endpoint '/api/health'
+#### 🟠 NGA-006 - Missing authentication on API endpoint '/api/health'
 
 **Summary:** Endpoint '/api/health' has no AUTH node.
 **Remediation:** Add authentication middleware (API key, JWT, OAuth 2.0) to '/api/health'.
@@ -70,7 +70,7 @@ MITRE ATLAS: AML.T0040, AML.T0000, AML.T0016
 
 ### 2. The rest of the software infrastructure
 
-27 more structural rules (`NGA-SC-001`–`NGA-SC-027`) — plus seven optional third-party scanners —
+29 more structural rules (`NGA-SC-001`–`NGA-SC-029`), plus seven optional third-party scanners:
 cover everything *around* the AI stack: the CI/CD pipeline that ships it, its dependencies, its
 IaC, and the containers it runs in. This is where a compromised build pipeline or a malicious
 package gets caught before it ever reaches the AI components above.
@@ -85,9 +85,10 @@ package gets caught before it ever reaches the AI components above.
 | AI-agent tool config risk | Unrestricted shell access in agent config, repo-controlled agent config, untrusted MCP server references, auto-run/auto-approve enabled | `NGA-SC-007`, `NGA-SC-008`, `NGA-SC-009`, `NGA-SC-010` |
 | Git-history / commit integrity (full profile only) | Commit messages that don't match the files they touch, `[skip ci]` on security-sensitive changes, workflow edits with no matching lockfile change | `NGA-SC-020`, `NGA-SC-021`, `NGA-SC-022` |
 | Pipeline governance | Security-relevant CI steps configured to silently swallow failures | `NGA-SC-027` |
+| Malicious agent skills | Skills that run code on install or load, or decode and execute hidden content, including inside their own `node_modules`; files matching known-malicious domains or hashes | `NGA-SC-025`, `NGA-SC-028`, `NGA-SC-029` |
 
-Rule coverage scales with `--supply-chain-profile`: `ci` (12 fast rules) → `standard` (24 rules,
-default) → `full` (all 27, adds the git-history heuristics above — slower since it walks commit
+Rule coverage scales with `--supply-chain-profile`: `ci` (14 fast rules) → `standard` (26 rules,
+default) → `full` (all 29, adds the git-history heuristics above: slower since it walks commit
 history).
 
 **Third-party scanners**, run concurrently alongside the structural rules and independently
@@ -99,7 +100,7 @@ toggleable:
 | pip-audit | Deep scan of Python dependencies as resolved by pip, including transitive packages, via OSV | `pip-audit` binary |
 | Gitleaks | Hardcoded secrets (cloud keys, tokens, private keys) in source; secret values are redacted in output | `gitleaks` binary |
 | Grype | Package + container image CVEs (NVD, GHSA, distro advisories) | `grype` binary on `PATH` |
-| Checkov | IaC misconfigurations — Terraform, CloudFormation, Bicep, Kubernetes | `checkov` binary |
+| Checkov | IaC misconfigurations: Terraform, CloudFormation, Bicep, Kubernetes | `checkov` binary |
 | Trivy | Container image / filesystem secrets and CVEs | `trivy` binary |
 | Opengrep (Semgrep fallback) | AI-security source patterns and code smells, via NuGuard's bundled rule pack | `opengrep` on PATH (or `semgrep` as fallback) |
 
@@ -200,7 +201,7 @@ are still scanned; gitleaks does not read `.gitignore`.
 **Example finding** (`NGA-SC-004`, rendered Markdown):
 
 ```
-#### 🟠 NGA-SC-004 — CI step uses unpinned global install
+#### 🟠 NGA-SC-004 - CI step uses unpinned global install
 
 **Summary:** Workflow '.github/workflows/e2e-tests.yml' contains a step that runs an unpinned
 global npm install or npx without a pinned version. This allows attackers who compromise a
@@ -242,7 +243,7 @@ scope. Voice authentication and authorization are separate security objectives.
 ## MITRE ATLAS enrichment
 
 Every NGA and NGA-SC finding is automatically annotated with its MITRE ATLAS technique ID(s),
-tactic, and confidence — no separate scan, just an enrichment pass over findings the structural
+tactic, and confidence, no separate scan, just an enrichment pass over findings the structural
 rules already produced. On top of that, four ATLAS-native checks (`ATLAS-NC-001`–`004`) look for
 patterns no NGA rule directly covers: unpinned/unhashed external models, writable datastores
 reachable with no guardrail in the path, model↔deployment paths with no auth, and agents/tools
@@ -252,21 +253,21 @@ narrative summary per finding.
 
 ## Compliance mappings
 
-Every finding carries pre-computed references — no separate compliance pass to run:
+Every finding carries pre-computed references, no separate compliance pass to run:
 
-- **OWASP LLM Top 10** and **OWASP Agentic Top 10 (ASI)** — attached to both NGA and NGA-SC
+- **OWASP LLM Top 10** and **OWASP Agentic Top 10 (ASI)**: attached to both NGA and NGA-SC
   findings.
-- **OWASP Top 10 CI/CD Security Risks** — attached to NGA-SC findings only, since those are the
+- **OWASP Top 10 CI/CD Security Risks**: attached to NGA-SC findings only, since those are the
   rules that actually reason about the CI/CD pipeline.
-- **MITRE ATLAS** — see above.
+- **MITRE ATLAS**: see above.
 
 These are the same references NuGuard's [Policy Engine](policy-engine-guide.md) compliance
 assessment rolls up into a framework-level score.
 
 ## Findings, output, and exit codes
 
-Every finding — from NGA, NGA-SC, OSV, pip-audit, Gitleaks, Grype, Checkov, Trivy, or
-Opengrep — normalizes into the same `Finding` model: `finding_id`, `title`, `severity`, `description`, `affected_component`,
+Every finding: from NGA, NGA-SC, OSV, pip-audit, Gitleaks, Grype, Checkov, Trivy, or
+Opengrep: normalizes into the same `Finding` model: `finding_id`, `title`, `severity`, `description`, `affected_component`,
 `remediation`, `references`, plus the OWASP/ATLAS fields above. Output formats: `markdown`
 (default, human review), `json` (automation), `sarif` (GitHub Code Scanning), `csv` (spreadsheets).
 
@@ -283,3 +284,13 @@ as complete.
 ### 🔀 Want to run a different test?
 
 [![Back to Quick Start](https://img.shields.io/badge/←_Back_to_Quick_Start-111111?style=for-the-badge)](quick-start.md)
+
+## Common questions
+
+### Can I find AI security risks without running the application?
+
+Yes. `nuguard analyze --sbom app.sbom.json` checks the AI-SBOM for risky combinations such as over-permissioned tools and missing guardrails. Add `--source` to include supply-chain checks on the repository.
+
+### Can static analysis fail a CI build?
+
+Yes. `--fail-on high` returns a non-zero exit code when a finding meets that severity, and `--format sarif` produces output for code scanning tools.

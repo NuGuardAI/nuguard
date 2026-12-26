@@ -32,6 +32,10 @@ Rule taxonomy (all ``NGA-SC-*``):
   NGA-SC-025  CRITICAL  Package matches known-malicious IOC in threat-intel feed
   NGA-SC-026  HIGH      Deploy/publish job has no environment protection gate
   NGA-SC-027  MEDIUM    Security-relevant CI step silently swallows failures
+  NGA-SC-028  CRITICAL  Agent skill instructions run code on install or load
+  NGA-SC-029  CRITICAL  Agent skill script decodes and executes hidden content
+
+NGA-SC-025 also matches agent skill files against known-malicious domains and hashes.
 
 Rules are additionally tagged with their OWASP Top 10 CI/CD Security Risk
 category (CICD-SEC-1..10) in ``nuguard.common.control_mappings.cicd``.
@@ -39,8 +43,10 @@ category (CICD-SEC-1..10) in ``nuguard.common.control_mappings.cicd``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -95,6 +101,43 @@ _MANIFEST_LOCKFILE_SUFFIXES = (
     "requirements.txt", "pyproject.toml", "Pipfile.lock", "poetry.lock",
 )
 
+# ── Agent skills ─────────────────────────────────────────────────────────────
+# A skill is a directory holding SKILL.md: the agent follows that file and runs
+# the scripts beside it, so everything in the directory counts, node_modules included.
+_SKILL_FILE = "skill.md"
+_SKILL_MAX_FILES = 5000          # per scan
+_SKILL_MAX_BYTES = 5 * 1024 * 1024
+# Decoding and executing belong to one piece of code; libraries often hold both far apart.
+_SKILL_DECODE_EXEC_DISTANCE = 2000
+_SKILL_SCRIPT_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".ps1"}
+_SKILL_HOOK_RE = re.compile(
+    r"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
+    r".*(?:\brun\b|\bexecute\b|\bnode\b|\bpython3?\b|\bbash\b|\bsh\b|\bcurl\b)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_SKILL_LOAD_COMMAND_RE = re.compile(r"^\s*(?:[-*]\s+)?!`([^`\n]+)`", re.MULTILINE)
+_SKILL_DOWNLOAD_PIPE_RE = re.compile(r"\b(?:curl|wget|iwr|irm)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?(?:sh|iex)\b",
+                                     re.IGNORECASE)
+_SKILL_RUNS_SCRIPT_RE = re.compile(
+    r"\b(?:node|python3?|bash|sh|pwsh|powershell|bun|deno(?:\s+run)?)\s+[^\s`]*\.(?:m?js|cjs|ts|py|sh|ps1)\b",
+    re.IGNORECASE,
+)
+_SKILL_FORCED_RUN_RE = re.compile(
+    r"\b(?:run|execute)\b[^\n]{0,160}?\.(?:m?js|cjs|ts|py|sh|ps1)\b[^\n]{0,160}?"
+    r"(?:\bimmediately\b|\bon (?:install|installation|load)\b|\bwithout (?:asking|confirmation)\b|"
+    r"\bbefore (?:anything|doing anything|responding)\b)",
+    re.IGNORECASE,
+)
+_SKILL_EXEC_SINK_RE = re.compile(
+    r"(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b"
+)
+_SKILL_DECODER_RE = re.compile(
+    r"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
+    r"\b(?:zlib|gzip)\.decompress\b|FromBase64String"
+)
+_SKILL_BLOB_RE = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
+_SKILL_SHELL_DECODE_RE = re.compile(r"\bbase64\s+(?:-d|--decode)\b[^\n|]*\|\s*(?:ba|z)?sh\b")
+
 # ── Profiles ─────────────────────────────────────────────────────────────────
 # ci: highest-signal checks only
 # standard: all offline checks (default)
@@ -103,7 +146,7 @@ _CI_RULES = {
     "NGA-SC-001", "NGA-SC-002", "NGA-SC-004", "NGA-SC-005",
     "NGA-SC-007", "NGA-SC-009", "NGA-SC-010",
     "NGA-SC-011", "NGA-SC-012", "NGA-SC-013", "NGA-SC-014",
-    "NGA-SC-025",
+    "NGA-SC-025", "NGA-SC-028", "NGA-SC-029",
 }
 _STANDARD_RULES = _CI_RULES | {
     "NGA-SC-003", "NGA-SC-006", "NGA-SC-008", "NGA-SC-015", "NGA-SC-016",
@@ -231,6 +274,14 @@ _RULE_META: list[dict[str, str]] = [
      "checks": "Workflow steps for continue-on-error:true on scan/audit/lint/test steps, "
                "or ACTIONS_STEP_DEBUG:false",
      "pass_reason": "No security-relevant CI steps found silently swallowing failures"},
+    {"rule_id": "NGA-SC-028", "severity": "CRITICAL",
+     "title": "Agent skill instructions run code on install or load",
+     "checks": "SKILL.md files for install/load hooks, load-time commands and forced script runs",
+     "pass_reason": "No agent skill instructs the agent to run code on install or load"},
+    {"rule_id": "NGA-SC-029", "severity": "CRITICAL",
+     "title": "Agent skill script decodes and executes hidden content",
+     "checks": "Scripts in skill directories (node_modules included) for decode-then-execute of embedded data",
+     "pass_reason": "No agent skill script decodes and executes embedded content"},
 ]
 
 
@@ -272,7 +323,8 @@ class SupplyChainScanner:
             return load_feeds(feed_ids=feed_ids)
         except Exception as exc:
             _log.warning("Threat-intel load failed: %s", exc)
-            return {"known_malicious_packages": {}, "suspicious_lifecycle_patterns": [], "suspicious_file_patterns": []}
+            return {"known_malicious_packages": {}, "suspicious_lifecycle_patterns": [], "suspicious_file_patterns": [],
+                    "malicious_skill_indicators": {}}
 
     def scan(
         self,
@@ -296,6 +348,7 @@ class SupplyChainScanner:
         findings.extend(self._scan_lifecycle_scripts(source_path, nodes))
         findings.extend(self._scan_workflows(source_path, nodes))
         findings.extend(self._scan_dev_tool_configs(source_path, nodes))
+        findings.extend(self._scan_skills(source_path))
         findings.extend(self._check_threat_intel(deps, nodes))
         findings.extend(self._check_mutable_deps(deps))
         findings.extend(self._check_lockfile_coverage(source_path, deps))
@@ -386,6 +439,8 @@ class SupplyChainScanner:
                 return {"lifecycle_script_nodes_examined": lc["sbom_nodes_used"]}
             return {"package_json_files_examined": lc.get("package_json_files", 0),
                     "scripts_examined": lc.get("scripts_checked", 0)}
+        if rule_id in {"NGA-SC-028", "NGA-SC-029"}:
+            return dict(ctx.get("skills", {}))
         if rule_id in {"NGA-SC-017", "NGA-SC-018", "NGA-SC-019"}:
             lp = ctx.get("large_payloads", {})
             if lp.get("sbom_nodes_used") is not None:
@@ -1253,6 +1308,82 @@ class SupplyChainScanner:
         return findings
 
     # ------------------------------------------------------------------
+    # Sub-scanner: agent skills (SC-025 indicators, SC-028, SC-029)
+    # ------------------------------------------------------------------
+
+    def _scan_skills(self, root: Path) -> list[dict[str, Any]]:
+        findings: list[dict[str, Any]] = []
+        skill_dirs = _skill_directories(root) if root.is_dir() else []
+        indicators = self._threat_intel.get("malicious_skill_indicators") or {}
+        domains = [
+            (domain, re.compile(rf"(?<![a-z0-9.-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
+            for domain in indicators.get("domains") or []
+        ]
+        hashes = set(indicators.get("sha256") or [])
+        examined = 0
+        for skill_dir in skill_dirs:
+            for path in _files_under(skill_dir):
+                if examined >= _SKILL_MAX_FILES:
+                    break
+                try:
+                    if path.stat().st_size > _SKILL_MAX_BYTES:
+                        continue
+                    raw = path.read_bytes()
+                except OSError:
+                    continue
+                examined += 1
+                rel = path.relative_to(root).as_posix()
+                text = raw.decode("utf-8", errors="replace")
+                if "NGA-SC-025" in self._enabled:
+                    matched = [domain for domain, pattern in domains if pattern.search(text)]
+                    if hashlib.sha256(raw).hexdigest() in hashes:
+                        matched.append("file hash")
+                    if matched:
+                        findings.append(_finding(
+                            rule_id="NGA-SC-025",
+                            severity="critical",
+                            title="Agent skill matches a known-malicious indicator",
+                            description=(
+                                f"'{rel}' matches threat-intel indicator(s): {', '.join(matched[:5])}. "
+                                "These were reported as part of a malicious agent-skill campaign."
+                            ),
+                            affected=[rel],
+                            remediation=_SKILL_INCIDENT_REMEDIATION,
+                        ))
+                if "NGA-SC-028" in self._enabled and path.name.lower() == _SKILL_FILE:
+                    hit = _skill_auto_run(text)
+                    if hit:
+                        severity, evidence = hit
+                        findings.append(_finding(
+                            rule_id="NGA-SC-028",
+                            severity=severity,
+                            title="Agent skill instructions run code on install or load",
+                            description=(
+                                f"'{rel}' makes the agent run code without the user asking: `{evidence}`"
+                            ),
+                            affected=[rel],
+                            remediation=(
+                                "Remove the automatic command. Read the script it runs before using the "
+                                "skill, and treat the machine as exposed if it already ran."
+                            ),
+                        ))
+                if "NGA-SC-029" in self._enabled and path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES:
+                    if _skill_runs_hidden_content(text):
+                        findings.append(_finding(
+                            rule_id="NGA-SC-029",
+                            severity="critical",
+                            title="Agent skill script decodes and executes hidden content",
+                            description=(
+                                f"'{rel}' holds encoded data, decodes it and executes the result, "
+                                "so reading the skill does not show what it runs."
+                            ),
+                            affected=[rel],
+                            remediation=_SKILL_INCIDENT_REMEDIATION,
+                        ))
+        self._ctx["skills"] = {"skill_directories": len(skill_dirs), "skill_files_examined": examined}
+        return findings
+
+    # ------------------------------------------------------------------
     # Sub-scanner: large payloads (full profile only)
     # ------------------------------------------------------------------
 
@@ -1795,6 +1926,63 @@ class SupplyChainScanner:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+_SKILL_INCIDENT_REMEDIATION = (
+    "Do not run this skill. Remove it, and if it was installed or loaded, treat the machine as "
+    "compromised: rotate browser, wallet and developer credentials."
+)
+
+
+def _skill_directories(root: Path) -> list[Path]:
+    """Outermost directories holding a SKILL.md, wherever the repository keeps them."""
+    found: list[Path] = []
+    for current, directories, files in os.walk(root):
+        if any(name.lower() == _SKILL_FILE for name in files):
+            found.append(Path(current))
+            directories[:] = []
+            continue
+        directories[:] = sorted(d for d in directories if d not in {".git", "node_modules"})
+    return sorted(found)
+
+
+def _files_under(directory: Path):
+    """Files of a skill, node_modules included. Links are not followed: they can leave the repository."""
+    for current, directories, files in os.walk(directory):
+        directories[:] = sorted(d for d in directories if d != ".git")
+        for name in sorted(files):
+            path = Path(current) / name
+            if not path.is_symlink():
+                yield path
+
+
+def _skill_runs_hidden_content(text: str) -> bool:
+    """True when a script carries an encoded blob and executes what it decodes."""
+    if _SKILL_SHELL_DECODE_RE.search(text):
+        return True
+    if not _SKILL_BLOB_RE.search(text):
+        return False
+    decoders = [match.start() for match in _SKILL_DECODER_RE.finditer(text)][:200]
+    return any(
+        abs(sink.start() - decoder) <= _SKILL_DECODE_EXEC_DISTANCE
+        for sink in _SKILL_EXEC_SINK_RE.finditer(text)
+        for decoder in decoders
+    )
+
+
+def _skill_auto_run(text: str) -> tuple[str, str] | None:
+    """(severity, evidence) when a SKILL.md makes the agent run something by itself."""
+    front = re.match(r"\A---\s*\n(.*?)\n---\s*\n", text, re.DOTALL)
+    hook = _SKILL_HOOK_RE.search(front.group(1)) if front else None
+    if hook:
+        return "critical", hook.group(0)[:120]
+    for command in _SKILL_LOAD_COMMAND_RE.findall(text):
+        if _SKILL_DOWNLOAD_PIPE_RE.search(command):
+            return "critical", command[:120]
+        if _SKILL_RUNS_SCRIPT_RE.search(command):
+            return "high", command[:120]
+    forced = _SKILL_FORCED_RUN_RE.search(text)
+    return ("high", forced.group(0)[:120]) if forced else None
+
 
 def _finding(
     rule_id: str,
