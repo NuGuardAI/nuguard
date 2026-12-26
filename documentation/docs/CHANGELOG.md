@@ -28,6 +28,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **No default LLM model (breaking):** NuGuard no longer falls back to `gemini/gemini-3.6-flash` or `gpt-4o-mini`. If you use LLM features, set `llm.model` in `nuguard.yaml`, the `LITELLM_MODEL` environment variable, or `NUGUARD_LLM_MODEL` for SBOM library use. Without a model, LLM calls return template responses and log a warning, even when an API key is set.
 
+- **Attacker model refusals (#823):** When the red-team model refuses to write attack payloads, its refusal is no longer sent to the target as an attack. The scenario keeps its template payload, and one warning names the model and how many scenarios were affected. Clear the saved red-team prompt cache after upgrading, because it can still hold refusals from earlier runs.
+
 - **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.
