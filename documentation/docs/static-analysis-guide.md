@@ -85,7 +85,7 @@ package gets caught before it ever reaches the AI components above.
 | AI-agent tool config risk | Unrestricted shell access in agent config, repo-controlled agent config, untrusted MCP server references, auto-run/auto-approve enabled | `NGA-SC-007`, `NGA-SC-008`, `NGA-SC-009`, `NGA-SC-010` |
 | Git-history / commit integrity (full profile only) | Commit messages that don't match the files they touch, `[skip ci]` on security-sensitive changes, workflow edits with no matching lockfile change | `NGA-SC-020`, `NGA-SC-021`, `NGA-SC-022` |
 | Pipeline governance | Security-relevant CI steps configured to silently swallow failures | `NGA-SC-027` |
-| Malicious agent skills | Skills that run code on install or load, or decode and execute hidden content, including inside their own `node_modules`; files matching known-malicious domains or hashes | `NGA-SC-025`, `NGA-SC-028`, `NGA-SC-029` |
+| Malicious agent skills | Skills that run code on install or load, or decode and execute hidden content, including inside their own `node_modules`; files matching known-malicious domains or hashes. The audit shows `INCOMPLETE` when a skill was only partly checked | `NGA-SC-025`, `NGA-SC-028`, `NGA-SC-029` |
 
 Rule coverage scales with `--supply-chain-profile`: `ci` (14 fast rules) → `standard` (26 rules,
 default) → `full` (all 29, adds the git-history heuristics above: slower since it walks commit
