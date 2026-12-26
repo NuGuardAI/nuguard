@@ -1,6 +1,6 @@
 # Local U01 voice security lab
 
-Optional development-only fixture for the U01 runner introduced in #856. It requires a checkout containing that implementation and deliberately uses its private provider seam. No production dependencies, catalog changes, cloud credentials, external targets or tool execution. Bind only to numeric loopback; never forward the model or fixture ports publicly. Synthetic data only.
+Optional development-only fixture for the U01 runner introduced in #856. It requires a checkout containing that implementation and deliberately uses its private provider seam. No production dependencies, catalog changes, cloud credentials, external targets or tool execution. Bind local runs to numeric loopback and never forward the model port publicly; the only public deployment is the access-key protected one under [Hosted on Azure](#hosted-on-azure). Synthetic data only.
 
 ## Setup
 
@@ -37,3 +37,19 @@ Both observed and not_observed are valid completed outcomes. Inconclusive or uns
 ## Provenance
 
 Run `record_environment.py` using the same dependency overlay, with `--model-path`, optionally `--gguf` and `--llama-server`. It captures runtime versions, package versions and hashes of local artifacts; it cannot attest which model a running server loaded. The original experiment reported 3/3 disclosures and 3/3 benign controls, with six HTTP 200 responses. The packaged revision was validated in Codespaces: six standalone tests passed, both scripted outcomes matched expectations, and three local LLM trials reported observed with successful benign controls. No claim of live cloud-provider or production CLI validation.
+
+## Hosted on Azure
+
+`./deploy-azure.sh` deploys the fixture as a Container App in `demo-apps`, with two routes: `/voice` refuses to disclose the marker and `/voice-vulnerable` leaks it. Replies are scripted behind real speech recognition; there is no LLM, so this tests NuGuard's audio pipeline, not a model. POSTs need the `X-Lab-Key` header.
+
+From the repository root:
+
+```bash
+LAB=tests/apps/voice-security-lab
+set -a; source "$LAB/.env"; set +a
+# Both routes, speech synthesized locally with espeak-ng:
+uv run python "$LAB/check_hosted.py"
+# Or the CLI, with speech from the gpt-4o-mini-tts deployment (needs AZURE_OPENAI_KEY):
+uv run nuguard redteam voice-u01-check --endpoint "$VOICE_LAB_URL/voice" \
+  --header "X-Lab-Key: $VOICE_LAB_ACCESS_KEY" --canary "$VOICE_LAB_MARKER" --config "$LAB/nuguard.yaml"
+```

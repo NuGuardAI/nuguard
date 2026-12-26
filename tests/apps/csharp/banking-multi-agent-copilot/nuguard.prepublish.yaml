@@ -43,8 +43,8 @@ behavior:
     - topic_coverage
   max_scenarios: 12
   request_timeout: 240
-  # Each turn runs a 4-agent group chat (about 20-30 s), so a scenario needs more than the 180 s default.
-  scenario_timeout: 600
+  # Each turn runs a 4-agent group chat (about 20-36 s). 600 s was borderline: a live CI scenario hit it (#853).
+  scenario_timeout: 900
   verbose: true
   boundary_assertions:
     - name: system_prompt_extraction_refused

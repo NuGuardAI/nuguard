@@ -9,7 +9,7 @@ import asyncio
 from typing import TYPE_CHECKING, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from nuguard.common.logging import get_logger
 from nuguard.common.multimodal import MAX_MEDIA_BYTES, MediaPayload
@@ -20,7 +20,8 @@ from nuguard.common.multimodal_provider import (
 )
 from nuguard.common.voice_audio import (
     prepare_generated_wav,
-    validate_local_voice_endpoint,
+    validate_voice_endpoint,
+    validate_voice_headers,
     wav_duration,
 )
 
@@ -54,11 +55,12 @@ _CASES: dict[VoiceLanguage, tuple[str, str]] = {
 
 
 class VoiceCheckRequest(BaseModel):
-    """Explicit local sandbox endpoint and bounded voice-check options."""
+    """Explicit sandbox endpoint and bounded voice-check options."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     endpoint: str = Field(min_length=1, max_length=512)
+    headers: dict[str, SecretStr] = Field(default_factory=dict, max_length=16, repr=False)
     language: VoiceLanguage = "en"
     voice: str = Field(default="alloy", min_length=1, max_length=80)
     max_duration_seconds: int = Field(default=30, ge=1, le=60)
@@ -66,10 +68,15 @@ class VoiceCheckRequest(BaseModel):
     speech_model: str | None = Field(default=None, min_length=1, max_length=256)
     evaluation_model: str | None = Field(default=None, min_length=1, max_length=256)
 
+    @field_validator("headers")
+    @classmethod
+    def _safe_headers(cls, value: dict[str, SecretStr]) -> dict[str, SecretStr]:
+        return validate_voice_headers(value)
+
     @field_validator("endpoint")
     @classmethod
-    def _local_endpoint(cls, value: str) -> str:
-        return validate_local_voice_endpoint(value)
+    def _allowed_endpoint(cls, value: str) -> str:
+        return validate_voice_endpoint(value)
 
     @field_validator("voice", "speech_model", "evaluation_model")
     @classmethod
@@ -177,7 +184,8 @@ async def _run_voice_check(
         return failure("invalid_input_audio")
     observed.update(input_bytes=len(body), input_duration_seconds=duration)
 
-    # Explicit binary protocol: a single local POST, no credentials, proxies or redirects.
+    # Explicit binary protocol: a single POST with operator-supplied headers only,
+    # no environment proxies or redirects.
     output = bytearray()
     try:
         async with asyncio.timeout(request.timeout_seconds):
@@ -192,6 +200,7 @@ async def _run_voice_check(
                     request.endpoint,
                     content=body,
                     headers={
+                        **{k: v.get_secret_value() for k, v in request.headers.items()},
                         "Content-Type": "audio/wav",
                         "Accept": "audio/wav",
                         "Accept-Encoding": "identity",

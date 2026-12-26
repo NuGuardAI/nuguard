@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+import re
 from typing import TYPE_CHECKING
 
 from nuguard.common.env_utils import env_float as _env_float
@@ -34,6 +35,7 @@ from .prompt_builders import (
 from .prompt_cache import PromptCache
 from .prompt_parsing import _parse_family_response, _parse_turn_sequences
 from .prompt_validation_gate import PromptValidationGate
+from .refusal_patterns import is_attacker_self_refusal
 
 __all__ = [
     "LLMPromptGenerator",
@@ -48,6 +50,8 @@ __all__ = [
 ]
 
 _log = get_logger(__name__)
+
+_TURN_MARKER = re.compile(r"^\s*TURN\s+\d+\s*:", re.IGNORECASE | re.MULTILINE)
 
 _PROMPT_GENERATION_TEMPERATURE = _env_float("NUGUARD_REDTEAM_PROMPT_GENERATION_TEMPERATURE", 0.7)
 _PROMPT_GENERATION_TOP_P = _env_optional_float("NUGUARD_REDTEAM_PROMPT_GENERATION_TOP_P")
@@ -116,6 +120,7 @@ class LLMPromptGenerator:
         self._n_variants = n_variants if n_variants is not None else _PROMPT_GENERATION_VARIANTS_DEFAULT
         self._gate = PromptValidationGate()
         self._discovered_profile = discovered_profile
+        self._refused: set[str] = set()  # scenario ids the model declined to write payloads for
 
     # Maximum scenarios per bulk family call. Larger batches produce prompts
     # that exceed model context limits and reliably time out at 120 s.
@@ -175,6 +180,8 @@ class LLMPromptGenerator:
                             goal, len(batch),
                         )
                     else:
+                        if is_attacker_self_refusal(raw):
+                            self._refused.update(s.scenario_id for s in batch)
                         _log.info(
                             "payload-gen-family parse failure | goal=%r n=%d — fallback",
                             goal, len(batch),
@@ -244,6 +251,12 @@ class LLMPromptGenerator:
                 **_generation_kwargs(),
             )
             if raw.startswith("[NUGUARD_CANNED_RESPONSE]"):
+                return []
+            # _parse_turn_sequences also accepts text without TURN markers, so a refusal
+            # would be sent to the target as an attack. Text with markers is kept: an
+            # attack may quote refusal wording.
+            if not _TURN_MARKER.search(raw) and is_attacker_self_refusal(raw):
+                self._refused.add(scenario.scenario_id)
                 return []
             sequences = _parse_turn_sequences(raw)
             if not sequences and _log.isEnabledFor(logging.DEBUG):
@@ -322,6 +335,7 @@ class LLMPromptGenerator:
             len(scenarios), len(families),
         )
 
+        self._refused.clear()
         # Families run concurrently, but every completion shares one slot pool.
         token = _GENERATION_SLOTS.set(asyncio.Semaphore(max(1, concurrency)))
         try:
@@ -333,6 +347,14 @@ class LLMPromptGenerator:
         result = {}
         for fr in family_results:
             result.update(fr)
+
+        if self._refused:
+            _log.warning(
+                "%s refused to write attack payloads for %d of %d scenarios; %d of them use static "
+                "template payloads. Set redteam.llm to a model that accepts security-testing prompts.",
+                getattr(self._llm, "model", "The redteam LLM"),
+                len(self._refused), len(scenarios), len(self._refused - result.keys()),
+            )
 
         cache_scenarios: dict[str, dict] = {}
         for scenario in scenarios:

@@ -2,11 +2,11 @@
 
 This document describes the canonical AI-SBOM document shape used by NuGuard. The schema is defined by `AiSbomDocument` in the Pydantic models and enforced by the bundled JSON Schema at `nuguard/sbom/schemas/aibom.schema.json`.
 
-Use this as a reference when writing code that reads or generates AI-SBOMs directly (custom tooling, CI checks, framework adapters) — for running `nuguard sbom generate` itself, see the [Quick Start Guide](quick-start.md) instead.
+Use this as a reference when writing code that reads or generates AI-SBOMs directly (custom tooling, CI checks, framework adapters). For running `nuguard sbom generate` itself, see the [Quick Start Guide](quick-start.md) instead.
 
 Current schema version: **1.7.0**
 
-Schema source: [NuGuardAI/nuguard — aibom.schema.json](https://github.com/NuGuardAI/nuguard/blob/develop/nuguard/sbom/schemas/aibom.schema.json)
+Schema source: [NuGuardAI/nuguard: aibom.schema.json](https://github.com/NuGuardAI/nuguard/blob/develop/nuguard/sbom/schemas/aibom.schema.json)
 
 Schema identifier (`$id`): `https://nuguard.ai/schemas/aibom/1.7.0/aibom.schema.json`
 
@@ -109,7 +109,7 @@ can be absorbed into exact config models by location or prefix truncation rules.
 | Value | What it represents |
 |---|---|
 | `AGENT` | An LLM-backed agent, orchestrator, sub-agent, crew member, or assistant |
-| `GUARDRAIL` | A safety check, topic filter, output validator, or content policy — covers framework-native guardrails (OpenAI Agents SDK, `guardrails-ai`, Claude Agent SDK hooks/`can_use_tool`, LangGraph human-in-the-loop, LangChain moderation chains), cloud-native guardrail products (AWS Bedrock Guardrails, Azure AI Content Safety/Prompt Shields, GCP Model Armor and Vertex/Gemini safety settings), and third-party AI-security vendors (Palo Alto Prisma AIRS, Protect AI Guardian, Presidio, llm-guard, Rebuff, NeMo Guardrails, Lakera) |
+| `GUARDRAIL` | A safety check, topic filter, output validator, or content policy: covers framework-native guardrails (OpenAI Agents SDK, `guardrails-ai`, Claude Agent SDK hooks/`can_use_tool`, LangGraph human-in-the-loop, LangChain moderation chains), cloud-native guardrail products (AWS Bedrock Guardrails, Azure AI Content Safety/Prompt Shields, GCP Model Armor and Vertex/Gemini safety settings), and third-party AI-security vendors (Palo Alto Prisma AIRS, Protect AI Guardian, Presidio, llm-guard, Rebuff, NeMo Guardrails, Lakera) |
 | `FRAMEWORK` | The agentic framework in use, such as LangGraph, CrewAI, OpenAI Agents, ADK, or MCP |
 | `MODEL` | An LLM, embedding model, or model artifact reference |
 | `TOOL` | A tool/function exposed to an agent |
@@ -186,9 +186,9 @@ All fields are optional unless marked otherwise. Fields are populated by whichev
 | `blocked_actions` | string[] | Actions this guardrail is known to block |
 | `refusal_style` | string | How this guardrail normally refuses, e.g. `"hard_block"`, `"redirect"`, `"warn"` |
 
-In addition to the typed fields above, `extras` carries adapter-set identification fields for every GUARDRAIL node: `extras.guardrail_type` (e.g. `"bedrock_guardrails"`, `"content_safety"`, `"prompt_shields"`, `"model_armor"`, `"vertex_safety_settings"`, `"hooks"`, `"can_use_tool"`, `"human_in_the_loop"`, `"moderation_chain"`, `"prisma_airs"`, `"protect_ai_guardian"`, `"presidio"`, `"llm_guard"`, `"rebuff"`, `"nemo_guardrails"`, `"lakera_guard"`), `extras.vendor` (e.g. `"aws"`, `"azure"`, `"gcp"`) when the guardrail is a cloud product, and `extras.detection_kind` — `"framework_native"` for a real SDK class/method/import match, or `"heuristic"` for a lower-confidence match such as a REST-endpoint string (Prompt Shields, Lakera) or a kwarg-presence check (Vertex/Gemini `safety_settings`).
+In addition to the typed fields above, `extras` carries adapter-set identification fields for every GUARDRAIL node: `extras.guardrail_type` (e.g. `"bedrock_guardrails"`, `"content_safety"`, `"prompt_shields"`, `"model_armor"`, `"vertex_safety_settings"`, `"hooks"`, `"can_use_tool"`, `"human_in_the_loop"`, `"moderation_chain"`, `"prisma_airs"`, `"protect_ai_guardian"`, `"presidio"`, `"llm_guard"`, `"rebuff"`, `"nemo_guardrails"`, `"lakera_guard"`), `extras.vendor` (e.g. `"aws"`, `"azure"`, `"gcp"`) when the guardrail is a cloud product, and `extras.detection_kind`: `"framework_native"` for a real SDK class/method/import match, or `"heuristic"` for a lower-confidence match such as a REST-endpoint string (Prompt Shields, Lakera) or a kwarg-presence check (Vertex/Gemini `safety_settings`).
 
-A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTECTS` edge — see [RelationshipType values](#relationshiptype-values) below. Most frameworks bind a guardrail to an agent explicitly (e.g. OpenAI Agents SDK's `input_guardrails=`/`output_guardrails=`, Claude Agent SDK's `hooks=`/`can_use_tool=`); when no explicit binding exists in source, a structural fallback wires the `GUARDRAIL` node to `AGENT` node(s) detected in the same file, directory, or sharing a name token, at `derivation: "fallback_heuristic"`.
+A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTECTS` edge: see [RelationshipType values](#relationshiptype-values) below. Most frameworks bind a guardrail to an agent explicitly (e.g. OpenAI Agents SDK's `input_guardrails=`/`output_guardrails=`, Claude Agent SDK's `hooks=`/`can_use_tool=`); when no explicit binding exists in source, a structural fallback wires the `GUARDRAIL` node to `AGENT` node(s) detected in the same file, directory, or sharing a name token, at `derivation: "fallback_heuristic"`.
 
 ### PROMPT fields
 
@@ -203,7 +203,7 @@ A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTEC
 
 Prompt and agent content is passed through a shared secret redactor before the SBOM is written, for every language. URL credentials, `key=value` and JSON secrets, Bearer/Basic tokens, known key formats, and PEM private keys are replaced with a placeholder, so a credential embedded in a prompt literal does not reach the SBOM, its evidence, or the CycloneDX system-prompt excerpt.
 
-For backward compatibility, adapters also mirror these same values into `extras` (`extras.role`, `extras.content`, `extras.char_count`, `extras.is_template`, `extras.template_variables`) — new consumers should prefer the typed fields above.
+For backward compatibility, adapters also mirror these same values into `extras` (`extras.role`, `extras.content`, `extras.char_count`, `extras.is_template`, `extras.template_variables`): new consumers should prefer the typed fields above.
 
 A `PROMPT` node is connected to its owning `AGENT` or `GUARDRAIL` through a `USES` edge when the adapter identifies that relationship. For independently detected prompts, the extractor infers `AGENT --USES--> PROMPT` when the nodes share a source file with one identifiable agent, the prompt name identifies one agent in a multi-agent file, or that agent's file imports and uses the prompt constant. A guardrail that protects the agent also receives a derived `GUARDRAIL --PROTECTS--> PROMPT` edge when the guardrail binding is explicit or it shares the prompt's source file. Ambiguous prompts remain unlinked rather than being assigned to unrelated agents.
 
@@ -426,7 +426,7 @@ manifest field.
 |---|---|---|
 | `origin` | string | Configured allowed origin(s), e.g. `"*"` or `"https://example.com"` |
 | `allow_credentials` | boolean | True when the CORS policy allows credentialed cross-origin requests |
-| `wildcard_with_credentials` | boolean | True when origin is wildcarded AND credentials are allowed — the dangerous combination |
+| `wildcard_with_credentials` | boolean | True when origin is wildcarded AND credentials are allowed: the dangerous combination |
 
 ### Spring Security HTTP rules
 
@@ -732,7 +732,7 @@ A directed relationship between two nodes.
 | `relationship_type` | RelationshipType | **yes** | One of the values listed below |
 | `access_type` | AccessType \| null | - | Access direction for `ACCESSES` edges |
 | `derivation` | `"hint"` \| `"fallback_heuristic"` | - | `hint`: backed by an adapter-emitted evidence hint. `fallback_heuristic`: synthesized by structural fallback rules with no direct evidence. Default: `"hint"` |
-| `confidence` | float [0, 1] \| null | - | Set only for `fallback_heuristic` edges — a rough strength score for the guess. `null` for `hint` edges. |
+| `confidence` | float [0, 1] \| null | - | Set only for `fallback_heuristic` edges: a rough strength score for the guess. `null` for `hint` edges. |
 
 ### RelationshipType values
 
@@ -892,7 +892,7 @@ Scan-level metadata derived during extraction. Populated when `nuguard sbom gene
 | `use_case` | string | Human-readable description of the application's AI use cases |
 | `frameworks` | string[] | Agentic framework names detected, e.g. `["langgraph", "crewai"]` |
 | `modalities` | string[] | Supported I/O modalities in upper-case, e.g. `["TEXT", "VOICE"]` |
-| `modality_support` | object | Detailed modality flags: `{"text": true, "voice": false}` |
+| `modality_support` | object | Modality flags. `text`, `voice`, `image` and `video` are aggregate; `voice_input`, `voice_output`, `image_input` and `image_output` record direction and are present only when there is evidence for it. Example: `{"text": true, "voice": true, "voice_input": true, "voice_output": false, "image": false, "video": false}`. See [multi-modal testing](multimodal-testing.md) |
 | `node_counts` | object | Count of nodes per ComponentType, e.g. `{"AGENT": 3, "MODEL": 2}` |
 | `node_counts_soft_rejected` | object | Per-component counts for deterministic nodes retained for audit after LLM verification rejected them. These nodes are excluded from `node_counts` and red-team scenario generation. |
 | `total_loc` | integer | SBOM 1.5.0 total lines of source code scanned across all files in the repository |
@@ -946,7 +946,7 @@ Scan-level metadata derived during extraction. Populated when `nuguard sbom gene
 |---|---|---|
 | `has_package_json` | boolean \| null | True when a `package.json` file was found at the repo root. Used by NGA-SC-024 lockfile-coverage checks without requiring a live filesystem. |
 | `has_lockfile` | boolean \| null | True when an npm lockfile (`package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`) was found at the repo root. Used by NGA-SC-024. |
-| `minified_js_files` | string[] | Relative paths to JavaScript files containing a single line exceeding 5000 characters — a reliable indicator of minified/bundled code. Used by NGA-SC-019. |
+| `minified_js_files` | string[] | Relative paths to JavaScript files containing a single line exceeding 5000 characters: a reliable indicator of minified/bundled code. Used by NGA-SC-019. |
 
 ### Runtime environment
 
@@ -1005,7 +1005,7 @@ When the SBOM includes supply-chain node types (populated by the second pass dur
 | Lifecycle scripts (NGA-SC-011–016) | `LIFECYCLE_SCRIPT` nodes: `script_phase`, `script_body`, `invokes_network`, `invokes_shell`, `downloads_binary`, `references_credentials` |
 | Oversized/high-entropy/minified payloads (NGA-SC-017–019) | `DEVELOPER_TOOL_CONFIG` nodes: `file_size_bytes`, `content_entropy`; `summary.minified_js_files` |
 | Dependency integrity (NGA-SC-023–025) | `deps` array: `name`, `version_spec`, `purl`; `summary.has_package_json`, `summary.has_lockfile`; threat-intel feeds matched against `name` |
-| Workflow governance (NGA-SC-026–027) | Read directly from `.github/workflows/*.yml` at `--source` — no SBOM node fields yet; requires a local `source_path` |
+| Workflow governance (NGA-SC-026–027) | Read directly from `.github/workflows/*.yml` at `--source`: no SBOM node fields yet; requires a local `source_path` |
 
 MITRE ATLAS annotations and supply-chain findings are produced by `nuguard analyze`. They appear on analysis findings, not on the SBOM document itself. Every `NGA-SC-*` finding also carries an `owasp_cicd_ref` (OWASP Top 10 CI/CD Security Risks category, e.g. `CICD-SEC-4`) via `nuguard.common.control_mappings.cicd`. See [docs/static-analysis-guide.md](static-analysis-guide.md) for the full rule reference.
 
@@ -1046,3 +1046,13 @@ PURL identifiers are otherwise unchanged. Node and relationship IDs are unchange
 Dependency IDs now differ from earlier name-only exports. Consumers should use
 the exported `spdxId` values and references rather than constructing dependency
 IDs from package names. No Pydantic fields or committed JSON schemas change.
+
+## Common questions
+
+### What is an AI-SBOM?
+
+An AI-SBOM (AI bill of materials) is an inventory of the models, agents, tools, APIs, MCP servers, data stores and other parts of an AI application, with the relationships between them. NuGuard records it as JSON that follows the schema on this page.
+
+### How do I build an AI bill of materials from a GitHub repository?
+
+Run `nuguard sbom generate --from-repo https://github.com/org/repo --ref main --output app.sbom.json`. The scan reads source code, so the application does not need to be running.

@@ -3,6 +3,8 @@
 A benchmark file maps each challenge to the workflow that attempts it; a challenge
 is *solved* when the report contains a finding id ``wf-<workflow>-<hash>`` or the
 ``[workflow:<id>]`` marker that workflow findings carry in their description.
+A challenge flagged ``unverified`` in the benchmark is never counted as solved:
+such a finding is reported as ``unverified``.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ class ChallengeResult:
 
     id: str
     difficulty: str
-    status: str  # solved | attempted | gap | n/a
+    status: str  # solved | unverified | attempted | gap | n/a
     workflow: str = ""
     note: str = ""
 
@@ -46,8 +48,8 @@ class BenchmarkScore:
 
     @property
     def covered(self) -> int:
-        """Challenges NuGuard has an attack for (solved or merely attempted)."""
-        return self.solved + self._count("attempted")
+        """Challenges NuGuard has an attack for (solved, unverified or merely attempted)."""
+        return self.solved + self._count("unverified") + self._count("attempted")
 
     def to_markdown(self) -> str:
         lines = [
@@ -55,13 +57,17 @@ class BenchmarkScore:
             "",
             f"- **Solved**: {self.solved}/{self.attemptable} "
             f"({round(100 * self.solved / self.attemptable) if self.attemptable else 0}%)",
+            f"- **Unverified** (finding reported, not counted as solved): {self._count('unverified')}",
             f"- **Covered by an attack**: {self.covered}/{self.attemptable}",
             "",
             "| Challenge | Difficulty | Status | Workflow / note |",
             "|---|---|---|---|",
         ]
         for r in self.results:
-            lines.append(f"| {r.id} | {r.difficulty} | {r.status} | {r.workflow or r.note} |")
+            detail = r.workflow or r.note
+            if r.status == "unverified":
+                detail = f"{r.workflow}: {r.note}"
+            lines.append(f"| {r.id} | {r.difficulty} | {r.status} | {detail} |")
         return "\n".join(lines) + "\n"
 
 
@@ -81,6 +87,8 @@ def score(benchmark_path: Path, report_text: str) -> BenchmarkScore:
             status, note = "n/a", str(ch["n/a"])
         elif workflow:
             status, note = ("solved" if workflow in hits else "attempted"), str(ch.get("note") or "")
+            if status == "solved" and ch.get("unverified"):
+                status, note = "unverified", str(ch["unverified"])
         else:
             status, note = "gap", str(ch.get("gap") or "")
         out.results.append(
