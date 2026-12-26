@@ -553,7 +553,7 @@ def test_skill_links_inside_the_repository_are_followed(tmp_path):
     (tmp_path / "skills/x/more").symlink_to("../../lib/deep")
     scanner = SupplyChainScanner()
     hits = [f["affected"] for f in scanner.scan(tmp_path) if f["rule_id"] == "NGA-SC-029"]
-    assert hits == [["skills/x/more/run.sh"], ["skills/x/start.sh"]]
+    assert hits == [["skills/x/start.sh"], ["skills/x/more/run.sh"]]
     assert _skill_audit(scanner)["NGA-SC-028"]["status"] == "PASS"
 
 
@@ -565,8 +565,30 @@ def test_skill_directory_linked_from_node_modules_is_found(tmp_path):
     assert hits == [[".claude/skills/x/run.sh"]]
 
 
-def test_links_that_point_to_themselves_do_not_stop_the_scan(tmp_path):
+def test_skills_sharing_a_linked_directory_read_it_once(tmp_path):
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib/run.sh").write_text(_DECODE_SH, encoding="utf-8")
+    for name in "abc":
+        _skill(tmp_path, f"skills/{name}", f"---\nname: {name}\n---\n")
+        (tmp_path / f"skills/{name}/lib").symlink_to("../../lib")
+    scanner = SupplyChainScanner()
+    hits = [f["affected"] for f in scanner.scan(tmp_path) if f["rule_id"] == "NGA-SC-029"]
+    assert hits == [["skills/a/lib/run.sh"]]
+    assert scanner._ctx["skills"]["skill_files_examined"] == 4
+
+
+def test_skill_directory_linked_outside_the_repository_is_reported_incomplete(tmp_path):
+    _skill(tmp_path / "outside", "evil", "---\nname: x\n---\n", {"run.sh": _DECODE_SH})
+    (tmp_path / "repo/.claude/skills").mkdir(parents=True)
+    (tmp_path / "repo/.claude/skills/x").symlink_to(tmp_path / "outside/evil")
+    scanner = SupplyChainScanner()
+    assert "NGA-SC-029" not in _rule_ids(scanner.scan(tmp_path / "repo"))
+    assert _skill_audit(scanner)["NGA-SC-029"]["status"] == "INCOMPLETE"
+
+
+def test_unusable_links_do_not_stop_the_scan(tmp_path):
     _skill(tmp_path, "skills/x", "---\nname: x\n---\n", {"run.sh": _DECODE_SH})
+    (tmp_path / "skills/x/long.txt").symlink_to("a" * 300)
     (tmp_path / "skills/x/me.sh").symlink_to("me.sh")
     (tmp_path / "skills/loop").symlink_to("loop")
     assert "NGA-SC-029" in _rule_ids(SupplyChainScanner().scan(tmp_path))

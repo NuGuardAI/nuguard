@@ -1329,7 +1329,8 @@ class SupplyChainScanner:
 
     def _scan_skills(self, root: Path) -> list[dict[str, Any]]:
         findings: list[dict[str, Any]] = []
-        skill_dirs = _skill_directories(root) if root.is_dir() else []
+        incomplete: list[str] = []
+        skill_dirs = _skill_directories(root, incomplete) if root.is_dir() else []
         indicators = self._threat_intel.get("malicious_skill_indicators") or {}
         domains = [
             (domain, re.compile(rf"(?<![a-z0-9-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
@@ -1337,15 +1338,24 @@ class SupplyChainScanner:
         ]
         hashes = set(indicators.get("sha256") or [])
         examined = 0
-        incomplete: list[str] = []
-        for skill_dir in skill_dirs:
-            files, outside = _skill_files(skill_dir, root)
-            incomplete += [f"'{link.relative_to(root).as_posix()}' links outside the repository" for link in outside]
+        # Every real directory is walked once and every real file read once per scan, however many links point to it.
+        # Linked directories come after all skills, so a link cannot use up another skill's file limit.
+        pending = list(skill_dirs)
+        walked: set[Path] = set()
+        read: dict[Path, set[int]] = {}
+        while pending:
+            directory = pending.pop(0)
+            files, linked = _skill_files(directory, root, walked, incomplete)
+            pending += linked
             if len(files) > _SKILL_MAX_FILES:
-                incomplete.append(
-                    f"'{skill_dir.relative_to(root).as_posix()}' has {len(files)} files, only {_SKILL_MAX_FILES} were read"
-                )
+                incomplete.append(f"{_relative(directory, root)} has {len(files)} files, only {_SKILL_MAX_FILES} were read")
             for path in files[:_SKILL_MAX_FILES]:
+                kind = _skill_file_kind(path)
+                kinds = read.setdefault(_real_path(path), set())
+                # Read a file again only when this name turns on another rule.
+                if kinds and kind in kinds | {_SKILL_KIND_OTHER}:
+                    continue
+                kinds.add(kind)
                 rel = path.relative_to(root).as_posix()
                 try:
                     with path.open("rb") as handle:
@@ -1354,10 +1364,10 @@ class SupplyChainScanner:
                         handle.seek(0)
                         digest = hashlib.file_digest(handle, "sha256").hexdigest()
                 except OSError:
-                    incomplete.append(f"'{rel}' could not be read")
+                    incomplete.append(f"{_relative(path, root)} could not be read")
                     continue
                 if truncated:
-                    incomplete.append(f"'{rel}' is larger than {_SKILL_MAX_BYTES // (1024 * 1024)} MB, only the start was searched")
+                    incomplete.append(f"{_relative(path, root)} is larger than {_SKILL_MAX_BYTES // (1024 * 1024)} MB, only the start was searched")
                 examined += 1
                 text = raw.decode("utf-8", errors="replace")
                 if "NGA-SC-025" in self._enabled:
@@ -1967,71 +1977,77 @@ def _real_path(path: "str | Path") -> Path:
     return Path(os.path.realpath(path))
 
 
-def _skill_directories(root: Path) -> list[Path]:
+def _relative(path: "str | Path", root: Path) -> str:
+    """Quoted path for a message; ``repr`` keeps line breaks and undecodable bytes in a file name out of the report."""
+    return repr(Path(path).relative_to(root).as_posix())
+
+
+def _walk(top: Path, root: Path, walked: set[Path], incomplete: list[str]):
+    """``os.walk`` that visits a real directory once per ``walked`` set and records the ones it cannot open."""
+
+    def unreadable(error: OSError) -> None:
+        incomplete.append(f"{_relative(error.filename, root)} could not be read")
+
+    for current, directories, files in os.walk(top, onerror=unreadable):
+        real = _real_path(current)
+        if real in walked:
+            directories[:] = []
+            continue
+        walked.add(real)
+        yield Path(current), directories, files
+
+
+def _follow(link: Path, root: Path, incomplete: list[str]) -> bool:
+    """Whether a link stays in the repository. One that leaves it is not followed, only recorded."""
+    if _real_path(link).is_relative_to(_real_path(root)):
+        return True
+    incomplete.append(f"{_relative(link, root)} links outside the repository")
+    return False
+
+
+def _skill_directories(root: Path, incomplete: list[str]) -> list[Path]:
     """Outermost directories holding a SKILL.md, wherever the repository keeps them.
 
-    Directory links that stay in the repository are followed last, so a skill is listed under its real path if it has one."""
-    real_root = _real_path(root)
+    Linked directories are searched last, so a skill is listed under its real path if it has one."""
     found: list[Path] = []
     pending = [root]
     walked: set[Path] = set()
     while pending:
-        for current, directories, files in os.walk(pending.pop(0)):
-            real = _real_path(current)
-            if real in walked:
-                directories[:] = []
-                continue
-            walked.add(real)
+        for current, directories, files in _walk(pending.pop(0), root, walked, incomplete):
             if any(name.lower() == _SKILL_FILE for name in files):
-                found.append(Path(current))
+                found.append(current)
                 directories[:] = []
                 continue
             directories[:] = sorted(d for d in directories if d not in {".git", "node_modules"})
-            links = [Path(current) / d for d in directories if (Path(current) / d).is_symlink()]
-            pending += [link for link in links if _real_path(link).is_relative_to(real_root)]
+            pending += [
+                current / d for d in directories if os.path.islink(current / d) and _follow(current / d, root, incomplete)
+            ]
     return sorted(found)
 
 
-def _skill_files(skill_dir: Path, root: Path) -> tuple[list[Path], list[Path]]:
-    """Files of a skill (node_modules included), and its links that leave the repository, which are not followed.
+def _skill_files(
+    directory: Path, root: Path, walked: set[Path], incomplete: list[str]
+) -> tuple[list[Path], list[Path]]:
+    """Files under a skill directory (node_modules included), and the directories it links to in the repository.
 
-    SKILL.md and scripts come first, so padding cannot push them past the file limit. A link inside the repository is
-    followed and keeps its own name, because the name decides which rules apply."""
-    real_root = _real_path(root)
+    SKILL.md and scripts come first, so padding cannot push them past the file limit. A linked file keeps the link's
+    name, because the name decides which rules apply."""
     files: list[Path] = []
-    outside: list[Path] = []
-    pending = [skill_dir]
-    walked: set[Path] = set()
-    while pending:
-        for current, directories, names in os.walk(pending.pop()):
-            real = _real_path(current)
-            if real in walked:
-                directories[:] = []
+    linked: list[Path] = []
+    for current, directories, names in _walk(directory, root, walked, incomplete):
+        directories[:] = sorted(d for d in directories if d != ".git")
+        for name in directories + names:
+            path = current / name
+            is_link = os.path.islink(path)
+            if is_link and not _follow(path, root, incomplete):
                 continue
-            walked.add(real)
-            directories[:] = sorted(d for d in directories if d != ".git")
-            for name in directories + sorted(names):
-                path = Path(current) / name
-                if path.is_symlink():
-                    if not _real_path(path).is_relative_to(real_root):
-                        outside.append(path)
-                        continue
-                    if path.is_dir():
-                        pending.append(path)
-                        continue
-                if path.is_file():
-                    files.append(path)
+            # os.path, not Path: Path.is_file raises on a link whose target name is too long.
+            if os.path.isfile(path):
+                files.append(path)
+            elif is_link and os.path.isdir(path):
+                linked.append(path)
     files.sort(key=lambda path: (_skill_file_kind(path), path))
-    unique: list[Path] = []
-    seen: dict[Path, int] = {}
-    for path in files:
-        kind = _skill_file_kind(path)
-        real = _real_path(path)
-        # Files are ordered by kind, so a second look only matters when the new name turns on another rule.
-        if real not in seen or (kind != _SKILL_KIND_OTHER and kind != seen[real]):
-            seen[real] = kind
-            unique.append(path)
-    return unique, outside
+    return files, linked
 
 
 def _skill_file_kind(path: Path) -> int:
