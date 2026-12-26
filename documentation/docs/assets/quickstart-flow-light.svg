@@ -34,5 +34,5 @@
   <text x="798" y="70" font-size="10.5" fill="#52514e" text-anchor="middle">scan</text>
   <text x="798" y="84" font-size="9" fill="#898781" text-anchor="middle">runs 1–4 together</text>
 
-  <text x="450" y="124" font-size="10.5" fill="#898781" text-anchor="middle">Each step below is runnable on its own — commands and flags follow.</text>
+  <text x="450" y="124" font-size="10.5" fill="#898781" text-anchor="middle">Each step below is runnable on its own: commands and flags follow.</text>
 </svg>

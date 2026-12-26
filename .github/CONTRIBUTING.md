@@ -22,6 +22,15 @@ Runs `uv sync --dev` and installs the project with its dev dependencies into a l
 
 ## Running Tests, Lint, and Format
 
+Mandatory `make lint` remains scoped to `nuguard/`.
+The top-level `tests/` directory contains existing lint
+debt and application fixtures that require separate review
+before mandatory lint coverage can be expanded.
+
+Contributors should run Ruff on new or modified Python
+test files. Review intentional security fixtures individually
+rather than applying blanket automatic fixes.
+
 ```bash
 make test    # uv run pytest tests/ -v
 make lint    # ruff check + mypy over nuguard/

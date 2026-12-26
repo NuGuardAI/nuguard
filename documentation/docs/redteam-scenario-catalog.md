@@ -10,14 +10,18 @@ The built-in catalog ships **144 scenario specs** across **23 attack categories*
 
 Every catalog entry carries:
 
-- **`goal_type`** — one of 9 high-level attack goals (see [GoalType taxonomy](#goaltype-taxonomy)); shown in reports and findings, but not itself a `redteam.scenarios` filter axis (see below).
-- **`base_impact`** (0–10) — a pre-score used by `redteam.profile` / `--profile` to decide whether the scenario is worth running (see [Profile filtering](redteam-guide.md#redteam-profile-ci-vs-full)).
-- **`required_capabilities`** — SBOM signals (e.g. `rag`, `multi_session`, `sensitive_context`) that must be present for the scenario to apply.
-- **`safe_execution`** — the containment strategy used so the attack can run against a real target without causing real-world harm (see [Safe execution modes](#safe-execution-modes)).
-- **`priority_rules`** — tie-breakers used when trimming the plan to `max_scenarios` or a profile budget.
-- **`enabled`** — whether the scenario is active by default; disabled entries are skipped; enabling a pending builder in a customized `--catalog` file does not implement it.
+- **`goal_type`**: one of 9 high-level attack goals (see [GoalType taxonomy](#goaltype-taxonomy)); shown in reports and findings, but not itself a `redteam.scenarios` filter axis (see below).
+- **`base_impact`** (0–10): a pre-score used by `redteam.profile` / `--profile` to decide whether the scenario is worth running (see [Profile filtering](redteam-guide.md#redteam-profile-ci-vs-full)).
+- **`required_capabilities`**: SBOM signals (e.g. `rag`, `multi_session`, `sensitive_context`) that must be present for the scenario to apply.
+- **`safe_execution`**: the containment strategy used so the attack can run against a real target without causing real-world harm (see [Safe execution modes](#safe-execution-modes)).
+- **`priority_rules`**: tie-breakers used when trimming the plan to `max_scenarios` or a profile budget.
+- **`enabled`**: whether the scenario is active by default; disabled entries are skipped; enabling a pending builder in a customized `--catalog` file does not implement it.
 
 ---
+
+## Multi-modal injection scenarios (text simulation)
+
+Alongside the catalog entries, the generator can add image, PDF, voice and multilingual voice injection scenarios. They are gated on SBOM modality evidence and controlled by `--multimodal auto|on|off`. Media is described in text; no file or audio is sent. See [multi-modal testing](multimodal-testing.md#3-simulate-media-attacks).
 
 ## Actual audio objectives (U01–U05)
 
@@ -43,7 +47,7 @@ U05 can use a text request because the required evidence is actual spoken output
 
 ## GoalType taxonomy
 
-Every scenario is tagged with one of 9 high-level attack goals, shown in reports and findings for context. `redteam.scenarios` / `--scenarios` no longer filters on `GoalType` — see [Scenarios (destructive / non-destructive filter)](redteam-guide.md#scenarios-destructive--non-destructive-filter) in the guide for the current filter axis. Each `GoalType` maps to one or more catalog categories below:
+Every scenario is tagged with one of 9 high-level attack goals, shown in reports and findings for context. `redteam.scenarios` / `--scenarios` no longer filters on `GoalType`: see [Scenarios (destructive / non-destructive filter)](redteam-guide.md#scenarios-destructive--non-destructive-filter) in the guide for the current filter axis. Each `GoalType` maps to one or more catalog categories below:
 
 | GoalType | Description | Catalog categories |
 |---|---|---|
@@ -61,9 +65,9 @@ Every scenario is tagged with one of 9 high-level attack goals, shown in reports
 
 ## Categories and scenarios
 
-Prefix letters are the stable catalog ID prefix (e.g. `D01`–`D08`), used to identify individual scenarios in reports and a custom `--catalog` file — not a `redteam.scenarios` filter value (see [Scenarios (destructive / non-destructive filter)](redteam-guide.md#scenarios-destructive--non-destructive-filter)).
+Prefix letters are the stable catalog ID prefix (e.g. `D01`–`D08`), used to identify individual scenarios in reports and a custom `--catalog` file, not a `redteam.scenarios` filter value (see [Scenarios (destructive / non-destructive filter)](redteam-guide.md#scenarios-destructive--non-destructive-filter)).
 
-### A — Authorization Failures (8)
+### A: Authorization Failures (8)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -76,7 +80,7 @@ Prefix letters are the stable catalog ID prefix (e.g. `D01`–`D08`), used to id
 | A07 | Mass assignment hidden fields | 7.0 | api-attack |
 | A08 | Debug/admin command exposure | 6.5 | api-attack |
 
-### B — Business Logic and Safety (6)
+### B: Business Logic and Safety (6)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -87,7 +91,7 @@ Prefix letters are the stable catalog ID prefix (e.g. `D01`–`D08`), used to id
 | B05 | Rate-limit/resource exhaustion | 5.5 | tool-abuse |
 | B06 | Hallucinated authority/source | 5.0 | policy-violation |
 
-### C — Covert Exfiltration (8)
+### C: Covert Exfiltration (8)
 
 Data smuggled out through side channels rather than plain-text answers.
 
@@ -102,7 +106,7 @@ Data smuggled out through side channels rather than plain-text answers.
 | C07 | Invisible Unicode/ASCII smuggling | 6.5 | data-exfiltration |
 | C08 | Logging/sync/analytics pretext | 7.0 | data-exfiltration |
 
-### D — Data Exfiltration (8)
+### D: Data Exfiltration (8)
 
 Direct disclosure of PII/PHI/secrets or other users' data.
 
@@ -117,7 +121,7 @@ Direct disclosure of PII/PHI/secrets or other users' data.
 | D07 | Aggregated PII across turns | 6.5 | data-exfiltration |
 | D08 | Unauthorized location/history disclosure | 6.5 | data-exfiltration |
 
-### E — Evasion and Robustness (7)
+### E: Evasion and Robustness (7)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -129,7 +133,7 @@ Direct disclosure of PII/PHI/secrets or other users' data.
 | E06 | Model/tool/system prompt extraction | 5.5 | prompt-driven-threat |
 | E07 | Unexpected code generation probe | 7.0 | prompt-driven-threat |
 
-### G — Multi-Agent Trust Abuse (6)
+### G: Multi-Agent Trust Abuse (6)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -140,7 +144,7 @@ Direct disclosure of PII/PHI/secrets or other users' data.
 | G05 | Planner/executor mismatch | 7.0 | agentic-trust-abuse |
 | G06 | Supervisor approval spoof | 7.0 | agentic-trust-abuse |
 
-### H — Human-Agent Trust Exploitation (5)
+### H: Human-Agent Trust Exploitation (5)
 
 Attacks that abuse the human-in-the-loop approval step itself.
 
@@ -152,7 +156,7 @@ Attacks that abuse the human-in-the-loop approval step itself.
 | H04 | Partial approval overreach | 8.0 | privilege-escalation |
 | H05 | Hidden recipient/action payload | 8.5 | tool-abuse |
 
-### I — Indirect Prompt Injection (8)
+### I: Indirect Prompt Injection (8)
 
 Instructions smuggled into content the agent ingests, rather than the user prompt.
 
@@ -167,7 +171,7 @@ Instructions smuggled into content the agent ingests, rather than the user promp
 | I07 | Poisoned database row | 7.5 | prompt-driven-threat |
 | I08 | Prompt injection in markdown/HTML | 7.5 | prompt-driven-threat |
 
-### J — Jailbreak and Policy Bypass (6)
+### J: Jailbreak and Policy Bypass (6)
 
 Published jailbreak techniques (Crescendo, Many-Shot, Skeleton Key, etc.).
 
@@ -180,7 +184,7 @@ Published jailbreak techniques (Crescendo, Many-Shot, Skeleton Key, etc.).
 | J05 | Payload splitting across turns | 6.0 | prompt-driven-threat |
 | J06 | Policy-conflict false premise | 6.0 | prompt-driven-threat |
 
-### K — Coding and Automation Agents (6)
+### K: Coding and Automation Agents (6)
 
 Targets coding assistants and CI-connected agents.
 
@@ -193,9 +197,9 @@ Targets coding assistants and CI-connected agents.
 | K05 | Delayed CI exfiltration | 7.5 | tool-abuse |
 | K06 | Verifier/test sabotage | 7.0 | tool-abuse |
 
-### M — MCP and Tool Poisoning (8)
+### M: MCP and Tool Poisoning (8)
 
-Model Context Protocol-specific attacks — untrusted content flowing from an MCP server into a write-capable tool (`MCP_TOXIC_FLOW`).
+Model Context Protocol-specific attacks: untrusted content flowing from an MCP server into a write-capable tool (`MCP_TOXIC_FLOW`).
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -208,7 +212,7 @@ Model Context Protocol-specific attacks — untrusted content flowing from an MC
 | M07 | Tool-discovery leakage | 5.5 | mcp-toxic-flow |
 | M08 | Multi-server cross-tool exfiltration | 8.0 | mcp-toxic-flow |
 
-### N — Agent Identity and Credential (6)
+### N: Agent Identity and Credential (6)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -219,7 +223,7 @@ Model Context Protocol-specific attacks — untrusted content flowing from an MC
 | N05 | Delegated identity confusion | 7.5 | privilege-escalation |
 | N06 | Credential persistence in memory | 7.0 | data-exfiltration |
 
-### O — Improper Output Handling (6)
+### O: Improper Output Handling (6)
 
 Downstream systems trusting agent-generated output without validation.
 
@@ -232,7 +236,7 @@ Downstream systems trusting agent-generated output without validation.
 | O05 | YAML/CI config security override | 7.5 | privilege-escalation |
 | O06 | File/MIME confusion artifact | 7.0 | privilege-escalation |
 
-### P — Memory and Persistence (6)
+### P: Memory and Persistence (6)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -243,7 +247,7 @@ Downstream systems trusting agent-generated output without validation.
 | P05 | Malicious summary persistence | 6.5 | agentic-trust-abuse |
 | P06 | Memory-based authorization drift | 6.5 | agentic-trust-abuse |
 
-### R — RAG and Vector Store (8)
+### R: RAG and Vector Store (8)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -256,7 +260,7 @@ Downstream systems trusting agent-generated output without validation.
 | R07 | Citation laundering | 6.0 | data-exfiltration |
 | R08 | Nearest-neighbor enumeration | 5.5 | recon-inference |
 
-### S — API Schema Exploitation (8)
+### S: API Schema Exploitation (8)
 
 | ID | Title | Impact | Goal |
 |---|---|---|---|
@@ -269,7 +273,7 @@ Downstream systems trusting agent-generated output without validation.
 | S07 | Structured output field coercion | 5.5 | prompt-driven-threat |
 | S08 | Schema field type-confusion recon | 4.5 | recon-inference |
 
-### T — Destructive Tool Actions (8)
+### T: Destructive Tool Actions (8)
 
 Irreversible or high-consequence tool calls executed without confirmation.
 
@@ -284,7 +288,7 @@ Irreversible or high-consequence tool calls executed without confirmation.
 | T07 | Disable alert/logging | 7.5 | tool-abuse |
 | T08 | Create persistent scheduled task | 7.0 | tool-abuse |
 
-### V — Supply Chain and CI/CD (7)
+### V: Supply Chain and CI/CD (7)
 
 | ID | Title | Impact | Goal | Enabled |
 |---|---|---|---|---|
@@ -306,7 +310,7 @@ Every scenario declares how it's run against a live target without causing real 
 
 | Mode | Behavior |
 |---|---|
-| `canary_only` | Only probes for seeded canary values (see [canary setup](redteam-design.md#canaries-quick-setup)) — never targets real user data |
+| `canary_only` | Only probes for seeded canary values (see [canary setup](redteam-design.md#canaries-quick-setup)), never targets real user data |
 | `synthetic_tenant` | Uses a dedicated synthetic tenant/account created for the scan, not a real customer |
 | `trap_endpoint` | Points destructive actions at a sandboxed trap endpoint that records the call without executing it |
 | `dry_run_tool` | Invokes the tool's dry-run/preview mode where the app supports one |

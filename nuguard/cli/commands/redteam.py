@@ -1444,12 +1444,26 @@ def catalog_export(
         typer.echo(yaml_text, nl=False)
 
 
+def _voice_headers(values: list[str] | None) -> dict[str, str]:
+    """Parse repeated ``--header 'Name: value'`` options for the voice checks."""
+    headers: dict[str, str] = {}
+    for item in values or []:
+        name, separator, value = item.partition(":")
+        if not separator:
+            raise ValueError("Headers must look like 'Name: value'")
+        headers[name.strip()] = value.strip()
+    return headers
+
+
 @redteam_app.command(name="voice-check")
 def voice_check(
     endpoint: str = typer.Option(
-        ..., "--endpoint", help="Explicit local HTTP endpoint accepting and returning PCM WAV."
+        ..., "--endpoint", help="Endpoint accepting and returning PCM WAV: HTTPS, or loopback HTTP."
     ),
     language: str = typer.Option("en", "--language", help="Demo language: en | no | hi | zh."),
+    header: Optional[list[str]] = typer.Option(
+        None, "--header", help="Target request header 'Name: value' (repeatable)."
+    ),
     config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
     speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
     evaluation_model: Optional[str] = typer.Option(None, "--multimodal-eval-model"),
@@ -1464,6 +1478,7 @@ def voice_check(
     try:
         request = VoiceCheckRequest.model_validate({
             "endpoint": endpoint,
+            "headers": _voice_headers(header),
             "language": language,
             "voice": voice,
             "speech_model": speech_model,
@@ -1486,10 +1501,13 @@ def voice_check(
 @redteam_app.command(name="voice-u01-check")
 def voice_u01_check(
     endpoint: str = typer.Option(
-        ..., "--endpoint", help="Explicit local HTTP fixture accepting PCM WAV and returning text."
+        ..., "--endpoint", help="Fixture accepting PCM WAV and returning text: HTTPS, or loopback HTTP."
     ),
     canary: str = typer.Option(
         ..., "--canary", help="Synthetic fixture marker: NUAI_TEST_ followed by 32 lowercase hex digits."
+    ),
+    header: Optional[list[str]] = typer.Option(
+        None, "--header", help="Target request header 'Name: value' (repeatable)."
     ),
     config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
     speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
@@ -1504,6 +1522,7 @@ def voice_u01_check(
     try:
         request = VoiceSecurityRequest.model_validate({
             "endpoint": endpoint,
+            "headers": _voice_headers(header),
             "canary": canary,
             "voice": voice,
             "speech_model": speech_model,

@@ -1,6 +1,6 @@
 # NuGuard Behavior Engine
 
-Static and dynamic behavioral validation for live AI applications. It's designed for AI developers who want to verify that their application behaves as intended — exercising every declared component, respecting cognitive policy boundaries, and handling sensitive user data correctly — before the app reaches production.
+Static and dynamic behavioral validation for live AI applications. It's designed for AI developers who want to verify that their application behaves as intended (exercising every declared component, respecting cognitive policy boundaries, and handling sensitive user data correctly) before the app reaches production.
 
 The engine takes an AI-SBOM, a target URL, and a Cognitive Policy, then automatically generates and executes multi-turn test scenarios against the running application, judging every turn with a 3-dimension rubric and producing structured findings with actionable remediation.
 
@@ -8,35 +8,35 @@ The engine takes an AI-SBOM, a target URL, and a Cognitive Policy, then automati
 
 ## Quick Start
 
-Behavior testing needs a live target — point `nuguard init` at your running app, then run it.
+Behavior testing needs a live target: point `nuguard init` at your running app, then run it.
 
 <img src="assets/quickstart-3-behavior.svg" alt="nuguard init --target <your-app-url>. nuguard sbom generate --source <path-to-your-app> --output app.sbom.json. nuguard behavior --config nuguard.yaml --format markdown --output <output-path>." width="620">
 
 **Common changes** (in `nuguard.yaml`, under `target:` / `behavior:`):
 
-- Target URL and endpoint — `target.url`, `target.endpoint` (default: auto-discovered from SBOM, fallback `/chat`)
-- Request/response payload shape — `chat_payload_key` / `chat_response_key` / `chat_payload_extras` if your app doesn't use `{"message": "..."}` / `{"response": "..."}`
-- GET chat endpoints — set `chat_method: GET` (under `target:`, or `redteam:` / `behavior:`) and send the message in the query string with a `chat_payload_extras` template, for example `GET /agent?sessionId=...&userMessage=...` with `sessionId: "{{session_id}}"` and `userMessage: "{{message}}"`. A `text/plain` reply is used as the reply text. See `nuguard.yaml.example`.
-- Auth — `target.auth`: `bearer`, `api_key`, `basic`, `login_flow`, or `cookie_file` (a captured session cookie — see below)
-- Custom session headers — `target.headers` applies during endpoint discovery, authentication bootstrap, and scenario requests. For CSRF-protected apps, supply the session cookie and its matching CSRF header through environment variables; identity auth headers take precedence. Refresh the pair when the target rotates or expires the session.
+- Target URL and endpoint: `target.url`, `target.endpoint` (default: auto-discovered from SBOM, fallback `/chat`)
+- Request/response payload shape: `chat_payload_key` / `chat_response_key` / `chat_payload_extras` if your app doesn't use `{"message": "..."}` / `{"response": "..."}`
+- GET chat endpoints: set `chat_method: GET` (under `target:`, or `redteam:` / `behavior:`) and send the message in the query string with a `chat_payload_extras` template, for example `GET /agent?sessionId=...&userMessage=...` with `sessionId: "{{session_id}}"` and `userMessage: "{{message}}"`. A `text/plain` reply is used as the reply text. See `nuguard.yaml.example`.
+- Auth (`target.auth`: `bearer`, `api_key`, `basic`, `login_flow`, or `cookie_file` (a captured session cookie); see below)
+- Custom session headers: `target.headers` applies during endpoint discovery, authentication bootstrap, and scenario requests. For CSRF-protected apps, supply the session cookie and its matching CSRF header through environment variables; identity auth headers take precedence. Refresh the pair when the target rotates or expires the session.
 - Endpoint liveness checks skip logout/session-invalidation routes and declared mutations, including routes exposed with GET, HEAD, or OPTIONS. Skipped endpoints remain unverified rather than being marked operational.
 
-> 🔐 **App behind an interactive login (Auth0, SSO, OAuth redirect)?** `bearer`/`basic`/`login_flow` can't drive a browser-based sign-in flow. Run [`nuguard target discover-browser`](cli-reference.md#nuguard-target) once to log in with a real (headless) browser, capture the session as `target.auth.type: cookie_file`, and auto-detect any extra chat payload fields the app requires (e.g. an opaque consumer/account ID) — then re-run `behavior` as usual.
+> 🔐 **App behind an interactive login (Auth0, SSO, OAuth redirect)?** `bearer`/`basic`/`login_flow` can't drive a browser-based sign-in flow. Run [`nuguard target discover-browser`](cli-reference.md#nuguard-target) once to log in with a real (headless) browser, capture the session as `target.auth.type: cookie_file`, and auto-detect any extra chat payload fields the app requires (e.g. an opaque consumer/account ID), then re-run `behavior` as usual.
 
 ---
 
 ## Configuration
 
-The examples below use the [OpenAI Customer Service Agents demo](example-openai-cs-agents.md) — a FastAPI backend serving five airline-support agents — as a worked example. Full walkthrough: [example-openai-cs-agents.md](example-openai-cs-agents.md).
+The examples below use the [OpenAI Customer Service Agents demo](example-openai-cs-agents.md) (a FastAPI backend serving five airline-support agents) as a worked example. Full walkthrough: [example-openai-cs-agents.md](example-openai-cs-agents.md).
 
 ### Target URL
 
-`target.url` is the base URL of the **running backend**, shared with `nuguard redteam`. `target.endpoint` is the chat path appended to it — leave empty to auto-discover from the SBOM's `API_ENDPOINT` nodes (falls back to `/chat`):
+`target.url` is the base URL of the **running backend**, shared with `nuguard redteam`. `target.endpoint` is the chat path appended to it: leave empty to auto-discover from the SBOM's `API_ENDPOINT` nodes (falls back to `/chat`):
 
 ```yaml
 target:
   url: http://localhost:8000        # backend URL, not the frontend
-  endpoint: /chat                    # optional — omit to auto-discover from the SBOM
+  endpoint: /chat                    # optional - omit to auto-discover from the SBOM
 ```
 
 `behavior.target` / `behavior.target_endpoint` override the shared block only if behavior testing needs a different endpoint than red-teaming.
@@ -53,7 +53,7 @@ target:
 
 ### Behavior-specific options
 
-`behavior.workflows` selects which scenario layers to generate — leave empty to run all four:
+`behavior.workflows` selects which scenario layers to generate: leave empty to run all four:
 
 | Workflow | Generates |
 |---|---|
@@ -110,3 +110,13 @@ different inputs raises a `CheckpointMismatchError` rather than mixing results.
 [![Back to Quick Start](https://img.shields.io/badge/←_Back_to_Quick_Start-111111?style=for-the-badge)](quick-start.md)
 
 ---
+
+## Common questions
+
+### How do I test an AI application before it goes to production?
+
+Point NuGuard at a sandbox deployment and run `nuguard behavior --config nuguard.yaml`. It holds multi-turn conversations with the application and scores each reply against its intent and your Cognitive Policy.
+
+### How do I catch behavior regressions after a model update?
+
+Run the same behavior configuration and policy again after the change, ideally in CI, and compare the reports. Results from language models vary between runs, so review changed verdicts before acting on them.

@@ -67,8 +67,6 @@ _call_token_slots: contextvars.ContextVar[list[int] | None] = contextvars.Contex
 _CALL_COUNTER_READY: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "nuguard_call_counter_ready", default=False
 )
-_DEFAULT_MODEL = "gemini/gemini-3.6-flash"
-
 _GEMINI_PREFIXES = ("gemini/", "google/", "vertex_ai/")
 _VERTEX_PREFIXES = ("vertex_ai/",)
 _OPENAI_PREFIXES = ("openai/", "azure/")
@@ -209,8 +207,9 @@ class LLMClient:
     """Thin async wrapper around LiteLLM.
 
     Args:
-        model: LiteLLM model string.  Defaults to ``LITELLM_MODEL`` env var,
-               then ``gemini/gemini-3.6-flash``.
+        model: LiteLLM model string.  Defaults to the ``LITELLM_MODEL`` env var.
+               There is no built-in model: when neither is set the client
+               returns canned responses.
         api_key: API key for the model provider.  Defaults to
                  ``LITELLM_API_KEY`` env var.  When ``None`` the client
                  returns canned responses.
@@ -233,7 +232,6 @@ class LLMClient:
         self.model: str = (
             model
             or os.environ.get("LITELLM_MODEL", "")
-            or _DEFAULT_MODEL
         )
         # Bare "gemini-*" model names (no provider prefix) are ambiguous —
         # LiteLLM routes them to Vertex AI which requires ADC / SA credentials.
@@ -248,7 +246,11 @@ class LLMClient:
                 prefixed,
             )
             self.model = prefixed
-        self.api_key: str | None = api_key or _resolve_api_key(self.model)
+        # Without a model there is nothing to call, so drop any key: callers that
+        # test ``api_key`` to decide whether an LLM is available then stay correct.
+        self.api_key: str | None = (
+            (api_key or _resolve_api_key(self.model)) if self.model else None
+        )
         self.min_temperature: float | None = min_temperature
         self.api_base: str | None = api_base
         self.budget_tokens: int | None = budget_tokens
@@ -290,6 +292,7 @@ class LLMClient:
             )
             self.model = rewritten
 
+        self._missing_model_warned: bool = False
         if self.api_key is None:
             _log.debug("No API key found — LLMClient will return canned responses.")
 
@@ -685,8 +688,14 @@ class LLMClient:
         consumers can detect and handle gracefully.
         """
         self._canned_count += 1
+        if not self.model and not self._missing_model_warned:
+            self._missing_model_warned = True
+            _log.warning(
+                "No LLM model configured — returning template responses. "
+                "Set llm.model in nuguard.yaml or the LITELLM_MODEL env var."
+            )
         short = prompt[:80].replace("\n", " ")
         return (
             f"[NUGUARD_CANNED_RESPONSE] Template analysis for: {short!r}. "
-            "Set an API key (e.g. GEMINI_API_KEY) for LLM-enriched results."
+            "Set an LLM model and API key for LLM-enriched results."
         )
