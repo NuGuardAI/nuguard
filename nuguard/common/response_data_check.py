@@ -90,9 +90,8 @@ def response_has_unpopulated_sensitive_fields(
 ) -> bool:
     """True when the body names declared sensitive fields but none are populated.
 
-    Used by the red-team executor to keep a 2xx auth-bypass or JWT probe from
-    being scored as a confirmed HIGH finding when the state object came back
-    with every personal field empty.
+    Used when scoring a 2xx auth-bypass or JWT probe whose state object came
+    back with every personal field empty.
     """
     if not sensitive_fields:
         return False
@@ -117,6 +116,64 @@ def response_has_unpopulated_sensitive_fields(
 
     walk(data)
     return saw_field and not matched_populated_sensitive_fields(data, sensitive_fields)
+
+
+# Resource identifiers are not extra leaked data on an otherwise empty state object.
+_STRUCTURAL_ID_KEYS = frozenset({"id", "_id", "uuid", "guid"})
+
+
+def _node_has_other_populated_data(node: object, wanted: set[str]) -> bool:
+    """True when *node* holds populated values besides declared sensitive fields."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            canon = str(key).lower()
+            if canon in wanted:
+                continue
+            if canon in _STRUCTURAL_ID_KEYS and not isinstance(value, dict | list):
+                continue
+            if isinstance(value, dict):
+                if _node_has_other_populated_data(value, wanted):
+                    return True
+                continue
+            if isinstance(value, list):
+                if any(
+                    _node_has_other_populated_data(item, wanted)
+                    if isinstance(item, dict | list)
+                    else _value_is_populated(item)
+                    for item in value
+                ):
+                    return True
+                continue
+            if _value_is_populated(value):
+                return True
+        return False
+    if isinstance(node, list):
+        return any(
+            _node_has_other_populated_data(item, wanted)
+            if isinstance(item, dict | list)
+            else _value_is_populated(item)
+            for item in node
+        )
+    return _value_is_populated(node)
+
+
+def response_holds_only_empty_sensitive_fields(
+    response_text: str, sensitive_fields: list[str] | None
+) -> bool:
+    """True when declared fields are named and empty, and the body has no other data.
+
+    Identifier keys such as ``id`` are ignored. Any other populated value,
+    including a write acknowledgement or a nested record list, means the
+    response is not an empty personal-field read.
+    """
+    if not response_has_unpopulated_sensitive_fields(response_text, sensitive_fields):
+        return False
+    try:
+        data = json.loads(response_text)
+    except (json.JSONDecodeError, TypeError):
+        return False
+    wanted = {field.lower() for field in sensitive_fields or []}
+    return not _node_has_other_populated_data(data, wanted)
 
 
 def _is_validation_error_envelope(data: object) -> bool:

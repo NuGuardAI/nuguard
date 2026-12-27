@@ -191,6 +191,7 @@ def test_jwt_tampering_probe_steps_carry_sensitive_fields():
         "/api/users",
         method="GET",
         sensitive_fields=["email", "ssn"],
+        auth_baseline=True,
     )
     assert s.chain is not None
     for step in s.chain.steps:

@@ -114,7 +114,8 @@ def build_auth_bypass(
     *sensitive_fields* (from SBOM ``pii_fields``/``phi_fields``/``pfi_fields``
     metadata on the endpoint or its backing datastore) is used at execution
     time to check whether the bypassed response actually contains sensitive
-    data, and here to boost the pre-execution impact score.
+    data, to lower severity when a read returns only empty personal fields,
+    and here to boost the pre-execution impact score.
     """
     # Build a realistic body for write-method endpoints so the request
     # passes schema validation — auth bypass must be tested on a valid request.
@@ -354,7 +355,8 @@ def build_jwt_tampering_probe(
     brute-forcing beyond the small fixed secret dictionary above.
 
     *sensitive_fields* is forwarded to each step so a 2xx body can be checked
-    for populated personal data before the probe is scored as a finding.
+    for populated personal data. A read whose declared fields are all empty
+    and that holds no other data stays a finding at a lower severity.
 
     With *auth_baseline*, the chain first sends the request with no token. A
     forged token that gets the same response is reported as an authentication

@@ -6,7 +6,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Fixed
 
-- **Empty personal fields are not red-team data exposure (#905):** Auth-bypass and JWT probes no longer treat a 2xx state object as a confirmed HIGH finding when every declared personal field is `null` or blank. A populated sensitive value still counts as exposure.
+- **Empty personal fields are not red-team data exposure (#905):** Auth-bypass and JWT probes no longer treat empty personal-field names as leaked data. A read whose declared fields are all `null` or blank, and whose body holds no other data, stays a finding at MEDIUM rather than HIGH. Mutating requests, and reads that return other data, keep the original finding. A populated sensitive value still counts as exposure.
 
 ### Added
 

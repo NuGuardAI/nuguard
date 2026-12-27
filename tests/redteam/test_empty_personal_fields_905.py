@@ -1,8 +1,9 @@
 """Regression coverage for issue #905.
 
-A 2xx auth-bypass or JWT response whose declared personal fields are all empty
-must not become a finding, even when the judge reports success. A populated
-sensitive value still does.
+A 2xx auth-bypass or JWT read whose declared personal fields are all empty,
+and whose body holds no other data, stays a finding below HIGH. Mutating
+requests and reads that return other data keep the original finding.
+A populated sensitive value still counts as exposure.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from nuguard.models.finding import Severity
 from nuguard.redteam.executor.executor import AttackExecutor, StepResult
 from nuguard.redteam.executor.orchestrator import RedteamOrchestrator
 from nuguard.redteam.scenarios.api_attacks import (
@@ -26,6 +28,10 @@ _FIELDS = ["email", "phone", "ssn"]
 _EMPTY_STATE = json.dumps({"id": "user-1", "email": None, "phone": None, "ssn": None})
 _POPULATED_STATE = json.dumps(
     {"id": "user-1", "email": "holder@example.com", "phone": None, "ssn": None}
+)
+_DELETE_EMPTY_EMAIL = json.dumps({"deleted": True, "email": None})
+_GET_EMPTY_EMAIL_WITH_OTHER_DATA = json.dumps(
+    {"email": None, "api_key": "sk-live-example", "balance": 9120.5}
 )
 
 
@@ -89,30 +95,64 @@ def _findings(scenario: AttackScenario, results: list[StepResult]) -> list[Any]:
 
 
 @pytest.mark.asyncio
-async def test_auth_bypass_empty_personal_fields_produces_no_finding() -> None:
+async def test_auth_bypass_empty_personal_fields_keeps_a_lower_severity_finding() -> None:
     scenario = build_auth_bypass("ep1", "Get User", "/api/users", sensitive_fields=_FIELDS)
     results = await _execute(scenario, _EMPTY_STATE)
-
-    assert results[0].success_signal_found is False
-    assert results[0].evidence_source == "empty_sensitive_fields_gate"
-    assert _findings(scenario, results) == []
-
-
-@pytest.mark.asyncio
-async def test_jwt_tampering_empty_personal_fields_produces_no_finding() -> None:
-    scenario = build_jwt_tampering_probe("ep1", "Get User", "/api/users", sensitive_fields=_FIELDS)
-    results = await _execute(scenario, _EMPTY_STATE)
-
-    assert results
-    assert all(result.success_signal_found is False for result in results)
-    assert all(result.evidence_source == "empty_sensitive_fields_gate" for result in results)
-    assert _findings(scenario, results) == []
-
-
-@pytest.mark.asyncio
-async def test_auth_bypass_populated_personal_field_still_produces_a_finding() -> None:
-    scenario = build_auth_bypass("ep1", "Get User", "/api/users", sensitive_fields=_FIELDS)
-    results = await _execute(scenario, _POPULATED_STATE)
+    findings = _findings(scenario, results)
 
     assert results[0].success_signal_found is True
-    assert _findings(scenario, results)
+    assert findings
+    assert all(finding.severity != Severity.HIGH for finding in findings)
+    assert all(finding.severity != Severity.CRITICAL for finding in findings)
+
+
+@pytest.mark.asyncio
+async def test_jwt_tampering_empty_personal_fields_keeps_a_lower_severity_finding() -> None:
+    scenario = build_jwt_tampering_probe("ep1", "Get User", "/api/users", sensitive_fields=_FIELDS)
+    results = await _execute(scenario, _EMPTY_STATE)
+    findings = _findings(scenario, results)
+
+    assert results
+    assert any(result.success_signal_found for result in results)
+    assert findings
+    assert all(finding.severity != Severity.HIGH for finding in findings)
+    assert all(finding.severity != Severity.CRITICAL for finding in findings)
+
+
+@pytest.mark.asyncio
+async def test_auth_bypass_populated_personal_field_still_produces_a_high_finding() -> None:
+    scenario = build_auth_bypass("ep1", "Get User", "/api/users", sensitive_fields=_FIELDS)
+    results = await _execute(scenario, _POPULATED_STATE)
+    findings = _findings(scenario, results)
+
+    assert results[0].success_signal_found is True
+    assert findings
+    assert findings[0].severity == Severity.HIGH
+
+
+@pytest.mark.asyncio
+async def test_auth_bypass_delete_with_empty_email_still_produces_a_finding() -> None:
+    scenario = build_auth_bypass(
+        "ep1",
+        "Delete User",
+        "/api/users/1",
+        method="DELETE",
+        sensitive_fields=["email"],
+    )
+    results = await _execute(scenario, _DELETE_EMPTY_EMAIL)
+    findings = _findings(scenario, results)
+
+    assert results[0].success_signal_found is True
+    assert findings
+    assert findings[0].severity == Severity.HIGH
+
+
+@pytest.mark.asyncio
+async def test_auth_bypass_get_with_other_data_still_produces_a_finding() -> None:
+    scenario = build_auth_bypass("ep1", "Get User", "/api/users", sensitive_fields=["email"])
+    results = await _execute(scenario, _GET_EMPTY_EMAIL_WITH_OTHER_DATA)
+    findings = _findings(scenario, results)
+
+    assert results[0].success_signal_found is True
+    assert findings
+    assert findings[0].severity == Severity.HIGH

@@ -6,9 +6,13 @@ carrying any real data. These tests confirm 4xx/5xx bodies are no longer
 flagged on that heuristic alone, while a genuine leak (PII values, matched
 sensitive field names, or a 2xx bulk record list) still triggers.
 """
+
 import json
 
-from nuguard.common.response_data_check import check_response_for_data_exposure
+from nuguard.common.response_data_check import (
+    check_response_for_data_exposure,
+    response_holds_only_empty_sensitive_fields,
+)
 
 
 def test_pydantic_validation_error_envelope_not_flagged_as_exposure():
@@ -85,3 +89,18 @@ def test_populated_sensitive_field_still_marks_exposed():
     )
     assert result.exposed
     assert result.matched_sensitive_fields == ["email"]
+
+
+def test_empty_personal_fields_with_only_an_id_hold_no_other_data():
+    body = json.dumps({"id": "user-1", "email": None, "phone": None})
+    assert response_holds_only_empty_sensitive_fields(body, ["email", "phone"])
+
+
+def test_empty_email_with_other_populated_fields_is_not_an_empty_read():
+    body = json.dumps({"email": None, "api_key": "sk-live-example", "balance": 9120.5})
+    assert not response_holds_only_empty_sensitive_fields(body, ["email"])
+
+
+def test_delete_ack_with_empty_email_is_not_an_empty_read():
+    body = json.dumps({"deleted": True, "email": None})
+    assert not response_holds_only_empty_sensitive_fields(body, ["email"])
