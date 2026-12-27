@@ -228,6 +228,11 @@ endpoints relevant to each probe family. CI spot-checks at most
 when the LLM is unavailable. These are coverage limits, so a CI result does not establish
 that every API route was tested.
 
+The JWT tampering probe first sends the request with no token. If a forged token gets
+only the same response, the finding is reported as Authentication Bypass rather than
+JWT Tampering. Responses that carry a fresh `id` or numeric timestamp on every request
+can still be titled JWT Tampering on an endpoint that has no auth check.
+
 ### Customizing the catalog
 
 Export the bundled catalog, edit the exported entries, then select that file for a run:

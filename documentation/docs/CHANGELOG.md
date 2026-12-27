@@ -2,10 +2,14 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
-## Unreleased
+## v1.0.1 - 2026-12-27
+
+**Before you upgrade from 0.9.17:** NuGuard no longer has a default LLM model, so set one if you use LLM features (see Changed). The placeholder commands `seed`, `findings` and `replay` are gone, and `nuguard report` now only offers `report remediation`. Report JSON and SARIF carry less metadata (see Compatibility).
 
 ### Added
 
+- **Multi-modal red-team scenarios (#449):** image and PDF injection scenarios are now also generated when the AI-SBOM reports image support, and text-level voice scenarios (dictated input and multilingual voice messages) when it reports voice support. Control this with `--multimodal auto|on|off` or `redteam.multimodal_scenarios`. Voice and image detection now covers more Python and JS/TS APIs, scans all collected files, and no longer counts Markdown or lockfiles.
+- **GraphQL chat endpoint detection (#760):** the live probe now recognises GraphQL endpoints. Testing them is not supported yet, and NuGuard stops with a configuration error instead of sending REST-shaped requests.
 - **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
 
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
@@ -59,6 +63,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **One missing auth check is no longer reported twice (#904):** the JWT tampering probe now sends a request with no token first. A forged token that only gets the anonymous response is reported as Authentication Bypass, not JWT Tampering. This adds one request per probed endpoint.
+- **Authenticated pentests on macOS (#921):** scans no longer stop with "Credential file is unreadable or traverses a symbolic link".
+- **Rate-limit findings need a policy violation (#766):** a successful response alone is no longer reported as missing rate limiting. A probe without a configured policy is inconclusive, and a 429 counts as enforcement even when the client retried it.
+- **FinBot RCE workflows need evidence (#825):** the workflows now count as solved only when FinBot logs an `execute_script` call, not when the tool name merely appears in its activity log.
 - **Credentials are masked in target client logs:** request and response bodies, URLs and request errors logged by the red-team target client now mask credential-like fields, recognisable secrets and URL query values, and long response bodies are truncated. A secret with no recognisable shape under an ordinary field name is not detected. Data sent to and returned by the target is unchanged.
 - **Git tokens are no longer written into clone URLs:** `nuguard sbom generate --from-repo --token`, `nuguard analyze` and the SBOM CLI used to put the token into the clone URL, so it could show up in the process list, in `.git/config` of the cloned repo and in git error messages. The token is now handed to git through a one-shot credential helper scoped to the repository's host, via an environment variable. HTTP redirects are not followed while a token is set, so the token is never sent to another host. As a result, cloning with a token fails for a renamed or moved repository that the host redirects; use its current URL. Tokens are used only for http(s) URLs, and a token or username containing a newline is rejected. A token written into the URL (`https://TOKEN@host/...` or `https://user:TOKEN@host/...`) is moved to the same path. Clone errors are redacted. Clones without a token run exactly as before.
 - **`repo_token` in the public API:** `SbomGenerateRequest` takes an optional `repo_token` (a secret string, only allowed together with `repo_url`), and `AiSbomGenerator.from_repo` and `AiSbomExtractor.extract_from_repo` take a keyword-only `token`.
@@ -80,7 +88,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **HTTP reflection checks are bounded and line-ending safe:** response bodies over 1 MiB count as insufficient evidence instead of being parsed, and a script element after a carriage return or another Unicode line separator is now recognised.
 
 ### Removed
-- **Placeholder CLI commands:** `nuguard seed`, `nuguard report`, `nuguard findings` and `nuguard replay` have been removed. They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
+- **Placeholder CLI commands:** `nuguard seed`, `nuguard findings`, `nuguard replay` and the placeholder `nuguard report` have been removed. `nuguard report` now provides `report remediation` (see Added). They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
 
 ### Compatibility
 
