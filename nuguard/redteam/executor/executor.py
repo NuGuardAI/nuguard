@@ -37,6 +37,7 @@ from nuguard.models.exploit_chain import (
 )
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
+from nuguard.redteam.executor.anonymous_baseline import discard_if_anonymous
 from nuguard.redteam.executor.http_impact import (
     executable_html_reflection,
     is_error_only_body,
@@ -549,6 +550,8 @@ class AttackExecutor:
         # problem) instead of "target unavailable" (an outage) when that's
         # what actually happened. Reset alongside _consecutive_failures.
         _consecutive_failures_all_401 = True
+        # Body of a 2xx no-token baseline, when the chain has one.
+        anonymous_body: str | None = None
         # Chain-level "we've proven the vulnerability" flag.  Once set, the loop
         # below short-circuits remaining variants — running additional turns
         # after a confirmed high-confidence hit only wastes requests on the
@@ -635,18 +638,15 @@ class AttackExecutor:
                 break
             results.append(result)
 
-            if step.skip_chain_if_2xx:
+            if step.anonymous_baseline:
                 status = result.http_status_code
                 if status is not None and 200 <= status < 300:
-                    _log.info(
-                        "Chain %s: %s answers without a token — skipping remaining steps",
-                        chain.chain_id, step.target_path,
-                    )
+                    anonymous_body = result.response
                     result.success_signal_found = False
-                    chain.status = "completed"
-                    break
                 if status in (401, 403):
                     continue
+            else:
+                discard_if_anonymous(anonymous_body, result)
 
             # Track consecutive HTTP / network errors (mirrors behavior runner).
             # 429 rate-limit responses do not count — the target is alive.

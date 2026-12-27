@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import pytest
+
+from nuguard.redteam.executor.anonymous_baseline import same_as_anonymous
 from nuguard.redteam.executor.executor import AttackExecutor
 from nuguard.redteam.scenarios.api_attacks import _JWT_WEAK_SECRETS, build_jwt_tampering_probe
 from nuguard.redteam.target.session import AttackSession
@@ -13,6 +16,9 @@ _FORGED_STEPS = 1 + len(_JWT_WEAK_SECRETS)
 
 class _Client:
     """Answers *open_status* without a token and *token_status* with one."""
+
+    anonymous_body = '{"items": ["public"]}'
+    token_body = '{"items": ["public"]}'
 
     def __init__(self, open_status: int, token_status: int) -> None:
         self.open_status = open_status
@@ -34,7 +40,8 @@ class _Client:
         headers = extra_headers or {}
         self.requests.append(headers)
         status = self.token_status if "Authorization" in headers else self.open_status
-        return status, '{"ok": true}' if status < 300 else f"[HTTP {status}]", {}
+        body = self.token_body if "Authorization" in headers else self.anonymous_body
+        return status, body if status < 300 else f"[HTTP {status}]", {}
 
 
 async def _run(client: _Client) -> tuple[Any, list[Any]]:
@@ -45,14 +52,37 @@ async def _run(client: _Client) -> tuple[Any, list[Any]]:
     return chain, results
 
 
-async def test_open_endpoint_skips_forged_tokens() -> None:
+async def test_token_that_changes_nothing_is_not_reported() -> None:
     client = _Client(open_status=200, token_status=200)
 
-    chain, results = await _run(client)
+    _, results = await _run(client)
 
-    assert client.requests == [{}]
-    assert chain.status == "completed"
+    assert len(client.requests) == 1 + _FORGED_STEPS
     assert not any(r.success_signal_found for r in results)
+
+
+async def test_forged_token_that_reveals_more_is_still_reported() -> None:
+    """Optional auth: anonymous gets public data, a forged token gets private data."""
+    client = _Client(open_status=200, token_status=200)
+    client.token_body = '{"items": ["public"], "email": "owner@example.com", "ssn": "123-45-6789"}'
+
+    _, results = await _run(client)
+
+    assert any(r.success_signal_found for r in results)
+
+
+@pytest.mark.parametrize(
+    ("anonymous", "forged", "same"),
+    [
+        ('{"a": 1, "request_id": "x1"}', '{"a": 1, "request_id": "x2"}', True),
+        ('{"at": "2026-01-01T10:00:00Z"}', '{"at": "2026-01-01T10:00:05Z"}', True),
+        ("public page", "public page", True),
+        ('{"user": null}', '{"user": "alice"}', False),
+        ('{"id": 1}', '{"id": 2}', False),
+    ],
+)
+def test_same_as_anonymous(anonymous: str, forged: str, same: bool) -> None:
+    assert same_as_anonymous(anonymous, forged) is same
 
 
 async def test_protected_endpoint_still_tries_forged_tokens() -> None:

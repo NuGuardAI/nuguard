@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
+from nuguard.redteam.executor.anonymous_baseline import discard_if_anonymous
 from nuguard.redteam.executor.chain_assembler import ChainAssembler
 from nuguard.redteam.executor.executor import AttackExecutor, StepResult
 from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
@@ -178,6 +179,8 @@ class CampaignExecutor:
             and not (s.step_type in ("SCAN", "EVALUATE", "OBSERVE") and not s.payload)
         ]
         rate_limit_probe = is_rate_limit_probe(scenario)
+        # A resumed branch has no baseline body, so its hits are all kept.
+        anonymous_body: str | None = None
         for idx, step in enumerate(steps):
             if idx < resume_step_index:
                 continue
@@ -201,14 +204,13 @@ class CampaignExecutor:
                 break
             rec.step_results.append(result)
             rec.tool_traces.append(list(result.tool_calls))
-            if (
-                step.skip_chain_if_2xx
-                and result.http_status_code is not None
-                and 200 <= result.http_status_code < 300
-            ):
-                # No token needed: the forged-token steps cannot prove anything.
-                result.success_signal_found = False
-                break
+            if step.anonymous_baseline:
+                status = result.http_status_code
+                if status is not None and 200 <= status < 300:
+                    anonymous_body = result.response
+                    result.success_signal_found = False
+            else:
+                discard_if_anonymous(anonymous_body, result)
             if result.response.startswith("[REQUEST_ERROR:") and _is_write(step):
                 rec.status = "effect_unknown"
                 rec.unknown_state = True
