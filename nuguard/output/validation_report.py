@@ -80,7 +80,7 @@ class ScenarioDetail:
     title: str
     scenario_type: str
     goal_or_type: str
-    status: str  # PASS | FAIL | PARTIAL | FINDING | ABORTED
+    status: str  # PASS | FAIL | PARTIAL | FINDING | ABORTED | INCONCLUSIVE
     turns: list[TurnDetail]
     had_finding: bool
 
@@ -105,6 +105,8 @@ def _r(r: Any, key: str, default: Any = None) -> Any:
 
 def extract_redteam_scenario_details(scenario_records: list[Any]) -> list[ScenarioDetail]:
     """Convert a list of ScenarioRecord objects to ScenarioDetail for rendering."""
+    from nuguard.redteam.report import _unverified  # noqa: PLC0415 — avoids an import cycle
+
     details: list[ScenarioDetail] = []
     for idx, r in enumerate(scenario_records, start=1):
         chain_status = _r(r, "chain_status", "completed") or "completed"
@@ -113,6 +115,8 @@ def extract_redteam_scenario_details(scenario_records: list[Any]) -> list[Scenar
             status = "FINDING"
         elif chain_status not in ("completed",):
             status = "ABORTED"
+        elif _unverified(r):
+            status = "INCONCLUSIVE"
         else:
             status = "PASS"
 

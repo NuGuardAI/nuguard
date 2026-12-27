@@ -181,15 +181,23 @@ class WorkflowRunner:
             status, _text, data = await self._request(
                 oracle.principal, oracle.method, path, None, params
             )
+            # Judged per poll: the verdict rests on the last look at the state.
+            # A 404 from a body oracle is an answer: the resource does not exist.
             if oracle.json_path == "$status":
+                readable = 0 < status < 500
                 observed = status
                 if predicate_matches(oracle.op, observed, oracle.value):
                     return True, observed
-            elif 200 <= status < 300:
+            else:
+                readable = 200 <= status < 300 or status == 404
+            if oracle.json_path != "$status" and 200 <= status < 300:
                 observed = extract_json_path(data, oracle.json_path)
                 if predicate_matches(oracle.op, observed, oracle.value):
                     return True, observed
             if time.monotonic() >= deadline:
+                if not readable:
+                    # Not a clean miss: the run must not be reported as defended.
+                    raise RuntimeError(f"oracle never answered readably (last HTTP {status})")
                 return False, observed
             await self._sleep(oracle.poll_interval_s)
 

@@ -3828,6 +3828,8 @@ class RedteamOrchestrator:
                 detail["payload"] = sr.resolved_payload
                 if sr.raw_request_body is not None:
                     detail["raw_request_body"] = sr.raw_request_body
+            if step.anonymous_baseline:
+                detail["anonymous_baseline"] = True
             if sr.response:
                 from nuguard.output.validation_report import _clean_response_for_display
                 cleaned = _clean_response_for_display(sr.response)
