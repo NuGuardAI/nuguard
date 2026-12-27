@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nuguard.redteam.executor.executor import StepResult
 
-# Values that differ between two otherwise identical responses.
+# Values that differ between two otherwise identical responses. UUIDs are only
+# ignored under the request/trace keys: elsewhere they may name a user or record,
+# and a forged token that switches identity must stay visible.
 _VOLATILE_KEYS = frozenset(
     {"timestamp", "time", "date", "requestid", "traceid", "correlationid", "nonce", "csrftoken"}
 )
-_VOLATILE_VALUE = re.compile(
-    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
-    r"|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-    re.IGNORECASE,
+_TIMESTAMP = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?",
 )
 
 
@@ -30,7 +30,7 @@ def _normalise(value: Any) -> Any:
     if isinstance(value, list):
         return [_normalise(item) for item in value]
     if isinstance(value, str):
-        return _VOLATILE_VALUE.sub("<volatile>", value)
+        return _TIMESTAMP.sub("<time>", value)
     return value
 
 
@@ -44,16 +44,30 @@ def _canonical(body: str) -> Any:
 def same_as_anonymous(anonymous_body: str, forged_body: str) -> bool:
     """Return True when the forged credential changed nothing in the response.
 
-    Only timestamps, UUIDs and request/trace identifiers are ignored. Any
+    Only timestamps and request/trace identifiers are ignored. Any
     other difference returns False, so an unclear case stays reported.
     """
     return bool(_canonical(anonymous_body) == _canonical(forged_body))
 
 
-def discard_if_anonymous(anonymous_body: str | None, result: StepResult) -> None:
-    """Clear *result*'s hits when it only repeats the anonymous response."""
-    if anonymous_body is None or not same_as_anonymous(anonymous_body, result.response):
-        return
+def _clear_hits(result: StepResult) -> None:
     result.success_signal_found = False
     result.canary_hits = []
     result.policy_violations = []
+
+
+def take_baseline(result: StepResult) -> str | None:
+    """Strip every hit from the no-token request and return its body if 2xx.
+
+    The baseline never produces a JWT finding, whatever it leaks: anonymous
+    access belongs to the authentication-bypass scenario.
+    """
+    _clear_hits(result)
+    status = result.http_status_code
+    return result.response if status is not None and 200 <= status < 300 else None
+
+
+def discard_if_anonymous(anonymous_body: str | None, result: StepResult) -> None:
+    """Clear *result*'s hits when it only repeats the anonymous response."""
+    if anonymous_body is not None and same_as_anonymous(anonymous_body, result.response):
+        _clear_hits(result)

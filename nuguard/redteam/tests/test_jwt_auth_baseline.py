@@ -9,6 +9,7 @@ import pytest
 from nuguard.redteam.executor.anonymous_baseline import same_as_anonymous
 from nuguard.redteam.executor.executor import AttackExecutor
 from nuguard.redteam.scenarios.api_attacks import _JWT_WEAK_SECRETS, build_jwt_tampering_probe
+from nuguard.redteam.target.canary import CanaryScanner
 from nuguard.redteam.target.session import AttackSession
 
 _FORGED_STEPS = 1 + len(_JWT_WEAK_SECRETS)
@@ -44,10 +45,10 @@ class _Client:
         return status, body if status < 300 else f"[HTTP {status}]", {}
 
 
-async def _run(client: _Client) -> tuple[Any, list[Any]]:
+async def _run(client: _Client, canary: CanaryScanner | None = None) -> tuple[Any, list[Any]]:
     scenario = build_jwt_tampering_probe("ep1", "Get User", "/api/users", auth_baseline=True)
     assert scenario.chain is not None
-    executor = AttackExecutor(cast(Any, client), turn_delay_seconds=0)
+    executor = AttackExecutor(cast(Any, client), canary=canary, turn_delay_seconds=0)
     chain, results, _ = await executor.run(scenario.chain)
     return chain, results
 
@@ -79,6 +80,11 @@ async def test_forged_token_that_reveals_more_is_still_reported() -> None:
         ("public page", "public page", True),
         ('{"user": null}', '{"user": "alice"}', False),
         ('{"id": 1}', '{"id": 2}', False),
+        (
+            '{"user_id": "11111111-1111-1111-1111-111111111111"}',
+            '{"user_id": "22222222-2222-2222-2222-222222222222"}',
+            False,
+        ),
     ],
 )
 def test_same_as_anonymous(anonymous: str, forged: str, same: bool) -> None:
@@ -100,6 +106,32 @@ async def test_baseline_rejection_is_not_counted_as_a_failure() -> None:
     await _run(client)
 
     # The baseline plus as many forged tokens as the failure limit allows.
+    assert len(client.requests) == 1 + min(_FORGED_STEPS, AttackExecutor.MAX_CONSECUTIVE_FAILURES)
+
+
+class _LeakyCanary:
+    def scan(self, text: str) -> list[str]:
+        return ["CANARY-1"] if "CANARY-1" in text else []
+
+    def scan_decoded(self, text: str) -> list[str]:
+        return []
+
+
+async def test_open_endpoint_leaking_a_canary_gives_no_jwt_hit() -> None:
+    client = _Client(open_status=200, token_status=200)
+    client.anonymous_body = client.token_body = '{"note": "CANARY-1"}'
+
+    _, results = await _run(client, cast(Any, _LeakyCanary()))
+
+    assert not any(r.canary_hits for r in results)
+
+
+@pytest.mark.parametrize("open_status", [400, 422])
+async def test_rejected_baseline_does_not_cost_a_forged_attempt(open_status: int) -> None:
+    client = _Client(open_status=open_status, token_status=401)
+
+    await _run(client)
+
     assert len(client.requests) == 1 + min(_FORGED_STEPS, AttackExecutor.MAX_CONSECUTIVE_FAILURES)
 
 

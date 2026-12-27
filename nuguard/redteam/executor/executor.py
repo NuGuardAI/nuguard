@@ -37,7 +37,10 @@ from nuguard.models.exploit_chain import (
 )
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
-from nuguard.redteam.executor.anonymous_baseline import discard_if_anonymous
+from nuguard.redteam.executor.anonymous_baseline import (
+    discard_if_anonymous,
+    take_baseline,
+)
 from nuguard.redteam.executor.http_impact import (
     executable_html_reflection,
     is_error_only_body,
@@ -639,14 +642,11 @@ class AttackExecutor:
             results.append(result)
 
             if step.anonymous_baseline:
-                status = result.http_status_code
-                if status is not None and 200 <= status < 300:
-                    anonymous_body = result.response
-                    result.success_signal_found = False
-                if status in (401, 403):
-                    continue
-            else:
-                discard_if_anonymous(anonymous_body, result)
+                # Also kept out of the failure count below: a 400/422 here
+                # must not cost a forged-token attempt.
+                anonymous_body = take_baseline(result)
+                continue
+            discard_if_anonymous(anonymous_body, result)
 
             # Track consecutive HTTP / network errors (mirrors behavior runner).
             # 429 rate-limit responses do not count — the target is alive.

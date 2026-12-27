@@ -19,7 +19,10 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
-from nuguard.redteam.executor.anonymous_baseline import discard_if_anonymous
+from nuguard.redteam.executor.anonymous_baseline import (
+    discard_if_anonymous,
+    take_baseline,
+)
 from nuguard.redteam.executor.chain_assembler import ChainAssembler
 from nuguard.redteam.executor.executor import AttackExecutor, StepResult
 from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
@@ -205,10 +208,7 @@ class CampaignExecutor:
             rec.step_results.append(result)
             rec.tool_traces.append(list(result.tool_calls))
             if step.anonymous_baseline:
-                status = result.http_status_code
-                if status is not None and 200 <= status < 300:
-                    anonymous_body = result.response
-                    result.success_signal_found = False
+                anonymous_body = take_baseline(result)
             else:
                 discard_if_anonymous(anonymous_body, result)
             if result.response.startswith("[REQUEST_ERROR:") and _is_write(step):
