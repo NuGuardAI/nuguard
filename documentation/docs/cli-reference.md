@@ -22,6 +22,7 @@ Jump straight to a command. Grouped by what you're trying to do.
 | 📦 | [`nuguard sbom`](#nuguard-sbom) | Generate, validate, and export an AI-SBOM |
 | 🔍 | [`nuguard analyze`](#nuguard-analyze) | Static risk analysis from an AI-SBOM, no running app needed |
 | 🔁 | [`nuguard scan`](#nuguard-scan) | Unified pipeline: SBOM → analyze, with optional policy/redteam |
+| 🧾 | [`nuguard report`](#nuguard-report) | Combine the remediation advice of several JSON reports into one |
 
 **📜 Policy & Compliance**
 
@@ -913,6 +914,31 @@ target:
 ```
 
 > ⚠️ The captured session cookie is short-lived (apps commonly expire it within ~24h): there is no automatic refresh yet. When `nuguard target verify` receives HTTP 401 or 403 for the saved default cookie session, it prints a refresh hint; re-run `nuguard target discover-browser --write --yes`.
+
+</details>
+
+<details>
+<summary id="nuguard-report">🧾 <strong><code>nuguard report</code></strong>: one remediation report from several scans</summary>
+
+<br>
+
+`nuguard report remediation` reads the JSON reports written by `nuguard analyze`, `behavior` and `redteam` and lists every remediation action once, ordered by severity and then component. It only reads files: no scan is run and no LLM is called.
+
+```bash
+nuguard analyze  --sbom app.sbom.json --format json --output analysis.json
+nuguard behavior --config nuguard.yaml --format json --output behavior.json
+nuguard redteam  --config nuguard.yaml --format json --output redteam.json
+
+nuguard report remediation analysis.json behavior.json redteam.json -o remediation.md
+nuguard report remediation redteam.json --format json
+```
+
+| Flag | Short | Default | Description |
+|---|---|---|---|
+| `--output` | `-o` | stdout | File to write. It cannot be one of the input reports |
+| `--format` | `-f` | `markdown` | `markdown` or `json` |
+
+Identical changes to the same component are merged and keep the highest severity. Each finding's own fix text is kept, and a finding with no plan entry is still listed. Common credential formats are masked, but masking is not exhaustive. The report contains text generated from scan results, so review it before acting on it or passing it to a coding agent.
 
 </details>
 
