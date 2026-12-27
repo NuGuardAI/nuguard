@@ -2091,6 +2091,9 @@ class ScenarioGenerator:
                             path=path,
                             method=method,
                             request_body_schema=request_body_schema,
+                            # Only skip the JWT verdict when the bypass
+                            # scenario is there to report the missing auth.
+                            auth_baseline=ok["auth_bypass"],
                         )
                     )
 

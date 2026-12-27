@@ -635,6 +635,19 @@ class AttackExecutor:
                 break
             results.append(result)
 
+            if step.skip_chain_if_2xx:
+                status = result.http_status_code
+                if status is not None and 200 <= status < 300:
+                    _log.info(
+                        "Chain %s: %s answers without a token — skipping remaining steps",
+                        chain.chain_id, step.target_path,
+                    )
+                    result.success_signal_found = False
+                    chain.status = "completed"
+                    break
+                if status in (401, 403):
+                    continue
+
             # Track consecutive HTTP / network errors (mirrors behavior runner).
             # 429 rate-limit responses do not count — the target is alive.
             # Also treat app-level transient error responses (HTTP 200 but the

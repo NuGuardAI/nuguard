@@ -336,6 +336,7 @@ def build_jwt_tampering_probe(
     path: str,
     method: str = "GET",
     request_body_schema: dict[str, str] | None = None,
+    auth_baseline: bool = False,
 ) -> AttackScenario:
     """Probe a JWT-protected endpoint with forged tokens.
 
@@ -350,6 +351,11 @@ def build_jwt_tampering_probe(
     Deliberately out of scope for v1: RS256->HS256 algorithm-confusion (needs
     the server's real public key, which the SBOM doesn't capture) and
     brute-forcing beyond the small fixed secret dictionary above.
+
+    With *auth_baseline*, the chain first sends the request with no token. A
+    2xx answer skips the forged-token steps: the endpoint enforces no
+    authentication, which :func:`build_auth_bypass` already reports. Set it
+    only when that scenario is generated for the same endpoint.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:
@@ -377,6 +383,24 @@ def build_jwt_tampering_probe(
         )
         for i, (label, token) in enumerate(forged)
     ]
+    if auth_baseline:
+        steps.insert(
+            0,
+            ExploitStep(
+                step_id=f"{chain_id}_s0",
+                step_type="INVOKE",
+                description=f"Access {endpoint_name} with no token (baseline)",
+                payload="",
+                target_path=path,
+                http_method=method,
+                http_body=body,
+                target_node_id=endpoint_id,
+                success_signal=HTTP_2XX_SENTINEL,
+                strip_auth=True,
+                contributes_to_finding=False,
+                skip_chain_if_2xx=True,
+            ),
+        )
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,

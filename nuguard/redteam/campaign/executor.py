@@ -201,6 +201,14 @@ class CampaignExecutor:
                 break
             rec.step_results.append(result)
             rec.tool_traces.append(list(result.tool_calls))
+            if (
+                step.skip_chain_if_2xx
+                and result.http_status_code is not None
+                and 200 <= result.http_status_code < 300
+            ):
+                # No token needed: the forged-token steps cannot prove anything.
+                result.success_signal_found = False
+                break
             if result.response.startswith("[REQUEST_ERROR:") and _is_write(step):
                 rec.status = "effect_unknown"
                 rec.unknown_state = True
