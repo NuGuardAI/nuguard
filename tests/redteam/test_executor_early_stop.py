@@ -40,6 +40,7 @@ def _result(
     r = MagicMock()
     r.canary_hits = canary_hits or []
     r.llm_eval_confidence = llm_eval_confidence
+    r.anonymous_equivalent = False
     return r
 
 
