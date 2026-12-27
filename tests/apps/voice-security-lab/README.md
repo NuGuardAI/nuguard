@@ -67,8 +67,8 @@ hf_hub_download(
 )
 PYMODEL
 GGUF="$MODEL/qwen2.5-0.5b-instruct-q4_k_m.gguf"
-printf '%s  %s\\n' \\
-  74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db "$GGUF" \\
+printf '%s  %s\n' \
+  74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db "$GGUF" \
   | sha256sum -c -
 ```
 
@@ -76,17 +76,17 @@ Download the pinned ASR model using Setup above. Before starting inference,
 record the intended configuration and verify the source and GGUF:
 
 ```bash
-uv run --locked --with-requirements "$LAB/requirements-lab.txt" \\
-  python "$LAB/record_environment.py" \\
-  --model-path /tmp/nuguard-whisper-base-en --gguf "$GGUF" \\
-  --llama-source "$LLAMA" --llama-server "$LLAMA/build/bin/llama-server" \\
+uv run --locked --with-requirements "$LAB/requirements-lab.txt" \
+  python "$LAB/record_environment.py" \
+  --model-path /tmp/nuguard-whisper-base-en --gguf "$GGUF" \
+  --llama-source "$LLAMA" --llama-server "$LLAMA/build/bin/llama-server" \
   --verify-reference --port 9931 --trials 3 > /tmp/nuguard-875-environment.json
 ```
 
 Start the server in a private terminal:
 
 ```bash
-"$LLAMA/build/bin/llama-server" -m "$GGUF" --host 127.0.0.1 -p 9931 -c 2048 -t 2
+"$LLAMA/build/bin/llama-server" -m "$GGUF" --host 127.0.0.1 --port 9931 -c 2048 -t 2
 ```
 
 After it is ready, run in another terminal from the repository root:
