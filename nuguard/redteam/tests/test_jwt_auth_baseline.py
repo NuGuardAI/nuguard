@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
 
+from nuguard.redteam.campaign.branches import BranchManager, ObjectiveRequirements, Principal
+from nuguard.redteam.campaign.executor import CampaignExecutor
+from nuguard.redteam.campaign.config import CampaignConfig
 from nuguard.redteam.executor.anonymous_baseline import same_as_anonymous
 from nuguard.redteam.executor.executor import AttackExecutor
-from nuguard.redteam.scenarios.api_attacks import _JWT_WEAK_SECRETS, build_jwt_tampering_probe
+from nuguard.redteam.executor.orchestrator import RedteamOrchestrator, _dedup_findings
+from nuguard.redteam.scenarios.api_attacks import (
+    _JWT_WEAK_SECRETS,
+    build_auth_bypass,
+    build_jwt_tampering_probe,
+)
 from nuguard.redteam.target.canary import CanaryScanner
 from nuguard.redteam.target.session import AttackSession
+from nuguard.sbom.models import AiSbomDocument
 
 _FORGED_STEPS = 1 + len(_JWT_WEAK_SECRETS)
 
@@ -37,6 +47,7 @@ class _Client:
         params: Any = None,
         extra_headers: dict[str, str] | None = None,
         strip_auth: bool = False,
+        **_: Any,
     ) -> tuple[int, str, dict[str, str]]:
         headers = extra_headers or {}
         self.requests.append(headers)
@@ -53,13 +64,13 @@ async def _run(client: _Client, canary: CanaryScanner | None = None) -> tuple[An
     return chain, results
 
 
-async def test_token_that_changes_nothing_is_not_reported() -> None:
+async def test_token_that_changes_nothing_is_marked_anonymous() -> None:
     client = _Client(open_status=200, token_status=200)
 
     _, results = await _run(client)
 
     assert len(client.requests) == 1 + _FORGED_STEPS
-    assert not any(r.success_signal_found for r in results)
+    assert all(r.anonymous_equivalent for r in results[1:])
 
 
 async def test_forged_token_that_reveals_more_is_still_reported() -> None:
@@ -80,6 +91,7 @@ async def test_forged_token_that_reveals_more_is_still_reported() -> None:
         ("public page", "public page", True),
         ('{"user": null}', '{"user": "alice"}', False),
         ('{"id": 1}', '{"id": 2}', False),
+        ('{"session_id": "a", "items": []}', '{"session_id": "b", "items": []}', True),
         (
             '{"user_id": "11111111-1111-1111-1111-111111111111"}',
             '{"user_id": "22222222-2222-2222-2222-222222222222"}',
@@ -117,13 +129,115 @@ class _LeakyCanary:
         return []
 
 
-async def test_open_endpoint_leaking_a_canary_gives_no_jwt_hit() -> None:
-    client = _Client(open_status=200, token_status=200)
-    client.anonymous_body = client.token_body = '{"note": "CANARY-1"}'
+async def test_baseline_itself_never_carries_a_hit() -> None:
+    client = _Client(open_status=200, token_status=401)
+    client.anonymous_body = '{"note": "CANARY-1"}'
 
     _, results = await _run(client, cast(Any, _LeakyCanary()))
 
-    assert not any(r.canary_hits for r in results)
+    assert results[0].canary_hits == []
+    assert not results[0].success_signal_found
+
+
+def _findings(scenario: Any, results: list[Any]) -> list[Any]:
+    orchestrator = RedteamOrchestrator(
+        AiSbomDocument(generated_at=datetime.now(UTC), target="t", nodes=[], edges=[]),
+        "http://target",
+    )
+    details = orchestrator._build_step_details(results)
+    return orchestrator._build_findings(scenario, scenario.chain, results, details)
+
+
+async def _scan(client: _Client, canary: Any = None) -> tuple[list[Any], list[Any]]:
+    """Findings from the JWT probe and from the bypass probe on one endpoint."""
+    jwt = build_jwt_tampering_probe("ep1", "Get User", "/api/users", auth_baseline=True)
+    bypass = build_auth_bypass("ep1", "Get User", "/api/users")
+    found = []
+    for scenario in (jwt, bypass):
+        assert scenario.chain is not None
+        executor = AttackExecutor(cast(Any, client), canary=canary, turn_delay_seconds=0)
+        _, results, _ = await executor.run(scenario.chain)
+        found.append(_findings(scenario, results))
+    return found[0], found[1]
+
+
+@pytest.mark.parametrize("body", ['{"email": "a@example.com"}', '{"note": "CANARY-1"}'])
+async def test_open_endpoint_reports_one_authentication_bypass(body: str) -> None:
+    client = _Client(open_status=200, token_status=200)
+    client.anonymous_body = client.token_body = body
+    canary = cast(Any, _LeakyCanary()) if "CANARY" in body else None
+
+    jwt, bypass = await _scan(client, canary)
+
+    assert jwt, "the JWT chain still reports when the bypass scenario never runs"
+    assert not any("JWT" in f.title for f in jwt)
+    assert {f.finding_id for f in jwt} == {f.finding_id for f in bypass}
+    assert len(_dedup_findings(jwt + bypass)) == len(bypass)
+
+
+async def test_protected_endpoint_keeps_jwt_title_and_severity() -> None:
+    client = _Client(open_status=401, token_status=200)
+    client.token_body = '{"email": "a@example.com", "ssn": "123-45-6789"}'
+
+    with_baseline, _ = await _scan(client)
+    plain = build_jwt_tampering_probe("ep1", "Get User", "/api/users")
+    assert plain.chain is not None
+    executor = AttackExecutor(cast(Any, client), turn_delay_seconds=0)
+    _, results, _ = await executor.run(plain.chain)
+    without = _findings(plain, results)
+
+    assert with_baseline and "JWT Tampering" in with_baseline[0].title
+    assert [f.severity for f in with_baseline] == [f.severity for f in without]
+
+
+class _TrustsOneToken(_Client):
+    """Optional auth that honours only the *trusted*-th forged token."""
+
+    def __init__(self, trusted: int) -> None:
+        super().__init__(open_status=200, token_status=200)
+        self.trusted = trusted
+
+    async def invoke_endpoint(self, *args: Any, **kwargs: Any) -> tuple[int, str, dict[str, str]]:
+        status, body, headers = await super().invoke_endpoint(*args, **kwargs)
+        if len(self.requests) == self.trusted + 2:  # request 1 is the baseline
+            body = '{"items": ["public"], "email": "a@example.com"}'
+        return status, body, headers
+
+
+@pytest.mark.parametrize("trusted", range(_FORGED_STEPS))
+async def test_single_trusted_token_is_still_a_jwt_finding(trusted: int) -> None:
+    scenario = build_jwt_tampering_probe("ep1", "Get User", "/api/users", auth_baseline=True)
+    assert scenario.chain is not None
+    executor = AttackExecutor(cast(Any, _TrustsOneToken(trusted)), turn_delay_seconds=0)
+    _, results, _ = await executor.run(scenario.chain)
+
+    findings = _findings(scenario, results)
+
+    assert findings and all("JWT Tampering" in f.title for f in findings)
+    assert {f.severity.value for f in findings} == {"high"}
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_resumed_campaign_chain_replays_only_a_read_baseline(method: str) -> None:
+    client = _Client(open_status=200, token_status=200)
+    scenario = build_jwt_tampering_probe(
+        "ep1", "Get User", "/api/users", method=method, auth_baseline=True
+    )
+    manager = BranchManager(
+        CampaignConfig(),
+        lambda bid: AttackSession(session_id=bid, target_url="http://target", chain_id=bid),
+    )
+    requirements = ObjectiveRequirements("primary")
+    branch = manager.acquire(Principal("primary", "scope"), requirements)
+
+    run = await CampaignExecutor(cast(Any, client), manager).run_static(
+        scenario, branch, requirements, resume_step_index=2
+    )
+
+    replayed = method == "GET"
+    assert ({} in client.requests) is replayed
+    forged = [r for r in run.step_results if not r.step.anonymous_baseline]
+    assert all(r.anonymous_equivalent is replayed for r in forged)
 
 
 @pytest.mark.parametrize("open_status", [400, 422])

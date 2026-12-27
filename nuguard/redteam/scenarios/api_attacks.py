@@ -353,11 +353,9 @@ def build_jwt_tampering_probe(
     brute-forcing beyond the small fixed secret dictionary above.
 
     With *auth_baseline*, the chain first sends the request with no token. A
-    forged token that gets the same response as that anonymous request is not
-    reported: anonymous access is :func:`build_auth_bypass`'s finding. A
-    different response still is, so optional-auth endpoints that trust forged
-    claims are caught. Set it only when the bypass scenario is generated for
-    the same endpoint.
+    forged token that gets the same response is reported as an authentication
+    bypass rather than as JWT tampering. A different response is still a JWT
+    finding, so optional-auth endpoints that trust forged claims are caught.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:

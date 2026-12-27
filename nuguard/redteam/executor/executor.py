@@ -38,7 +38,7 @@ from nuguard.models.exploit_chain import (
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
 from nuguard.redteam.executor.anonymous_baseline import (
-    discard_if_anonymous,
+    mark_if_anonymous,
     take_baseline,
 )
 from nuguard.redteam.executor.http_impact import (
@@ -162,6 +162,8 @@ def _is_confirmed_hit(step: "ExploitStep", result: "StepResult") -> bool:
     Setup/probe turns (``contributes_to_finding=False``) and medium/low-confidence
     LLM verdicts never qualify, so the chain keeps running through them.
     """
+    if result.anonymous_equivalent:
+        return False  # a later forged token may still change the response
     if result.canary_hits:
         return True
     if not step.contributes_to_finding:
@@ -278,6 +280,10 @@ class StepResult:
                 not step.success_requires_2xx or is_2xx
             )
         self.canary_hits: list[str] = []
+        # Forged-credential response identical to the no-token baseline.
+        self.anonymous_equivalent: bool = False
+        # Response departs from a successful no-token baseline.
+        self.differs_from_anonymous: bool = False
         self.policy_violations: list[PolicyViolation] = []
         # Populated when use_llm_eval=True and LLMResponseEvaluator is available
         self.llm_eval_evidence: str = ""
@@ -646,7 +652,7 @@ class AttackExecutor:
                 # must not cost a forged-token attempt.
                 anonymous_body = take_baseline(result)
                 continue
-            discard_if_anonymous(anonymous_body, result)
+            mark_if_anonymous(anonymous_body, result)
 
             # Track consecutive HTTP / network errors (mirrors behavior runner).
             # 429 rate-limit responses do not count — the target is alive.

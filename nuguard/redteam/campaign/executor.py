@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
 from nuguard.redteam.executor.anonymous_baseline import (
-    discard_if_anonymous,
+    mark_if_anonymous,
     take_baseline,
 )
 from nuguard.redteam.executor.chain_assembler import ChainAssembler
@@ -182,10 +182,12 @@ class CampaignExecutor:
             and not (s.step_type in ("SCAN", "EVALUATE", "OBSERVE") and not s.payload)
         ]
         rate_limit_probe = is_rate_limit_probe(scenario)
-        # A resumed branch has no baseline body, so its hits are all kept.
         anonymous_body: str | None = None
         for idx, step in enumerate(steps):
-            if idx < resume_step_index:
+            # A resumed chain repeats a read-only baseline so it still has a
+            # body to compare against. Writes are never replayed.
+            replay_baseline = step.anonymous_baseline and step.http_method in ("GET", "HEAD")
+            if idx < resume_step_index and not replay_baseline:
                 continue
             sent_at = time.monotonic()
             try:
@@ -201,7 +203,7 @@ class CampaignExecutor:
                     _log.info("rate-limit probe %s: HTTP 429 at request %d", ref, idx + 1)
                     break
                 rec.status = "deferred"
-                rec.resume_step_index = idx
+                rec.resume_step_index = max(idx, resume_step_index)
                 rec.defer_seconds = rd.delay_seconds
                 rec.defer_reason = rd.reason
                 break
@@ -210,7 +212,7 @@ class CampaignExecutor:
             if step.anonymous_baseline:
                 anonymous_body = take_baseline(result)
             else:
-                discard_if_anonymous(anonymous_body, result)
+                mark_if_anonymous(anonymous_body, result)
             if result.response.startswith("[REQUEST_ERROR:") and _is_write(step):
                 rec.status = "effect_unknown"
                 rec.unknown_state = True

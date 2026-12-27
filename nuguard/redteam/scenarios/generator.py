@@ -2091,9 +2091,7 @@ class ScenarioGenerator:
                             path=path,
                             method=method,
                             request_body_schema=request_body_schema,
-                            # Only drop anonymous-equivalent JWT hits when the
-                            # bypass scenario is there to report them.
-                            auth_baseline=ok["auth_bypass"],
+                            auth_baseline=True,
                         )
                     )
 
