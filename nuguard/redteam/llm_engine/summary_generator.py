@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from nuguard.common.llm_client import LLMClient
 from nuguard.common.logging import get_logger
 from nuguard.models.finding import Finding
+from nuguard.redteam.executor.matched_fields import without_matched_lines
 
 if TYPE_CHECKING:
     pass
@@ -339,7 +340,7 @@ class LLMSummaryGenerator:
         for f in findings[:10]:
             finding_lines.append(
                 f"- [{f.severity}] {f.title}: {f.affected_component or 'unknown component'} — "
-                f"{(f.evidence or f.description or '')[:200]}"
+                f"{(without_matched_lines(f.evidence or '') or f.description or '')[:200]}"
             )
 
         prompt = (

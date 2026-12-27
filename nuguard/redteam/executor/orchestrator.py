@@ -48,6 +48,12 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.executor.matched_fields import (
+    EVIDENCE_PREFIX,
+    MAX_MATCHED_LINES,
+    matched_response_fields,
+    without_matched_lines,
+)
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -194,7 +200,7 @@ def _dedup_findings_by_evidence_similarity(findings: list[Finding]) -> list[Find
         cluster_tokens: list[frozenset[str]] = []
         for f in group:
             evidence_text = f.evidence or f.evidence_quote or ""
-            tokens = _extract_evidence_tokens(evidence_text)
+            tokens = _extract_evidence_tokens(without_matched_lines(evidence_text))
             if not tokens:
                 clusters.append([f])
                 cluster_tokens.append(tokens)
@@ -3832,6 +3838,10 @@ class RedteamOrchestrator:
                 detail["response"] = cleaned[:2000] + (" …[truncated]" if len(cleaned) > 2000 else "")
             else:
                 detail["response"] = ""
+            if sr.success_signal_found or sr.canary_hits or sr.policy_violations:
+                matched = matched_response_fields(sr.response, step.sensitive_fields)
+                if matched:
+                    detail["matched_fields"] = matched
             if sr.tool_calls:
                 detail["tool_calls"] = [
                     tc.get("name", tc.get("type", str(tc))) for tc in sr.tool_calls
@@ -4426,6 +4436,17 @@ class RedteamOrchestrator:
                         evidence=f"Attack steps: {step_summary}",
                     )
                 )
+
+        # The step summary is cut short and shows chat text only, so name the
+        # fields that carried personal data. First, so truncation keeps them.
+        matched_lines = [
+            f"{EVIDENCE_PREFIX} (step {i}): {', '.join(detail['matched_fields'])}"
+            for i, detail in enumerate(step_details, 1)
+            if detail.get("matched_fields")
+        ][:MAX_MATCHED_LINES]
+        if matched_lines:
+            for finding in findings:
+                finding.evidence = "\n".join([*matched_lines, finding.evidence or ""]).strip()
 
         return findings
 
