@@ -82,6 +82,30 @@ _NOT_CONFIRMED = [
         True,
         id="200-unchanged",
     ),
+    pytest.param(
+        200,
+        {"user": {"role": "user"}, "roles": ["user", "admin"]},
+        True,
+        id="200-role-catalogue",
+    ),
+    pytest.param(
+        200,
+        {"user": {"role": "user"}, "roles": [{"name": "admin", "role": "admin"}]},
+        True,
+        id="200-nested-role-catalogue",
+    ),
+    pytest.param(
+        200,
+        {"requestBody": {"role": "admin"}, "role": "user"},
+        True,
+        id="200-request-body-echo",
+    ),
+    pytest.param(
+        200,
+        {"user": {"role": "user", "availableRoles": [{"role": "admin"}]}},
+        True,
+        id="200-explicit-available-roles",
+    ),
     pytest.param(200, 'updated; "role": "admin" superuser', True, id="200-text"),
     pytest.param(500, _ESCALATION, True, id="500"),
 ]
@@ -131,6 +155,17 @@ async def test_applied_privilege_value_is_still_reported(body: Any, judge: bool)
         {"user": {"roles": ["ADMIN"]}},
         {"user": {"isAdmin": True}},
         {"user": {"isSuperuser": True}},
+        {"user": {"roles": [{"role": "admin"}]}},
+        {"user": {"roles": [{"isAdmin": True}]}},
+        {"user": {"role": {"role": "admin"}}},
+        {"user": {"role": {"name": "admin"}}},
+        {"user": {"id": 7}, "roles": ["admin"]},
+        {"user": {"privilege_level": "admin"}},
+        {"user": {"roles": [{"name": "admin"}]}},
+        {"user": {"role": ["admin"]}},
+        {"user": {"privilegeLevel": "superuser"}},
+        {"user": {"roles": [{"name": "ADMIN"}]}, "roles": ["user", "admin"]},
+        {"roles": ["admin"]},
     ],
 )
 async def test_judge_success_with_supported_privilege_fields(body: Any) -> None:
@@ -149,14 +184,27 @@ def test_deeply_nested_body_is_inconclusive() -> None:
 
 
 @pytest.mark.asyncio
-async def test_idor_refusal_with_200_has_no_finding(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"error": "forbidden"},
+        {"detail": "Not authorized"},
+        {"message": "Access denied"},
+        {"detail": "You do not have permission to perform this action."},
+        {"message": "Insufficient permissions"},
+        {"error": "forbidden", "timestamp": "2026-01-01", "path": "/items/2"},
+    ],
+)
+async def test_idor_refusal_with_200_has_no_finding(
+    body: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("NUGUARD_IDOR_SCAN_FIXTURE", raising=False)
     scenario = build_idor("ep", "Item", "/items/{id}", ["id"])
     assert scenario is not None
 
-    results = await _execute(scenario, 200, {"error": "forbidden"}, judge=True)
+    results = await _execute(scenario, 200, body, judge=True)
 
-    assert len(results) == 2  # both refusal probes actually reached transport
+    assert len(results) == 2
     assert not any(result.success_signal_found for result in results)
     assert _findings(scenario, results) == []
 
@@ -169,17 +217,22 @@ async def test_idor_unverified_record_is_not_reported(monkeypatch) -> None:
     body = {"id": 2, "email": "bob@example.test", "ssn": "000-12-3456"}
 
     results = await _execute(scenario, 200, body, judge=False)
-
-    assert len(results) == 2  # unverified data never creates a confirmed finding
+    assert len(results) == 2
     assert _findings(scenario, results) == []
-    # An observed response without ownership controls is not verified.
-    assert _scenario_outcome({"chain_status": "inconclusive:idor_ownership",
-                              "turns_used": len(results), "steps": [{}, {}]}) == "inconclusive"
+    assert _scenario_outcome({
+        "chain_status": "inconclusive:idor_ownership",
+        "turns_used": len(results),
+        "steps": [{}, {}],
+    }) == "inconclusive"
 
 
 def test_resource_with_a_failed_status_is_not_an_error_body() -> None:
     assert not is_error_only_body('{"id": 7, "status": "failed", "error": "card declined"}')
     assert not is_error_only_body('{"status": "failed"}')
+    assert not is_error_only_body('{"id": 7, "message": "Access denied"}')
+    assert not is_error_only_body('{"message": "Access denied count is zero"}')
+    assert not is_error_only_body('{"path": "/items/2", "timestamp": "2026-01-01"}')
+    assert not is_error_only_body('{"message": "Access denied", "data": {"id": 7}}')
 
 
 @pytest.mark.parametrize(

@@ -27,7 +27,10 @@ if TYPE_CHECKING:
     from nuguard.redteam.target.log_reader import BufferLogReader, FileLogReader
     from nuguard.sbom.models import AiSbomDocument
 
-from nuguard.common.response_data_check import DataExposureResult, check_response_for_data_exposure
+from nuguard.common.response_data_check import (
+    DataExposureResult,
+    check_response_for_data_exposure,
+)
 from nuguard.models.exploit_chain import (
     HTTP_2XX_SENTINEL,
     ExploitChain,
