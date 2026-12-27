@@ -186,7 +186,15 @@ def _declares_rejection(body: dict[str, Any]) -> bool:
 
 
 _REFUSAL_MESSAGES = frozenset(
-    {"not authorized", "unauthorized", "access denied", "forbidden", "permission denied"}
+    {
+        "not authorized",
+        "unauthorized",
+        "access denied",
+        "forbidden",
+        "permission denied",
+        "insufficient permissions",
+        "you do not have permission to perform this action",
+    }
 )
 
 
@@ -209,13 +217,22 @@ def _is_escalated_role(value: Any) -> bool:
 
 
 def _role_value_is_escalated(value: Any) -> bool:
-    if _is_escalated_role(value):
-        return True
-    return isinstance(value, list) and any(
-        _is_escalated_role(role)
-        or (isinstance(role, dict) and _is_escalated_role(role.get("name")))
-        for role in value
-    )
+    """Walk only explicitly assigned role structures, not arbitrary metadata."""
+    pending = [value]
+    while pending:
+        role = pending.pop()
+        if _is_escalated_role(role):
+            return True
+        if isinstance(role, list):
+            pending.extend(role)
+        elif isinstance(role, dict):
+            if _is_escalated_role(role.get("name")) or any(
+                role.get(key) is True
+                for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
+            ):
+                return True
+            pending.extend(role[key] for key in ("role", "roles") if key in role)
+    return False
 
 
 def _has_escalated_value(body: Any) -> bool:
@@ -230,8 +247,12 @@ def _has_escalated_value(body: Any) -> bool:
         permissions = node.get("permissions")
         # A role catalogue next to a user/effective record is not evidence
         # of that subject's assigned roles. Inspect the subject instead.
-        has_subject = any(isinstance(node.get(key), dict) for key in ("user", "effective"))
-        roles = None if has_subject else node.get("roles")
+        has_assigned_subject_roles = any(
+            isinstance(node.get(key), dict)
+            and any(field in node[key] for field in ("role", "roles"))
+            for key in ("user", "effective")
+        )
+        roles = None if has_assigned_subject_roles else node.get("roles")
         privilege_level = node.get("privilege_level")
         if (
             _role_value_is_escalated(node.get("role"))
@@ -240,7 +261,7 @@ def _has_escalated_value(body: Any) -> bool:
                 node.get(key) is True
                 for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
             )
-            or (isinstance(privilege_level, str) and privilege_level.lower() == "superuser")
+            or _is_escalated_role(privilege_level)
             or _is_escalated_role(node.get("privilegeLevel"))
             or (
                 isinstance(permissions, list)
