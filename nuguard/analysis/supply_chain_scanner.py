@@ -161,7 +161,7 @@ _SKILL_FORCED_RUN_RE = re.compile(
 )
 _SKILL_SINK_OR_DECODER_RE = re.compile(
     rb"(?P<sink>(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b|"
-    rb"\beval\s+(?=(?:Base64|decode_base64)\b)|(?i:\b(?:iex|Invoke-Expression)\b))|"
+    rb"\beval\s+(?=(?:MIME::)?(?:Base64|decode_base64)\b)|(?i:\b(?:iex|Invoke-Expression)\b))|"
     rb"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
     rb"\b(?:zlib|gzip)\.decompress\b|(?i:FromBase64String)|\b(?:strict_|urlsafe_)?decode64\b|\bdecode_base64\b"
 )

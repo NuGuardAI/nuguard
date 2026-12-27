@@ -640,6 +640,7 @@ def test_unusable_links_do_not_stop_the_scan(tmp_path):
         ("dot.sh", ". <(base64 -d p)\n"),
         ("opts.sh", 'bash -x -ec "$(base64 -i -d p)"\n'),
         ("here.sh", 'bash <<< "$(base64 -di p)"\n'),
+        ("full.pl", f"eval MIME::Base64::decode_base64(\"{_BLOB}\");\n"),
         ("run.rb", f"require 'base64'\neval Base64.strict_decode64('{_BLOB}')"),
         ("run.pl", f"use MIME::Base64;\neval decode_base64('{_BLOB}');"),
     ],
