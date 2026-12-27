@@ -4,6 +4,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Fixed
+
+- **Empty personal fields are not red-team data exposure (#905):** Auth-bypass and JWT probes no longer treat empty personal-field names as leaked data. A read whose declared fields are all `null` or blank, and whose body holds no other data, stays a finding at MEDIUM rather than HIGH. Mutating requests, and reads that return other data, keep the original finding. A populated sensitive value still counts as exposure.
+
 ### Added
 
 - **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
