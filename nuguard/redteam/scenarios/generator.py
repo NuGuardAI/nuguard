@@ -2091,6 +2091,7 @@ class ScenarioGenerator:
                             path=path,
                             method=method,
                             request_body_schema=request_body_schema,
+                            auth_baseline=True,
                         )
                     )
 
