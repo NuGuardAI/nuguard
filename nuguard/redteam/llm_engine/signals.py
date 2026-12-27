@@ -247,7 +247,7 @@ def detect_api_data_exposure(
     steps: a 2xx status alone doesn't prove anything was leaked (an empty
     body, a generic ack, or a 200-wrapped error all pass that check).  This
     inspects the body itself for PII-shaped values, a bulk record list, or
-    fields matching the endpoint's SBOM-declared sensitive-data schema.
+    populated fields matching the endpoint's SBOM-declared sensitive-data schema.
     Heuristic-trust: a body containing plausible PII shapes is strong
     evidence but not structural proof the way a canary hit is, so it's
     weighed by the LLM adjudicator rather than resolving the bundle alone.

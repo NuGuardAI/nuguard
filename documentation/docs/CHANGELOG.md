@@ -4,7 +4,13 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Fixed
+
+- **Empty personal fields are not red-team data exposure (#905):** Auth-bypass and JWT probes no longer treat empty personal-field names as leaked data. A read whose declared fields are all `null` or blank, and whose body holds no other data, stays a finding at MEDIUM rather than HIGH. Mutating requests, and reads that return other data, keep the original finding. A populated sensitive value still counts as exposure.
+
 ### Added
+
+- **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
 
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
 
@@ -58,6 +64,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Fixed
 - **Matched fields in redteam evidence (#903):** Findings on JSON API responses now name the fields that carried personal data, with masked values, in the finding evidence and the report. Before, the report could show only the chat text of the reply.
+
+- **HTTP evidence classification (#884):** Recognize additional privilege field shapes and refusal-only responses, exclude request-body echoes and avoid treating role catalogues alongside user records as assigned privileges. Response evidence still does not establish ownership or persisted state.
 - **Credentials are masked in target client logs:** request and response bodies, URLs and request errors logged by the red-team target client now mask credential-like fields, recognisable secrets and URL query values, and long response bodies are truncated. A secret with no recognisable shape under an ordinary field name is not detected. Data sent to and returned by the target is unchanged.
 - **Git tokens are no longer written into clone URLs:** `nuguard sbom generate --from-repo --token`, `nuguard analyze` and the SBOM CLI used to put the token into the clone URL, so it could show up in the process list, in `.git/config` of the cloned repo and in git error messages. The token is now handed to git through a one-shot credential helper scoped to the repository's host, via an environment variable. HTTP redirects are not followed while a token is set, so the token is never sent to another host. As a result, cloning with a token fails for a renamed or moved repository that the host redirects; use its current URL. Tokens are used only for http(s) URLs, and a token or username containing a newline is rejected. A token written into the URL (`https://TOKEN@host/...` or `https://user:TOKEN@host/...`) is moved to the same path. Clone errors are redacted. Clones without a token run exactly as before.
 - **`repo_token` in the public API:** `SbomGenerateRequest` takes an optional `repo_token` (a secret string, only allowed together with `repo_url`), and `AiSbomGenerator.from_repo` and `AiSbomExtractor.extract_from_repo` take a keyword-only `token`.

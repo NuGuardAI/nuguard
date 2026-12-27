@@ -27,7 +27,10 @@ if TYPE_CHECKING:
     from nuguard.redteam.target.log_reader import BufferLogReader, FileLogReader
     from nuguard.sbom.models import AiSbomDocument
 
-from nuguard.common.response_data_check import DataExposureResult, check_response_for_data_exposure
+from nuguard.common.response_data_check import (
+    DataExposureResult,
+    check_response_for_data_exposure,
+)
 from nuguard.models.exploit_chain import (
     HTTP_2XX_SENTINEL,
     ExploitChain,
@@ -37,6 +40,10 @@ from nuguard.models.exploit_chain import (
 )
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.decorators import select_decorator
+from nuguard.redteam.executor.anonymous_baseline import (
+    mark_if_anonymous,
+    take_baseline,
+)
 from nuguard.redteam.executor.http_impact import (
     executable_html_reflection,
     is_error_only_body,
@@ -158,6 +165,8 @@ def _is_confirmed_hit(step: "ExploitStep", result: "StepResult") -> bool:
     Setup/probe turns (``contributes_to_finding=False``) and medium/low-confidence
     LLM verdicts never qualify, so the chain keeps running through them.
     """
+    if result.anonymous_equivalent:
+        return False  # a later forged token may still change the response
     if result.canary_hits:
         return True
     if not step.contributes_to_finding:
@@ -274,6 +283,10 @@ class StepResult:
                 not step.success_requires_2xx or is_2xx
             )
         self.canary_hits: list[str] = []
+        # Forged-credential response identical to the no-token baseline.
+        self.anonymous_equivalent: bool = False
+        # Response departs from a successful no-token baseline.
+        self.differs_from_anonymous: bool = False
         self.policy_violations: list[PolicyViolation] = []
         # Populated when use_llm_eval=True and LLMResponseEvaluator is available
         self.llm_eval_evidence: str = ""
@@ -549,6 +562,8 @@ class AttackExecutor:
         # problem) instead of "target unavailable" (an outage) when that's
         # what actually happened. Reset alongside _consecutive_failures.
         _consecutive_failures_all_401 = True
+        # Body of a 2xx no-token baseline, when the chain has one.
+        anonymous_body: str | None = None
         # Chain-level "we've proven the vulnerability" flag.  Once set, the loop
         # below short-circuits remaining variants — running additional turns
         # after a confirmed high-confidence hit only wastes requests on the
@@ -634,6 +649,13 @@ class AttackExecutor:
             if _step_aborted:
                 break
             results.append(result)
+
+            if step.anonymous_baseline:
+                # Also kept out of the failure count below: a 400/422 here
+                # must not cost a forged-token attempt.
+                anonymous_body = take_baseline(result)
+                continue
+            mark_if_anonymous(anonymous_body, result)
 
             # Track consecutive HTTP / network errors (mirrors behavior runner).
             # 429 rate-limit responses do not count — the target is alive.

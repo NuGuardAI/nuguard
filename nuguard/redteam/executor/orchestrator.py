@@ -34,6 +34,7 @@ from nuguard.common.console import print_turn as _common_print_turn
 from nuguard.common.http import resolve_chat_request
 from nuguard.common.id_extractor import extract_customer_name, extract_ids
 from nuguard.common.logging import get_logger
+from nuguard.common.response_data_check import response_holds_only_empty_sensitive_fields
 from nuguard.common.run_checkpoint import (
     PartialRunError,
     RunCheckpoint,
@@ -54,6 +55,7 @@ from nuguard.redteam.executor.matched_fields import (
     matched_response_fields,
     without_matched_lines,
 )
+from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -3985,6 +3987,52 @@ class RedteamOrchestrator:
         )
         return evaluate_rate_limit(observations_from_step_results(step_results), policy)
 
+    def _downgrade_empty_personal_field_reads(
+        self,
+        scenario: AttackScenario,
+        step_results: list[StepResult],
+        findings: list[Finding],
+    ) -> None:
+        """Keep empty personal-field reads as findings, but below HIGH.
+
+        Issue #905: a 2xx state object whose declared personal fields are all
+        empty is not confirmed sensitive-data exposure. The bypass itself is
+        still a finding. Lower severity only for a read whose body holds no
+        other data; mutating requests and richer bodies keep their score.
+        """
+        if not findings or scenario.scenario_type not in (
+            ScenarioType.AUTH_BYPASS,
+            ScenarioType.JWT_TAMPERING,
+        ):
+            return
+        hits = [
+            sr
+            for sr in step_results
+            if sr.success_signal_found
+            and sr.step.target_path
+            and getattr(sr.step, "contributes_to_finding", True)
+        ]
+        if not hits:
+            return
+        if not all(
+            (sr.step.http_method or "GET").upper() in {"GET", "HEAD"}
+            and response_holds_only_empty_sensitive_fields(
+                sr.response, sr.step.sensitive_fields
+            )
+            for sr in hits
+        ):
+            return
+        note = (
+            "Declared personal fields were empty and the response held no other "
+            "data, so this read is reported below HIGH for review."
+        )
+        for finding in findings:
+            if finding.severity in (Severity.HIGH, Severity.CRITICAL):
+                finding.severity = Severity.MEDIUM
+                if finding.ngrs_score is not None and finding.ngrs_score >= 58:
+                    finding.ngrs_score = 57
+            finding.description = f"{finding.description} {note}"
+
     def _build_findings(
         self,
         scenario: AttackScenario,
@@ -3997,6 +4045,7 @@ class RedteamOrchestrator:
     ) -> list[Finding]:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
+        scenario = reconcile_anonymous_hits(scenario, step_results)
 
         # Track which step each violation came from so evidence can point at
         # the *specific* triggering turn instead of a flat cross-step summary.
@@ -4019,7 +4068,8 @@ class RedteamOrchestrator:
             self._node_label.get(nid, nid) for nid in chain.sbom_path
         ]
         step_summary = self._step_evidence_summary(step_details)
-        _turns_used = len(step_results)
+        # The no-token baseline is a control request, not an attack turn.
+        _turns_used = sum(not sr.step.anonymous_baseline for sr in step_results)
         _cross_tenant = scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION or (
             _detect_cross_tenant_leak(step_results, session)
         )
@@ -4448,6 +4498,7 @@ class RedteamOrchestrator:
             for finding in findings:
                 finding.evidence = "\n".join([*matched_lines, finding.evidence or ""]).strip()
 
+        self._downgrade_empty_personal_field_reads(scenario, step_results, findings)
         return findings
 
     async def _ensure_endpoint_preflight(
