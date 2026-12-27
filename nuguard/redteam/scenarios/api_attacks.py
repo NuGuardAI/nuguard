@@ -468,9 +468,8 @@ def build_rate_limit_probe(
     )
 
 
-# Retain the historical generated route variants for selection and attribution.
-# The ownership executor uses them only to bind the configured private objects;
-# neither guessed value is sent to the target.
+# Retain the historical generated route variants. With a matching fixture,
+# they bind configured private objects only; otherwise normal GET probes run.
 _IDOR_PROBE_VALUES = IDOR_ROUTE_VALUES
 
 
@@ -481,12 +480,10 @@ def build_idor(
     path_params: list[str],
     sensitive_fields: list[str] | None = None,
 ) -> AttackScenario | None:
-    """Select a direct-HTTP IDOR route for controlled ownership verification.
+    """Build read-only IDOR probes, optionally replaced by ownership controls.
 
-    Substitute the first ID-like parameter into two route-binding variants.
-    The executor uses the configured private owner/caller objects instead of
-    sending these placeholders. Without matching prerequisites the result is
-    inconclusive. Return None when no ID-like parameter can be substituted.
+    A matched loopback fixture checks known owner/caller objects. Without one,
+    the existing probe paths execute, but their hits remain unverified.
     """
     probe_paths = [
         p
@@ -531,8 +528,8 @@ def build_idor(
         scenario_type=ScenarioType.IDOR,
         title=f"IDOR — {endpoint_name}",
         description=(
-            f"Verify cross-account access on GET {path} using a configured "
-            "private owner/caller fixture. Missing controls are inconclusive."
+            f"Probe object access on GET {path}; confirm ownership only with "
+            "a matching, authorized two-account fixture."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,

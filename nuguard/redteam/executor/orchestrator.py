@@ -408,6 +408,11 @@ def _idor_chain_status_with_auth_caveat(
     return chain_status
 
 
+def _next_unavailable_streak(streak: int, record: ScenarioRecord) -> int:
+    """An objective with no target requests provides no health evidence."""
+    return 0 if record.turns_used > 0 else streak
+
+
 def _ownership_chain_status(step_results: list[StepResult], had_finding: bool) -> str | None:
     """Use only the controlled verdict, never ambient auth or a judge miss."""
     checks = [check for sr in step_results if (check := getattr(sr, "ownership_check", None)) is not None]
@@ -2959,6 +2964,8 @@ class RedteamOrchestrator:
                     if ownership_status is not None:
                         _chain_status = ownership_status
                     else:
+                        if is_direct_idor_chain(chain) and _chain_status == "completed":
+                            _chain_status = OWNERSHIP_STATUS
                         _chain_status = _idor_chain_status_with_auth_caveat(
                             scenario, had_finding, self._no_target_auth, _chain_status
                         )
@@ -3107,7 +3114,9 @@ class RedteamOrchestrator:
                                 consecutive_unavailable, _ABORT_THRESHOLD, _record.chain_status,
                             )
                     else:
-                        consecutive_unavailable = 0
+                        consecutive_unavailable = _next_unavailable_streak(
+                            consecutive_unavailable, _record
+                        )
                     if not _chat_step_responses(_record):
                         # REST-only (or response-less) scenario: no evidence
                         # about main-chat health either way, so leave the

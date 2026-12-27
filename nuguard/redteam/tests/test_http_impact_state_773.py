@@ -156,6 +156,7 @@ async def test_idor_refusal_with_200_has_no_finding(monkeypatch) -> None:
 
     results = await _execute(scenario, 200, {"error": "forbidden"}, judge=True)
 
+    assert len(results) == 2  # both refusal probes actually reached transport
     assert not any(result.success_signal_found for result in results)
     assert _findings(scenario, results) == []
 
@@ -169,8 +170,11 @@ async def test_idor_unverified_record_is_not_reported(monkeypatch) -> None:
 
     results = await _execute(scenario, 200, body, judge=False)
 
+    assert len(results) == 2  # unverified data never creates a confirmed finding
     assert _findings(scenario, results) == []
-    assert results[0].impact_inconclusive
+    # An observed response without ownership controls is not verified.
+    assert _scenario_outcome({"chain_status": "inconclusive:idor_ownership",
+                              "turns_used": len(results), "steps": [{}, {}]}) == "inconclusive"
 
 
 def test_resource_with_a_failed_status_is_not_an_error_body() -> None:

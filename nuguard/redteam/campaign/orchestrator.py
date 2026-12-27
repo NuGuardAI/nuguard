@@ -43,6 +43,7 @@ from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
 from nuguard.redteam.idor_ownership_scan import (
     MAX_OWNERSHIP_REQUESTS,
     OWNERSHIP_STATUS,
+    has_matching_scan_fixture,
     inconclusive_ownership,
     is_direct_idor_chain,
     run_scan_ownership_check,
@@ -176,7 +177,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
             identity_boundary=boundary,
             target=",".join(sorted(scenario.target_node_ids)),
             est_requests=(
-                MAX_OWNERSHIP_REQUESTS if is_direct_idor_chain(chain) else
+                MAX_OWNERSHIP_REQUESTS if (
+                    chain is not None and is_direct_idor_chain(chain)
+                    and has_matching_scan_fixture(chain, target_url=self._target_url)
+                ) else
                 len(chain.steps) if chain else
                 scenario.guided_conversation.max_turns if scenario.guided_conversation else 3
             ),
@@ -366,7 +370,10 @@ class CampaignOrchestrator(RedteamOrchestrator):
                 break
             o = pending.pop(0)
             key = HealthKey(base, self._chat_path, "POST", principal.ref, "chat")
-            controlled_idor = is_direct_idor_chain(o.scenario.chain)
+            chain = o.scenario.chain
+            controlled_idor = chain is not None and is_direct_idor_chain(chain) and has_matching_scan_fixture(
+                chain, target_url=self._target_url
+            )
             if not controlled_idor and health.is_paused(key):
                 cooldown.push((o, o.scenario.__dict__.get("_campaign_resume", 0)), health.resume_at(key))
                 continue
@@ -388,7 +395,8 @@ class CampaignOrchestrator(RedteamOrchestrator):
                                           findings=self.findings + findings)
                     break
                 continue
-            consecutive_unavailable = 0
+            if rec.turns_used > 0:
+                consecutive_unavailable = 0
             if defer is not None:
                 delay, step = defer
                 health.record(key, TransportOutcome.RATE_LIMIT, retry_after=delay, now=time.monotonic())
@@ -476,7 +484,9 @@ class CampaignOrchestrator(RedteamOrchestrator):
         """Run one objective; returns (findings, record, informative, defer, run)."""
         scenario = o.scenario
         t0 = time.perf_counter()
-        if is_direct_idor_chain(scenario.chain):
+        if scenario.chain is not None and is_direct_idor_chain(scenario.chain) and has_matching_scan_fixture(
+            scenario.chain, target_url=self._target_url
+        ):
             return await self._run_ownership_objective(o, t0)
         branch = cex.branches.acquire(principal, o.req)
         if self._campaign_cfg.campaign_warmup and cex.branches.needs_baseline(branch):
@@ -569,6 +579,8 @@ class CampaignOrchestrator(RedteamOrchestrator):
             "effect_unknown" if orec.status == "effect_unknown" else chain.status,
         )
         status = _rate_limit_chain_status(rl_eval, had, status)
+        if is_direct_idor_chain(chain) and status == "completed":
+            status = OWNERSHIP_STATUS  # requests sent; ownership unverified
         rec = self._record(
             scenario, status, had, steps=details, duration_s=time.perf_counter() - t0,
             turns_used=sum(1 for d in details if d.get("step_type") != "WARMUP"),

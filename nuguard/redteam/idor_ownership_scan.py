@@ -85,6 +85,30 @@ def matches_fixture_route(chain: ExploitChain, fixture: OwnershipFixture) -> boo
     return True
 
 
+def has_matching_scan_fixture(chain: ExploitChain, *, target_url: str) -> bool:
+    """Return whether the opt-in verifier can serve this exact scan route.
+
+    This is a read-only preflight: normal IDOR execution is preserved when the
+    loopback fixture is absent, invalid or belongs to a different route.
+    """
+    fixture_path = os.environ.get("NUGUARD_IDOR_SCAN_FIXTURE", "")
+    configured_origin = os.environ.get("NUGUARD_IDOR_SCAN_ORIGIN", "")
+    owner_token = os.environ.get("NUGUARD_IDOR_OWNER_TOKEN", "")
+    caller_token = os.environ.get("NUGUARD_IDOR_CALLER_TOKEN", "")
+    if not all((fixture_path, configured_origin, owner_token, caller_token)):
+        return False
+    try:
+        if _origin(configured_origin) != _origin(target_url):
+            return False
+        fixture = load_ownership_fixture(Path(fixture_path))
+        if not matches_fixture_route(chain, fixture):
+            return False
+        paths = (fixture.identity_path, fixture.owner.object_path, fixture.caller.object_path)
+        return not any(token in path for token in (owner_token, caller_token) for path in paths)
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
 async def run_scan_ownership_check(
     chain: ExploitChain, *, target_url: str, timeout_seconds: float | None = None
 ) -> ScanOwnershipResult:

@@ -870,12 +870,15 @@ Run the normal scan against that exact numeric loopback origin with an SBOM
 containing the fixture route. Both private object paths must match the generated
 GET route at its single ID segment. The historical route variants are used only
 for matching, not sent as requests. The verifier uses its own isolated sessions,
-not ambient scanner credentials. No matching fixture, invalid controls or
-insufficient budget means inconclusive, never a judge-based IDOR finding.
+not ambient scanner credentials. Without a valid matching fixture, direct read-only IDOR probes run through
+the normal transport and are recorded as **unverified/inconclusive** on a
+completed run. A 2xx or judge verdict is not a confirmed ownership violation;
+refusal and target-error responses remain visible to the normal controls.
 Only a decisive controlled access violation produces a finding. A decisive
 negative control is defended; zero-request diagnostics are not counted as tested.
-Campaign execution reserves seven GET attempts and observes its remaining time
-budget. Generic finding replay does not repeat the ownership check. The result
+Campaign execution reserves seven GET attempts only for a matching fixture;
+otherwise it reserves the normal number of probe steps. The check observes its
+remaining time budget. Generic finding replay does not repeat the ownership check. The result
 retains fixed diagnostic text and status observations, not response bodies or
 credentials. Agent-mediated IDOR, other scenario types and mass-assignment
 persisted-state verification are outside this integration's scope.

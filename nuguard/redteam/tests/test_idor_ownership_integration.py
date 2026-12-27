@@ -36,6 +36,7 @@ async def test_executor_and_finding_boundary(monkeypatch, verdict, statuses, fin
         statuses,
     )
     verify = AsyncMock(return_value=check)
+    monkeypatch.setattr(executor_module, "has_matching_scan_fixture", lambda *_args, **_kw: True)
     monkeypatch.setattr(executor_module, "run_scan_ownership_check", verify)
     client = _HttpClient(200, "application/json", '{"id":"unverified"}')
     invoke = AsyncMock(side_effect=AssertionError("guessed route must not execute"))

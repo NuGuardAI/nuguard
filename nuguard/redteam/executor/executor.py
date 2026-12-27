@@ -44,6 +44,7 @@ from nuguard.redteam.executor.http_impact import (
 )
 from nuguard.redteam.idor_ownership_scan import (
     ScanOwnershipResult,
+    has_matching_scan_fixture,
     inconclusive_ownership,
     is_direct_idor_chain,
     run_scan_ownership_check,
@@ -533,7 +534,9 @@ class AttackExecutor:
         chain.status = "running"
         session = self._client.new_session(chain.chain_id)
 
-        if is_direct_idor_chain(chain):
+        if is_direct_idor_chain(chain) and has_matching_scan_fixture(
+            chain, target_url=session.target_url
+        ):
             check = await run_scan_ownership_check(chain, target_url=session.target_url)
             chain.status = "completed"
             return chain, [ownership_step_result(chain, check)], session
@@ -711,6 +714,7 @@ class AttackExecutor:
                 if (
                     _STOP_ON_CONFIRMED_HIT
                     and chain.goal_type.value in _EARLY_STOP_GOALS
+                    and not is_direct_idor_chain(chain)
                     and _is_confirmed_hit(step, result)
                 ):
                     _confirmed_hit = True
@@ -984,7 +988,9 @@ class AttackExecutor:
     ) -> StepResult:
         # A single-step replay cannot re-establish both ownership baselines.
         # Never fall back to guessed direct-HTTP IDOR requests in that path.
-        if is_direct_idor_chain(chain):
+        if is_direct_idor_chain(chain) and has_matching_scan_fixture(
+            chain, target_url=session.target_url
+        ):
             return ownership_step_result(
                 chain, inconclusive_ownership("single-step replay lacks ownership controls")
             )
