@@ -24,6 +24,7 @@ from nuguard.output.validation_report import (
     render_scenario_details_section,
     render_validation_summary_bullets,
 )
+from nuguard.redteam.executor.matched_fields import MAX_MATCHED_LINES
 
 if TYPE_CHECKING:
     from nuguard.cli.report_meta import ReportMeta
@@ -1030,6 +1031,19 @@ def _render_hit_turns(f: Any) -> list[str]:
             label = "Golden-data filter" if source == "golden_filter" else "LLM eval"
             lines.append(f"> **{label}{conf_label}:** {llm_evidence}")
         lines.append("")
-    return lines
+    return lines + _render_matched_fields(attack_steps)
+
+
+def _render_matched_fields(attack_steps: list[dict]) -> list[str]:
+    """Return lines naming the matched fields of every step, hit turn or not.
+
+    A policy violation can be recorded on a turn that has no success signal.
+    """
+    matched = [
+        f"- Turn {i}: `{', '.join(step['matched_fields'])}`"
+        for i, step in enumerate(attack_steps, 1)
+        if step.get("matched_fields")
+    ][:MAX_MATCHED_LINES]
+    return ["**Matched response fields:**", "", *matched, ""] if matched else []
 
 

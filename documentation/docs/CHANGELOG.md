@@ -63,6 +63,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **Matched fields in redteam evidence (#903):** Findings on JSON API responses now name the fields that carried personal data, with masked values, in the finding evidence and the report. Before, the report could show only the chat text of the reply.
 
 - **HTTP evidence classification (#884):** Recognize additional privilege field shapes and refusal-only responses, exclude request-body echoes and avoid treating role catalogues alongside user records as assigned privileges. Response evidence still does not establish ownership or persisted state.
 - **Credentials are masked in target client logs:** request and response bodies, URLs and request errors logged by the red-team target client now mask credential-like fields, recognisable secrets and URL query values, and long response bodies are truncated. A secret with no recognisable shape under an ordinary field name is not detected. Data sent to and returned by the target is unchanged.
