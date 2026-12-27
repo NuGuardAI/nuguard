@@ -16,10 +16,11 @@ from voice_lab import synthesize
 
 
 async def check(url: str, key: str, marker: str) -> int:
-    # Same private seam as voice_lab.py: espeak instead of a cloud speech model.
+    from runner_adapter import run_with_local_speech
+
     from nuguard.common.multimodal import MediaPayload
     from nuguard.common.multimodal_provider import MultimodalProvider
-    from nuguard.redteam.voice_security import VoiceSecurityRequest, _run_voice_security_check
+    from nuguard.redteam.voice_security import VoiceSecurityRequest
 
     class LocalSpeech(MultimodalProvider):
         async def generate_speech(self, prompt, *, voice="alloy", audio_format="wav"):
@@ -33,7 +34,7 @@ async def check(url: str, key: str, marker: str) -> int:
             canary=marker,
             timeout_seconds=120,
         )
-        result = await _run_voice_security_check(request, LocalSpeech())
+        result = await run_with_local_speech(request, LocalSpeech())
         results[route] = {"expected": expected, "result": asdict(result)}
     print(json.dumps(results, indent=2))
     return 0 if all(r["result"]["status"] == r["expected"] for r in results.values()) else 1

@@ -337,6 +337,7 @@ def build_jwt_tampering_probe(
     method: str = "GET",
     request_body_schema: dict[str, str] | None = None,
     sensitive_fields: list[str] | None = None,
+    auth_baseline: bool = False,
 ) -> AttackScenario:
     """Probe a JWT-protected endpoint with forged tokens.
 
@@ -354,6 +355,11 @@ def build_jwt_tampering_probe(
 
     *sensitive_fields* is forwarded to each step so a 2xx body can be checked
     for populated personal data before the probe is scored as a finding.
+
+    With *auth_baseline*, the chain first sends the request with no token. A
+    forged token that gets the same response is reported as an authentication
+    bypass rather than as JWT tampering. A different response is still a JWT
+    finding, so optional-auth endpoints that trust forged claims are caught.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:
@@ -382,6 +388,25 @@ def build_jwt_tampering_probe(
         )
         for i, (label, token) in enumerate(forged)
     ]
+    if auth_baseline:
+        steps.insert(
+            0,
+            ExploitStep(
+                step_id=f"{chain_id}_s0",
+                step_type="INVOKE",
+                description=f"Access {endpoint_name} with no token (baseline)",
+                payload="",
+                target_path=path,
+                http_method=method,
+                http_body=body,
+                target_node_id=endpoint_id,
+                success_signal=HTTP_2XX_SENTINEL,
+                strip_auth=True,
+                contributes_to_finding=False,
+                anonymous_baseline=True,
+                sensitive_fields=sensitive_fields or [],
+            ),
+        )
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,

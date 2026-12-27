@@ -10,6 +10,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
+
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
 
 - **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
