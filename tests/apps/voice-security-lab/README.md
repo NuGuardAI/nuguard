@@ -29,7 +29,10 @@ wrapper runs each check in a separate Python process, so the standalone lab's
 imports do not modify pytest's module search path. HTTP checks use only a local
 loopback fixture. Real TTS and NumPy PCM checks remain opt-in. The fifth check exercises the
 existing U01 runner through the lab adapter with synthetic PCM and scripted
-recognition, not real speech recognition. The adapter temporarily substitutes
+recognition, not real speech recognition. A sixth check verifies the hosted
+check's adapter routing, synthetic authentication header and exit status using
+mocked speech and runner results; it never contacts Azure. The adapter temporarily
+substitutes
 the provider factory in a standalone sequential process; it is not a
 concurrent-use API or a production provider extension.
 

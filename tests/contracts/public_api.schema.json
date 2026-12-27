@@ -14519,6 +14519,120 @@
     "title": "VoiceCheckResult",
     "type": "object"
   },
+  "remediation.ConsolidatedRemediationReport": {
+    "$defs": {
+      "RemediationItem": {
+        "description": "One action in the combined report.",
+        "properties": {
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "component_type": {
+            "default": "",
+            "title": "Component Type",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "object"
+          },
+          "patch_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Patch Text"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "fixes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fixes",
+            "type": "array"
+          },
+          "finding_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Finding Ids",
+            "type": "array"
+          },
+          "findings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "severity",
+          "component",
+          "kind",
+          "title"
+        ],
+        "title": "RemediationItem",
+        "type": "object"
+      }
+    },
+    "description": "Remediation actions from every input, most severe first.",
+    "properties": {
+      "inputs": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Inputs",
+        "type": "array"
+      },
+      "items": {
+        "items": {
+          "$ref": "#/$defs/RemediationItem"
+        },
+        "title": "Items",
+        "type": "array"
+      },
+      "skipped_entries": {
+        "default": 0,
+        "title": "Skipped Entries",
+        "type": "integer"
+      }
+    },
+    "title": "ConsolidatedRemediationReport",
+    "type": "object"
+  },
   "remediation.PentestRemediationFinding": {
     "$defs": {
       "Severity": {
@@ -14985,6 +15099,92 @@
       "rationale"
     ],
     "title": "RemediationArtefact",
+    "type": "object"
+  },
+  "remediation.RemediationItem": {
+    "description": "One action in the combined report.",
+    "properties": {
+      "severity": {
+        "title": "Severity",
+        "type": "string"
+      },
+      "component": {
+        "title": "Component",
+        "type": "string"
+      },
+      "component_type": {
+        "default": "",
+        "title": "Component Type",
+        "type": "string"
+      },
+      "kind": {
+        "title": "Kind",
+        "type": "string"
+      },
+      "title": {
+        "title": "Title",
+        "type": "string"
+      },
+      "details": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "title": "Details",
+        "type": "object"
+      },
+      "patch_text": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Patch Text"
+      },
+      "rationale": {
+        "default": "",
+        "title": "Rationale",
+        "type": "string"
+      },
+      "fixes": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Fixes",
+        "type": "array"
+      },
+      "finding_ids": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Finding Ids",
+        "type": "array"
+      },
+      "findings": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Findings",
+        "type": "array"
+      },
+      "sources": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Sources",
+        "type": "array"
+      }
+    },
+    "required": [
+      "severity",
+      "component",
+      "kind",
+      "title"
+    ],
+    "title": "RemediationItem",
     "type": "object"
   },
   "remediation.RuntimeRemediationContext": {

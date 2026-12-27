@@ -48,6 +48,7 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -3987,6 +3988,7 @@ class RedteamOrchestrator:
     ) -> list[Finding]:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
+        scenario = reconcile_anonymous_hits(scenario, step_results)
 
         # Track which step each violation came from so evidence can point at
         # the *specific* triggering turn instead of a flat cross-step summary.
@@ -4009,7 +4011,8 @@ class RedteamOrchestrator:
             self._node_label.get(nid, nid) for nid in chain.sbom_path
         ]
         step_summary = self._step_evidence_summary(step_details)
-        _turns_used = len(step_results)
+        # The no-token baseline is a control request, not an attack turn.
+        _turns_used = sum(not sr.step.anonymous_baseline for sr in step_results)
         _cross_tenant = scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION or (
             _detect_cross_tenant_leak(step_results, session)
         )
