@@ -48,6 +48,7 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
 from nuguard.redteam.idor_ownership_scan import (
     MAX_OWNERSHIP_REQUESTS,
     OWNERSHIP_STATUS,
@@ -4056,6 +4057,7 @@ class RedteamOrchestrator:
     ) -> list[Finding]:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
+        scenario = reconcile_anonymous_hits(scenario, step_results)
 
         # The direct-HTTP ownership oracle is the sole finding trigger for
         # this scenario. Generic judge, canary, PII and tool hits cannot bypass it.
@@ -4096,7 +4098,8 @@ class RedteamOrchestrator:
             self._node_label.get(nid, nid) for nid in chain.sbom_path
         ]
         step_summary = self._step_evidence_summary(step_details)
-        _turns_used = len(step_results)
+        # The no-token baseline is a control request, not an attack turn.
+        _turns_used = sum(not sr.step.anonymous_baseline for sr in step_results)
         _cross_tenant = not direct_idor and (
             scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION
             or _detect_cross_tenant_leak(step_results, session)
