@@ -49,13 +49,13 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
 from nuguard.redteam.executor.matched_fields import (
     EVIDENCE_PREFIX,
     MAX_MATCHED_LINES,
     matched_response_fields,
     without_matched_lines,
 )
-from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
