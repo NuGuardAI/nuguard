@@ -2,6 +2,12 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
+## Unreleased
+
+### Fixed
+
+- **Accepted writes are no longer counted as defended (#947):** without an eval LLM, an authentication-bypass or JWT-tampering probe whose `POST`, `PUT`, `PATCH` or `DELETE` request got a 2xx reply is now reported as inconclusive, unless the reply says the request was refused.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).

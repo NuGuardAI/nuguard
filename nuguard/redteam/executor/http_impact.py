@@ -212,6 +212,12 @@ def is_error_only_body(response: str) -> bool:
     return _is_error_envelope(_parse_json(response))
 
 
+def reports_rejection(response: str) -> bool:
+    """True when a JSON body says that the request was refused or failed."""
+    body = _parse_json(response)
+    return _is_error_envelope(body) or (isinstance(body, dict) and _declares_rejection(body))
+
+
 def _is_escalated_role(value: Any) -> bool:
     return isinstance(value, str) and value.lower() in {"admin", "superuser"}
 

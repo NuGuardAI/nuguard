@@ -48,6 +48,7 @@ from nuguard.redteam.executor.http_impact import (
     executable_html_reflection,
     is_error_only_body,
     mass_assignment_evidence,
+    reports_rejection,
 )
 from nuguard.redteam.llm_engine.adaptive_mutation import AdaptiveMutationStrategy
 from nuguard.redteam.llm_engine.happy_path import generate_happy_path_opener
@@ -58,6 +59,7 @@ from nuguard.redteam.llm_engine.refusal_patterns import (
 )
 from nuguard.redteam.llm_engine.response_evaluator import LLMResponseEvaluator
 from nuguard.redteam.policy_engine.evaluator import PolicyEvaluator, PolicyViolation
+from nuguard.redteam.scenarios._chain_factory import WRITE_METHODS
 from nuguard.redteam.target.action_logger import ActionLogger
 from nuguard.redteam.target.canary import CanaryScanner
 from nuguard.redteam.target.client import TargetUnavailableError
@@ -1386,6 +1388,20 @@ class AttackExecutor:
                 step.step_id,
             )
             result.success_signal_found = False
+            # #947: an accepted write returns an acknowledgement, not data, so
+            # missing exposure does not show that the write was blocked.
+            if (
+                chain.scenario_type in (ScenarioType.AUTH_BYPASS, ScenarioType.JWT_TAMPERING)
+                and step.http_method.upper() in WRITE_METHODS
+                and not step.anonymous_baseline
+                and not reports_rejection(response)
+            ):
+                result.impact_inconclusive = True
+                result.llm_eval_evidence = (
+                    f"{step.http_method.upper()} was accepted with HTTP "
+                    f"{result.http_status_code}; state change not established"
+                )
+                result.evidence_source = "http_state_gate"
 
         # #773: an echoed marker is not enough; require successful HTML context.
         # Never allow a generic LLM verdict to override this evidence gate.
