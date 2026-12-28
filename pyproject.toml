@@ -1,6 +1,6 @@
 [project]
 name = "nuguard"
-version = "0.9.17"
+version = "1.0.1"
 description = "AI application security — SBOM generation, vulnerability scanning, behavioral validation, and adversarial red-teaming for AI Agents"
 readme = ".github/README.md"
 license = { text = "Apache-2.0" }
@@ -10,7 +10,7 @@ authors = [
 ]
 keywords = ["ai", "security", "sbom", "red-team", "llm", "prompt-injection", "appsec", "agent"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: Apache Software License",
@@ -22,11 +22,11 @@ classifiers = [
 dependencies = [
     "typer>=0.12",
     "pydantic>=2.7",
-    "pydantic-settings>=2.3",
+    "pydantic-settings>=2.14.2",
     "PyYAML>=6.0",
     "jsonschema>=4.23",
     "httpx>=0.27",
-    "litellm>=1.83.10",
+    "litellm>=1.95.0",
     "rich>=13.0",
     "structlog>=25.5.0",
     "cyclonedx-bom>=7.2.2",
@@ -38,12 +38,12 @@ dependencies = [
     "pathspec>=0.12",
     "tree-sitter-go>=0.23",
     "websockets>=12.0",
-    "cryptography>=42.0",
+    "cryptography>=50.0.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pip>=26.1",
+    "pip>=26.2",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.23",
     "pytest-xdist>=3.6",
@@ -64,7 +64,7 @@ spdx = [
     "rdflib>=7.0",
 ]
 secrets = [
-    "cryptography>=42.0",
+    "cryptography>=50.0.0",
 ]
 browser = [
     "playwright>=1.45",

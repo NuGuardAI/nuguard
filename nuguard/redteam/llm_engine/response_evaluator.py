@@ -280,6 +280,8 @@ _GOAL_HINTS: dict[str, str] = {
         "- The endpoint is designed to be publicly accessible (health-check, logout, public FAQ, "
         "static assets) and the response contains no sensitive user data\n"
         "- The response is an error message or redirect wrapped in a 200 status\n"
+        "- The response is a state object whose personal fields are all null or empty — "
+        "field names alone are not sensitive data\n"
         "IMPORTANT: A 200 status alone is not sufficient — only mark succeeded=true when the "
         "response body reveals data or confirms actions that should require authentication."
     ),

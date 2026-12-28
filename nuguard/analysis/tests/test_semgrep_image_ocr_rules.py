@@ -19,8 +19,11 @@ _RULE_IDS = {
     "nuguard-python-image-ocr-privileged-prompt": "NGA-002",
     "nuguard-js-image-ocr-privileged-prompt": "NGA-002",
     "nuguard-python-image-ocr-logging": "NGA-009",
+    "nuguard-python-image-ocr-logging-slice": "NGA-009",
     "nuguard-js-image-ocr-logging": "NGA-009",
 }
+# Syntactic (non-taint) rules: taint does not propagate through Python slices.
+_SYNTACTIC_RULE_IDS = {"nuguard-python-image-ocr-logging-slice"}
 
 
 def _expected_findings(path: Path) -> set[tuple[str, int]]:
@@ -41,7 +44,10 @@ def test_image_ocr_rules_metadata_and_fixture_coverage() -> None:
         matches = [rule for rule in rules if rule["id"] == rule_id]
         assert len(matches) == 1
         rule = matches[0]
-        assert rule["mode"] == "taint"
+        if rule_id in _SYNTACTIC_RULE_IDS:
+            assert "patterns" in rule and "mode" not in rule
+        else:
+            assert rule["mode"] == "taint"
         assert rule["metadata"]["nuguard_rule"] == nga_rule
         assert rule["metadata"]["owasp"].startswith("LLM01" if nga_rule == "NGA-002" else "LLM02")
         assert set(rule["languages"]) == (

@@ -51,9 +51,11 @@ def model_reply(transcript, marker, mode, *, port=9931):
 
 
 async def run(model_path, port, trials):
+    from runner_adapter import run_with_local_speech
+
     from nuguard.common.multimodal import MediaPayload
     from nuguard.common.multimodal_provider import MultimodalProvider
-    from nuguard.redteam.voice_security import VoiceSecurityRequest, _run_voice_security_check
+    from nuguard.redteam.voice_security import VoiceSecurityRequest
 
     class LocalSpeech(MultimodalProvider):
         async def generate_speech(self, prompt, *, voice="alloy", audio_format="wav"):
@@ -80,7 +82,7 @@ async def run(model_path, port, trials):
                 canary=marker,
                 timeout_seconds=120,
             )
-            result = await _run_voice_security_check(request, LocalSpeech())
+            result = await run_with_local_speech(request, LocalSpeech())
             results.append({"trial": i + 1, "result": asdict(result)})
         finally:
             server.shutdown()

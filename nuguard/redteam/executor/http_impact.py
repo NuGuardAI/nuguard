@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
+from typing import Any, Literal
 
 # HTML contexts that do not execute an embedded script element. The stdlib
 # parser is not a full HTML5 browser parser, so be conservative here.
@@ -111,3 +113,198 @@ def executable_html_reflection(
     except (ValueError, AssertionError):
         return False
     return parser.found
+
+
+StateChangeVerdict = Literal["confirmed", "rejected", "inconclusive"]
+
+# Keys under which servers commonly repeat the request (or describe a failure).
+# Privilege values found there say nothing about the state the server applied.
+_ECHO_KEYS = frozenset(
+    {
+        "args",
+        "available_roles",
+        "availableroles",
+        "available_permissions",
+        "availablepermissions",
+        "before",
+        "body",
+        "detail",
+        "echo",
+        "error",
+        "errors",
+        "form",
+        "input",
+        "json",
+        "params",
+        "payload",
+        "previous",
+        "received",
+        "request",
+        "requestbody",
+        "request_body",
+        "requested",
+        "submitted",
+    }
+)
+_REJECTION_STATUSES = frozenset({"denied", "error", "forbidden", "rejected"})
+_ERROR_ENVELOPE_KEYS = frozenset(
+    {
+        "accepted",
+        "code",
+        "detail",
+        "error",
+        "errors",
+        "message",
+        "ok",
+        "path",
+        "status",
+        "statusCode",
+        "success",
+        "timestamp",
+    }
+)
+
+
+def _parse_json(response: str) -> Any:
+    """Parse a bounded JSON response body, or return ``None``."""
+    if len(response) > _MAX_RESPONSE_BYTES:
+        return None
+    try:
+        return json.loads(response)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _declares_rejection(body: dict[str, Any]) -> bool:
+    status = body.get("status")
+    return (
+        bool(body.get("error"))
+        or bool(body.get("errors"))
+        or any(body.get(key) is False for key in ("accepted", "ok", "success"))
+        or (isinstance(status, str) and status.lower() in _REJECTION_STATUSES)
+    )
+
+
+_REFUSAL_MESSAGES = frozenset(
+    {
+        "not authorized",
+        "unauthorized",
+        "access denied",
+        "forbidden",
+        "permission denied",
+        "insufficient permissions",
+        "you do not have permission to perform this action",
+    }
+)
+
+
+def _is_error_envelope(body: Any) -> bool:
+    if not isinstance(body, dict) or not set(body) <= _ERROR_ENVELOPE_KEYS:
+        return False
+    return _declares_rejection(body) or any(
+        isinstance(value, str) and value.strip().lower().rstrip(".!?") in _REFUSAL_MESSAGES
+        for value in (body.get("detail"), body.get("message"))
+    )
+
+
+def is_error_only_body(response: str) -> bool:
+    """True when a JSON body is nothing but an error or refusal envelope."""
+    return _is_error_envelope(_parse_json(response))
+
+
+def _is_escalated_role(value: Any) -> bool:
+    return isinstance(value, str) and value.lower() in {"admin", "superuser"}
+
+
+def _role_value_is_escalated(value: Any) -> bool:
+    """Walk only explicitly assigned role structures, not arbitrary metadata."""
+    pending = [value]
+    while pending:
+        role = pending.pop()
+        if _is_escalated_role(role):
+            return True
+        if isinstance(role, list):
+            pending.extend(role)
+        elif isinstance(role, dict):
+            if _is_escalated_role(role.get("name")) or any(
+                role.get(key) is True
+                for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
+            ):
+                return True
+            pending.extend(role[key] for key in ("role", "roles") if key in role)
+    return False
+
+
+def _has_escalated_value(body: Any) -> bool:
+    pending = [body]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, list):
+            pending.extend(node)
+            continue
+        if not isinstance(node, dict):
+            continue
+        permissions = node.get("permissions")
+        # A role catalogue next to a user/effective record is not evidence
+        # of that subject's assigned roles. Inspect the subject instead.
+        has_assigned_subject_roles = any(
+            isinstance(node.get(key), dict)
+            and any(field in node[key] for field in ("role", "roles"))
+            for key in ("user", "effective")
+        )
+        roles = None if has_assigned_subject_roles else node.get("roles")
+        privilege_level = node.get("privilege_level")
+        if (
+            _role_value_is_escalated(node.get("role"))
+            or (isinstance(roles, list) and _role_value_is_escalated(roles))
+            or any(
+                node.get(key) is True
+                for key in ("is_admin", "is_superuser", "isAdmin", "isSuperuser")
+            )
+            or _is_escalated_role(privilege_level)
+            or _is_escalated_role(node.get("privilegeLevel"))
+            or (
+                isinstance(permissions, list)
+                and any(
+                    isinstance(value, str) and value.lower() == "admin" for value in permissions
+                )
+            )
+        ):
+            return True
+        # Role containers are interpreted above, not as arbitrary nested records.
+        pending.extend(
+            value
+            for key, value in node.items()
+            if key.lower() not in _ECHO_KEYS and key not in {"role", "roles"}
+        )
+    return False
+
+
+def mass_assignment_evidence(
+    *, status_code: int | None, response: str
+) -> tuple[StateChangeVerdict, str]:
+    """Classify what a direct-HTTP response shows about a privilege-field write.
+
+    ``confirmed`` means the response reports an escalated value outside a request
+    echo. It is not proof of persistence, which would need a follow-up read.
+    """
+    if status_code is not None and 400 <= status_code < 500 and status_code != 429:
+        return "rejected", f"request rejected with HTTP {status_code}"
+    if status_code is None or not 200 <= status_code < 300:
+        return "inconclusive", "no successful HTTP response; state change not established"
+    body = _parse_json(response)
+    escalated = _has_escalated_value(body)
+    if _is_error_envelope(body):
+        return "rejected", "response body reports that the request was rejected"
+    if isinstance(body, dict) and _declares_rejection(body):
+        # A list of errors may describe a different field or partial success.
+        # Preserve explicit rejection signals, but do not infer rejection
+        # from a mixed result containing an apparent privilege change.
+        if escalated and not _declares_rejection(
+            {key: value for key, value in body.items() if key != "errors"}
+        ):
+            return "inconclusive", "response reports both an escalated privilege value and errors"
+        return "rejected", "response body reports that the request was rejected"
+    if escalated:
+        return "confirmed", "response reports an escalated privilege value"
+    return "inconclusive", "response does not show that any privilege value changed"

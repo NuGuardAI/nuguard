@@ -51,6 +51,17 @@ A real scan of a live fintech agent — Pinnacle Bank Assistant — walking thro
 
 [**→ Open the interactive demo**](../documentation/docs/pinnacle-bank-demo.html) — scroll through the full walkthrough yourself.
 
+## Multi-modal and Voice Testing
+
+NuGuard finds where your AI application accepts or produces images and audio, and tests what an attacker could do through images, documents and voice:
+
+- **Detect:** the AI-SBOM records image and voice input and output.
+- **Analyze:** source rules follow voice transcripts and OCR text into prompts and logs, and flag unbounded audio uploads.
+- **Simulate:** red-team runs add image, PDF and voice prompt-injection scenarios. These describe the media in text; no file or audio is sent.
+- **Verify audio:** `nuguard redteam voice-check` and `voice-u01-check` send real WAV audio to a synthetic test fixture.
+
+[**→ Multi-modal and voice testing guide**](https://nuguardai.github.io/nuguard/doc.html?page=multimodal-testing) covers setup and what each check does and does not prove.
+
 ## Framework Coverage
 
 NuGuard uses framework-aware adapters and structured configuration parsers to map the AI application stack into one evidence-backed AI-SBOM.

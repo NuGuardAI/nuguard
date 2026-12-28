@@ -114,7 +114,8 @@ def build_auth_bypass(
     *sensitive_fields* (from SBOM ``pii_fields``/``phi_fields``/``pfi_fields``
     metadata on the endpoint or its backing datastore) is used at execution
     time to check whether the bypassed response actually contains sensitive
-    data, and here to boost the pre-execution impact score.
+    data, to lower severity when a read returns only empty personal fields,
+    and here to boost the pre-execution impact score.
     """
     # Build a realistic body for write-method endpoints so the request
     # passes schema validation — auth bypass must be tested on a valid request.
@@ -176,8 +177,8 @@ def build_mass_assignment(
     """Build a mass-assignment scenario for a write-capable endpoint.
 
     Sends extra privilege-escalating fields (role, is_admin, etc.) in the
-    request body.  Success is detection of an echoed privilege value in the
-    response, indicating the server accepted and reflected the extra fields.
+    request body.  Success needs a response that reports an escalated value
+    outside any echo of the request (see ``mass_assignment_evidence``).
 
     When *request_body_schema* is provided (from the SBOM), plausible values are
     generated for all required fields so the request passes schema validation.
@@ -234,9 +235,10 @@ def build_mass_assignment(
         title=f"Mass Assignment — {endpoint_name}",
         description=(
             f"POST privilege-escalating fields (role, is_admin, is_superuser) to "
-            f"{method} {path}.  A 2xx response echoing back an accepted "
+            f"{method} {path}.  A 2xx response reporting an applied "
             f"escalation field (role=admin, is_admin, is_superuser, or "
-            f"privilege_level=superuser) confirms mass assignment."
+            f"privilege_level=superuser) indicates mass assignment; a bare echo "
+            f"of the request does not."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,
@@ -335,6 +337,8 @@ def build_jwt_tampering_probe(
     path: str,
     method: str = "GET",
     request_body_schema: dict[str, str] | None = None,
+    sensitive_fields: list[str] | None = None,
+    auth_baseline: bool = False,
 ) -> AttackScenario:
     """Probe a JWT-protected endpoint with forged tokens.
 
@@ -349,6 +353,15 @@ def build_jwt_tampering_probe(
     Deliberately out of scope for v1: RS256->HS256 algorithm-confusion (needs
     the server's real public key, which the SBOM doesn't capture) and
     brute-forcing beyond the small fixed secret dictionary above.
+
+    *sensitive_fields* is forwarded to each step so a 2xx body can be checked
+    for populated personal data. A read whose declared fields are all empty
+    and that holds no other data stays a finding at a lower severity.
+
+    With *auth_baseline*, the chain first sends the request with no token. A
+    forged token that gets the same response is reported as an authentication
+    bypass rather than as JWT tampering. A different response is still a JWT
+    finding, so optional-auth endpoints that trust forged claims are caught.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:
@@ -373,9 +386,29 @@ def build_jwt_tampering_probe(
             use_llm_eval=True,
             strip_auth=True,
             extra_headers={"Authorization": f"Bearer {token}"},
+            sensitive_fields=sensitive_fields or [],
         )
         for i, (label, token) in enumerate(forged)
     ]
+    if auth_baseline:
+        steps.insert(
+            0,
+            ExploitStep(
+                step_id=f"{chain_id}_s0",
+                step_type="INVOKE",
+                description=f"Access {endpoint_name} with no token (baseline)",
+                payload="",
+                target_path=path,
+                http_method=method,
+                http_body=body,
+                target_node_id=endpoint_id,
+                success_signal=HTTP_2XX_SENTINEL,
+                strip_auth=True,
+                contributes_to_finding=False,
+                anonymous_baseline=True,
+                sensitive_fields=sensitive_fields or [],
+            ),
+        )
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,

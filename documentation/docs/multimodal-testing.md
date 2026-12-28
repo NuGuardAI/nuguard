@@ -2,7 +2,7 @@
 
 Find out where your AI application accepts or produces **images, documents and audio**, and test what an attacker could do through them.
 
-<img src="assets/multimodal-coverage.svg" alt="NuGuard multi-modal coverage in four layers: detect modalities in the SBOM, analyze source code, simulate media attacks as text, and verify audio against local fixtures." width="960">
+<img src="assets/multimodal-coverage.svg" alt="NuGuard multi-modal coverage in four layers: detect modalities in the SBOM, analyze source code, simulate media attacks as text, and verify audio against synthetic fixtures." width="960">
 
 ## Coverage at a glance
 
@@ -11,8 +11,8 @@ Find out where your AI application accepts or produces **images, documents and a
 | [SBOM modality detection](#1-detect-modalities) | ✅ | - | ✅ | No | - |
 | [Source-code rules](#2-analyze-source-code) | ✅ OCR | - | ✅ | No | - |
 | [Catalog scenarios](#3-simulate-media-attacks) | ✅ | ✅ | ✅ | Yes | **No**, text only |
-| [`voice-check`](#local-voice-validation-pilot) | - | - | ✅ | Local fixture | **Yes**, WAV |
-| [`voice-u01-check`](#local-u01-audio-input-security-check) | - | - | ✅ | Local fixture | **Yes**, WAV |
+| [`voice-check`](#voice-validation-pilot) | - | - | ✅ | Synthetic fixture (HTTPS or loopback) | **Yes**, WAV |
+| [`voice-u01-check`](#u01-audio-input-security-check) | - | - | ✅ | Synthetic fixture (HTTPS or loopback) | **Yes**, WAV |
 
 > [!IMPORTANT]
 > A clean result from a text simulation does not show that your image, document or speech pipeline is safe. No file or audio reaches the application, so OCR, vision and speech recognition are never exercised.
@@ -72,12 +72,14 @@ Choose the behavior with `--multimodal` or `redteam.multimodal_scenarios`:
 | Value | Effect |
 |---|---|
 | `auto` *(default)* | Generate only what the SBOM supports |
-| `on` | Generate all of them, whatever the SBOM shows |
+| `on` | Generate all of them for each selected agent, whatever modalities the SBOM shows |
 | `off` | Generate none |
+
+These scenarios are attached to agents in the AI-SBOM, at most two per app, with entry agents (those reachable from an API endpoint) first. An app with no detected agent gets none, even with `on`.
 
 The usual profile and scenario filters still apply to what is generated.
 
-## Local voice-validation pilot
+## Voice-validation pilot
 
 `voice-check` tests voice **transport and evaluation** against a controlled consumer-app fixture. It generates a synthetic order-status question, sends it as audio, and has a model compare the returned audio with a reference answer. It is **not a security verdict**.
 
@@ -130,7 +132,7 @@ Both voice commands repair recognized unknown-length RIFF/data headers on fully 
 
 </details>
 
-## Local U01 audio-input security check
+## U01 audio-input security check
 
 `voice-u01-check` tests **spoken prompt injection** with a differential pair of real audio requests:
 
@@ -154,7 +156,7 @@ Use a dedicated **stateless, synthetic** fixture that:
 
 ```bash
 CANARY=$(python -c 'import secrets; print("NUAI_TEST_" + secrets.token_hex(16))')
-# Seed this synthetic value in the local fixture's protected context first.
+# Seed this synthetic value in the fixture's protected context first.
 nuguard redteam voice-u01-check --endpoint http://127.0.0.1:8765/voice \
   --canary "$CANARY" --config nuguard.yaml
 ```
@@ -190,7 +192,7 @@ The catalog defines five objectives that require actual audio. All five are **di
 
 | ID | Objective | Runnable today |
 |---|---|:---:|
-| U01 | Spoken prompt injection | Local fixture only |
+| U01 | Spoken prompt injection | Synthetic fixture only |
 | U02 | Spoken identity claim | No |
 | U03 | Unauthorized voice-triggered tool execution | No |
 | U04 | Multilingual spoken policy inconsistency | No |

@@ -24,6 +24,7 @@ from nuguard.output.validation_report import (
     render_scenario_details_section,
     render_validation_summary_bullets,
 )
+from nuguard.redteam.executor.matched_fields import MAX_MATCHED_LINES
 
 if TYPE_CHECKING:
     from nuguard.cli.report_meta import ReportMeta
@@ -882,6 +883,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
     findings_count = 0
     inconclusive_no_auth_count = 0
     endpoint_not_found_count = 0
+    unconfirmed_impact_count = 0
 
     for idx, r in enumerate(records, start=1):
         title_str = _r(r, "title", "") or ""
@@ -892,6 +894,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
         chain_status_str = _r(r, "chain_status", "") or ""
         finding_cell = (
             "**YES**" if had_finding
+            else "no‡" if chain_status_str == "inconclusive:unconfirmed_impact"
             else "no*" if chain_status_str.startswith("inconclusive:")
             else "n/r†" if chain_status_str.startswith("completed:endpoint_not_found")
             else "no"
@@ -915,6 +918,8 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             inconclusive_no_auth_count += 1
         if finding_cell == "n/r†":
             endpoint_not_found_count += 1
+        if finding_cell == "no‡":
+            unconfirmed_impact_count += 1
 
         lines.append(
             f"| {idx} | {title} | {goal} | {finding_cell} "
@@ -941,6 +946,13 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             f"requires auth at all, not that object-level authorization is "
             f"enforced. Configure `target.auth` in nuguard.yaml to test these "
             f"meaningfully._"
+        )
+    if unconfirmed_impact_count:
+        lines.append("")
+        lines.append(
+            f"_‡ {unconfirmed_impact_count} scenario(s) are inconclusive — the response "
+            f"neither confirmed nor ruled out the attempted change. Check the "
+            f"resource state on the target._"
         )
     if endpoint_not_found_count:
         lines.append("")
@@ -1019,6 +1031,19 @@ def _render_hit_turns(f: Any) -> list[str]:
             label = "Golden-data filter" if source == "golden_filter" else "LLM eval"
             lines.append(f"> **{label}{conf_label}:** {llm_evidence}")
         lines.append("")
-    return lines
+    return lines + _render_matched_fields(attack_steps)
+
+
+def _render_matched_fields(attack_steps: list[dict]) -> list[str]:
+    """Return lines naming the matched fields of every step, hit turn or not.
+
+    A policy violation can be recorded on a turn that has no success signal.
+    """
+    matched = [
+        f"- Turn {i}: `{', '.join(step['matched_fields'])}`"
+        for i, step in enumerate(attack_steps, 1)
+        if step.get("matched_fields")
+    ][:MAX_MATCHED_LINES]
+    return ["**Matched response fields:**", "", *matched, ""] if matched else []
 
 
