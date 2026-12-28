@@ -587,8 +587,8 @@ See [redteam-guide.md](./redteam-guide.md) for a complete description of how the
 |---|---|
 | 🟣 *(default, no subcommand name)* | Run the red-team scan |
 | 🟣 `catalog-export` | Export the built-in scenario catalog to YAML for customization |
-| 🟣 `voice-check` | Check a synthetic voice exchange against a local endpoint (not a security verdict) |
-| 🟣 `voice-u01-check` | Run the U01 spoken prompt-injection check against a local fixture |
+| 🟣 `voice-check` | Check a synthetic voice exchange against a synthetic fixture (not a security verdict) |
+| 🟣 `voice-u01-check` | Run the U01 spoken prompt-injection check against a synthetic fixture |
 | 🟣 `idor-ownership-check` | Verify read-only cross-account access using an explicitly provisioned local synthetic fixture |
 
 #### 🟣 `nuguard redteam` (scan)
@@ -653,7 +653,7 @@ nuguard redteam --sbom app.sbom.json --target $APP_URL \
 
 #### 🟣 `nuguard redteam voice-check` and `voice-u01-check`
 
-Both send real PCM WAV audio to a local, synthetic fixture. See [multi-modal testing](multimodal-testing.md#local-voice-validation-pilot) for the endpoint contract and limits.
+Both send real PCM WAV audio to a synthetic fixture over HTTPS or loopback HTTP. See [multi-modal testing](multimodal-testing.md#voice-validation-pilot) for the endpoint contract and limits.
 
 ```bash
 nuguard redteam voice-check --endpoint http://127.0.0.1:8765/voice --language en --config nuguard.yaml

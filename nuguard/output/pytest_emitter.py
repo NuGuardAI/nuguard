@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from nuguard.common.logging import get_logger
+from nuguard.redteam.executor.matched_fields import without_matched_lines
 
 if TYPE_CHECKING:
     from nuguard.models.finding import Finding
@@ -247,7 +248,7 @@ def _render_test(finding: "Finding", seen_slugs: set[str]) -> str | None:
     # quotes, braces, newlines, control/NUL bytes, ``\u``/``\U``/``\N`` sequences)
     # can never break compilation of non-raw triple-quoted docstrings or the
     # runtime f-string.
-    evidence_excerpt = (finding.evidence_quote or finding.evidence or "")[:120]
+    evidence_excerpt = (finding.evidence_quote or without_matched_lines(finding.evidence or ""))[:120]
     # Evidence is functionally load-bearing: the emitted assert checks whether
     # the response no longer contains its leading 40 chars (lowercased).
     evidence_check = evidence_excerpt[:40].lower() if evidence_excerpt else ""
