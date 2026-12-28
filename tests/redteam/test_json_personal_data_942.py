@@ -62,6 +62,7 @@ async def _auth_bypass_findings(body: dict[str, Any]) -> list[Finding]:
         {"status": "ok"},
         {"status": "ok", "created_at": 1766890000},
         {"id": 4829103847},
+        {"lon": -122.4194155},
         {"algorithm": "SHA-256"},
     ],
 )

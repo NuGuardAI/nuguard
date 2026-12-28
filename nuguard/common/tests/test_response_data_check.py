@@ -114,6 +114,8 @@ def test_delete_ack_with_empty_email_is_not_an_empty_read():
         {"status": "ok", "created_at": 1766890000},
         {"id": 4829103847},
         {"id": "4111111111111111"},
+        {"lat": 37.7749295, "lon": -122.4194155},
+        {"load_balance": 3, "loadBalance": 3},
         {"algorithm": "SHA-256"},
         {"advisory": "CVE-2026-1234"},
         {"balance": 0, "phone": "", "ssn": None},

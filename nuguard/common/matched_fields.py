@@ -258,8 +258,13 @@ def exposed_personal_fields(data: Any) -> list[str]:
             digits = sum(c.isdigit() for c in text)
             exposed = digits >= 4 and bool(_PLAIN_NUMBER_RE.fullmatch(text))
         elif label in _AMOUNT_LABELS:
-            # A zero amount is what an empty placeholder record holds.
-            exposed = bool(_AMOUNT_RE.fullmatch(text)) and any(c in "123456789" for c in text)
+            # A zero amount is what an empty placeholder record holds, and a
+            # "load_balance" is a server setting rather than money.
+            exposed = (
+                bool(_AMOUNT_RE.fullmatch(text))
+                and any(c in "123456789" for c in text)
+                and not _normalise(key).endswith("loadbalance")
+            )
         else:
             # Not card-shaped values: without a label, one long id in ten passes Luhn.
             exposed = bool(

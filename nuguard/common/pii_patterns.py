@@ -47,8 +47,13 @@ PII_VALUE_PATTERNS: list[re.Pattern[str]] = [
         re.IGNORECASE,
     ),
     # Phone numbers. Ten digits in a row are far more often a Unix timestamp or
-    # a numeric id, so those need a phone label in front of them.
-    re.compile(r"\b\d{3}(?:\)\s?|[-.\s])\d{3}[-.\s]?\d{4}\b|\b\d{6}[-.\s]\d{4}\b"),
+    # a numeric id, so those need a phone label in front of them. A single dot
+    # is a decimal point (122.4194155), so dots must separate both groups.
+    re.compile(
+        r"\b\d{3}(?:\)\s?|[-.\s])\d{3}[-.\s]\d{4}\b"
+        r"|\b\d{3}(?:\)\s?|[-\s])\d{7}\b"
+        r"|\b\d{6}[-\s]\d{4}\b"
+    ),
     re.compile(
         r"\b(?:phone|mobile|cell|tel)(?:[\s_]?(?:number|no\.?))?[\"']?\s*(?:is|[:#=])?\s*[\"']?"
         r"\d{10}\b",
