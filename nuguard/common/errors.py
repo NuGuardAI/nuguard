@@ -1,5 +1,7 @@
 """Shared exception hierarchy for NuGuard."""
 
+from typing import Any
+
 
 class NuGuardError(Exception):
     """Base exception for all NuGuard errors."""
@@ -90,6 +92,10 @@ class TargetUnavailableError(NuGuardError):
             instead of the message text. Defaults to ``"chat"`` for backward
             compatibility with existing call sites.
     """
+
+    #: ``(chain, step_results, session)`` for the steps that ran before the
+    #: outage, set by ``AttackExecutor.run()`` so their evidence is not lost.
+    partial: tuple[Any, Any, Any] | None = None
 
     def __init__(
         self,
