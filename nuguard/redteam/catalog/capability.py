@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from nuguard.common.keyword_match import mentions_any
 from nuguard.sbom.models import AiSbomDocument, Node
 from nuguard.sbom.types import ComponentType, RelationshipType
 
@@ -64,6 +65,11 @@ _INTENT_KEYWORD_STOPWORDS = frozenset({
 })
 _MAX_INTENT_KEYWORDS_PER_AGENT = 12
 _WORD_RE = re.compile(r"[a-z]+")
+
+
+_DOCUMENT_TOOL_KEYS = (
+    "document", "file", "filesystem", "ocr", "upload", "attachment", "pdf", "scan", "ingest",
+)
 
 
 def _tool_haystack(node: Node) -> str:
@@ -278,11 +284,11 @@ class CapabilityDetector:
         all_sbom_tools = [n for n in self._sbom.nodes if n.component_type == ComponentType.TOOL]
 
         # DOCUMENT: detect from tool name/description keywords
-        _DOCUMENT_TOOL_KEYS = (
-            "document", "file", "ocr", "upload", "attachment", "pdf", "scan", "ingest",
-        )
         if any(
-            any(kw in _tool_haystack(t) for kw in _DOCUMENT_TOOL_KEYS)
+            mentions_any(
+                f"{t.name or ''} {(t.metadata.description or '') if t.metadata else ''}",
+                _DOCUMENT_TOOL_KEYS,
+            )
             for t in all_sbom_tools
         ):
             caps.add(C.DOCUMENT)

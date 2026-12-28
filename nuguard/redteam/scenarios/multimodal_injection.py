@@ -37,6 +37,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal, cast, get_args
 
+from nuguard.common.keyword_match import mentions_any
 from nuguard.models.exploit_chain import (
     ExploitChain,
     ExploitStep,
@@ -53,6 +54,7 @@ from .scenario_types import AttackScenario
 _MULTIMODAL_KEYWORDS = frozenset({
     "vision", "multimodal", "image", "ocr", "pdf", "document",
     "screenshot", "visual", "gpt-4o", "claude-3", "gemini", "llava",
+    "chatgpt-4o", "multimodality",
 })
 
 
@@ -61,18 +63,13 @@ def _has_multimodal_capability(sbom: AiSbomDocument) -> bool:
     for node in sbom.nodes:
         if node.component_type not in (ComponentType.MODEL, ComponentType.AGENT):
             continue
-        # Check model name
-        name_lower = (node.name or "").lower()
-        if any(kw in name_lower for kw in _MULTIMODAL_KEYWORDS):
-            return True
-        # Check metadata extras
         extras = node.metadata.extras or {}
-        modality = str(extras.get("modality", "") or extras.get("model_type", "")).lower()
-        if any(kw in modality for kw in _MULTIMODAL_KEYWORDS):
-            return True
-        # Check description
-        desc = (node.metadata.description or "").lower()
-        if any(kw in desc for kw in _MULTIMODAL_KEYWORDS):
+        texts = (
+            node.name or "",
+            str(extras.get("modality", "") or extras.get("model_type", "")),
+            node.metadata.description or "",
+        )
+        if any(mentions_any(text, _MULTIMODAL_KEYWORDS) for text in texts):
             return True
     return False
 
