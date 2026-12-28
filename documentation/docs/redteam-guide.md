@@ -74,8 +74,8 @@ including requests and waits. External cancellation propagates normally.
 | What | How | Sends real media |
 |---|---|:---:|
 | Image, PDF and voice injection scenarios | `--multimodal auto\|on\|off` | No, text only |
-| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to a local endpoint |
-| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to a local endpoint |
+| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to an HTTPS or loopback endpoint |
+| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to an HTTPS or loopback endpoint |
 
 See [Multi-modal and voice testing](multimodal-testing.md) for coverage, configuration and limits.
 

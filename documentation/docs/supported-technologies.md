@@ -180,7 +180,7 @@ If a technology is detected only by the generic signal layer, treat it as a lead
 | Modality | Detected in SBOM | Source rules | Live testing |
 |---|:---:|---|---|
 | Text | ✅ | ✅ | Behavior and red-team |
-| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; local WAV checks |
+| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; WAV checks against fixtures |
 | Image | ✅ input and output | OCR flows | Text simulation |
 | PDF / document | - | - | Text simulation |
 | Video | Aggregate flag only | - | - |
