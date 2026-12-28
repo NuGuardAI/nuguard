@@ -10,6 +10,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ### Added
 
+- **Recovery assurance benchmark (#931):** Offline tests check red-team verdicts for rate limiting, mass assignment, data disclosure and dependency failures against synthetic targets. See the [benchmark guide](recovery-assurance-benchmark.md).
+
 - **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
 
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
