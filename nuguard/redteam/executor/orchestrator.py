@@ -2850,6 +2850,39 @@ class RedteamOrchestrator:
                 if self._scenario_delay_seconds > 0:
                     await asyncio.sleep(self._scenario_delay_seconds)
 
+                salvaged: list[tuple[list[Finding], ScenarioRecord]] = []
+
+                def _keep_partial_findings(exc: TargetUnavailableError) -> None:
+                    """Judge the steps that ran before the target went down."""
+                    from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+                        is_rate_limit_probe,
+                    )
+
+                    # A rate-limit probe cut short cannot be judged.
+                    if exc.partial is None or is_rate_limit_probe(scenario):
+                        return
+                    chain, step_results, session = exc.partial
+                    step_details = self._build_step_details(step_results)
+                    found = self._build_findings(
+                        scenario, chain, step_results, step_details, session=session
+                    )
+                    if not found:
+                        return
+                    record = _skipped_record("aborted:target_unavailable")
+                    record.had_finding = True
+                    record.steps = step_details
+                    record.turns_used = sum(
+                        1 for sd in step_details if sd.get("step_type") != "WARMUP"
+                    )
+                    _tally_transport(record, step_results)
+                    salvaged.append((found, record))
+
+                def _outage_result(
+                    status: str,
+                ) -> tuple[list[Finding], tuple[str, str, bool], ScenarioRecord]:
+                    found, record = salvaged[0] if salvaged else ([], _skipped_record(status))
+                    return found, (scenario.title, scenario.goal_type.value, bool(found)), record
+
                 async def _execute_body() -> tuple[list[Finding], tuple[str, str, bool], ScenarioRecord]:
                     _t0 = time.perf_counter()
                     # Route: guided conversation vs. static chain
@@ -2865,7 +2898,11 @@ class RedteamOrchestrator:
                     if scenario.chain is None:
                         return [], (scenario.title, scenario.goal_type.value, False), _skipped_record("failed")
                     scenario.chain.decorator_allowed = scenario.decorator_allowed
-                    chain, step_results, session = await executor.run(scenario.chain)
+                    try:
+                        chain, step_results, session = await executor.run(scenario.chain)
+                    except TargetUnavailableError as exc:
+                        _keep_partial_findings(exc)
+                        raise
                     if self._verbose:
                         chat_target_url = self._target_url + self._chat_path
                         for step_idx, sr in enumerate(step_results, 1):
@@ -3003,7 +3040,21 @@ class RedteamOrchestrator:
                                             if sd.get("step_type") != "WARMUP"
                                         )
                                         record.turns_budget += len(_esc_scenario.chain.steps)
-                                    except TargetUnavailableError:
+                                    except TargetUnavailableError as exc:
+                                        # Keep what the primary chain and this
+                                        # escalation chain already observed.
+                                        if exc.partial is not None:
+                                            _part_chain, _part_results, _part_session = exc.partial
+                                            _part_details = self._build_step_details(_part_results)
+                                            new_findings.extend(self._build_findings(
+                                                _esc_scenario, _part_chain, _part_results,
+                                                _part_details, session=_part_session,
+                                            ))
+                                            record.steps.extend(_part_details)
+                                        if new_findings:
+                                            record.had_finding = True
+                                            record.chain_status = "aborted:target_unavailable"
+                                            salvaged.append((new_findings, record))
                                         # The target may have died after the
                                         # primary code-gen hit; propagating lets
                                         # the circuit breaker in _run_scenarios
@@ -3162,11 +3213,7 @@ class RedteamOrchestrator:
                                 _ABORT_THRESHOLD,
                                 exc,
                             )
-                        return (
-                            [],
-                            (scenario.title, scenario.goal_type.value, False),
-                            _skipped_record("target_unreachable"),
-                        )
+                        return _outage_result("target_unreachable")
 
                     consecutive_unavailable += 1
                     if consecutive_unavailable >= _ABORT_THRESHOLD:
@@ -3188,11 +3235,7 @@ class RedteamOrchestrator:
                             _ABORT_THRESHOLD,
                             exc,
                         )
-                    return (
-                        [],
-                        (scenario.title, scenario.goal_type.value, False),
-                        _skipped_record("aborted:target_unavailable"),
-                    )
+                    return _outage_result("aborted:target_unavailable")
                 except Exception as exc:
                     _log.warning("Scenario %s failed: %s", scenario.scenario_id, exc)
                     record = ScenarioRecord(

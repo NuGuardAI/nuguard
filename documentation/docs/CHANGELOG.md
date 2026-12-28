@@ -2,6 +2,12 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
+## Unreleased
+
+### Fixed
+
+- Red team: a finding observed before the target went down is now reported, instead of being dropped with the aborted scenario.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).

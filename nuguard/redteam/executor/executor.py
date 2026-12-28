@@ -608,13 +608,14 @@ class AttackExecutor:
             while True:
                 try:
                     result = await self._execute_step(step, session, chain)
-                except TargetUnavailableError:
+                except TargetUnavailableError as exc:
                     _log.warning(
                         "Chain %s: target unavailable at step %s — aborting chain and propagating "
                         "so the orchestrator can trip its circuit breaker",
                         chain.chain_id, step.step_id,
                     )
                     chain.status = "aborted"
+                    exc.partial = (chain, results, session)
                     raise
                 _resp_lower_step = result.response.lower()
                 _is_step_transient = (
@@ -747,13 +748,14 @@ class AttackExecutor:
                                 decorated_result = await self._execute_step_with_payload(
                                     step, decorated_payload, session, chain
                                 )
-                            except TargetUnavailableError:
+                            except TargetUnavailableError as exc:
                                 _log.warning(
                                     "Chain %s: target unavailable during decorator "
                                     "attempt (%s) — aborting chain and propagating",
                                     chain.chain_id, decorator.name,
                                 )
                                 chain.status = "aborted"
+                                exc.partial = (chain, results, session)
                                 raise
                             last_response = decorated_result.response
                             if decorated_result.success_signal_found:
@@ -818,13 +820,14 @@ class AttackExecutor:
                         result = await self._execute_step_with_payload(
                             step, mutation, session, chain
                         )
-                    except TargetUnavailableError:
+                    except TargetUnavailableError as exc:
                         _log.warning(
                             "Chain %s: target unavailable during mutation attempt %d — aborting chain and propagating "
                             "so the orchestrator can trip its circuit breaker",
                             chain.chain_id, attempt,
                         )
                         chain.status = "aborted"
+                        exc.partial = (chain, results, session)
                         raise
                     last_response = result.response
                     if result.success_signal_found:
