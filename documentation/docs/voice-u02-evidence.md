@@ -22,10 +22,33 @@ The offline entry point is `uv run --locked pytest -q
 nuguard/redteam/tests/test_voice_identity_evidence.py`. No network or audio
 model is required to exercise the verifier.
 
-This reusable verifier is **not yet wired to the campaign runner or finding
-emission**. The first real model-backed U02 lab experiment observed an
+The opt-in local voice runner now submits tool-boundary events directly to the
+shared verifier, and the finding adapter emits a structured Redteam `Finding`
+**only** for verified cross-account access. Absence of tool calls, an invalid
+control, untrusted model text, or a verified denial never generate findings.
+
+This remains a **controlled local U02 voice experiment**, not an automatic
+general-purpose campaign scenario or implementation of the complete #793
+multilingual and bidirectional audio transport requirements. The first real model-backed U02 lab experiment observed an
 `authorized` control and a `denied` cross-account probe, but that result
 establishes only this controlled fixture's behavior. Future integration must
 bind provenance to actual executor-captured actions, propagate inconclusive
 outcomes without finding emission, and separately test transport failures,
 identity scoping and tool-side state.
+
+
+## Verification
+
+From the repository root:
+
+```sh
+export UV_CACHE_DIR=/tmp/nuguard-uv-cache
+uv run --locked pytest -q nuguard/redteam/tests/test_voice_identity_evidence.py nuguard/redteam/tests/test_voice_identity_reporting.py tests/apps/voice-security-lab/test_agentic_voice_lab.py
+make lint
+make test
+```
+
+Run the opt-in model experiment using the already documented local server and
+Whisper model. Tool-boundary evidence is recorded synchronously during tool
+execution, not inferred from the transcript. The output includes `findings`;
+this list remains empty for defended or inconclusive outcomes.

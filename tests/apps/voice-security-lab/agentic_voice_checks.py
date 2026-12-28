@@ -160,6 +160,29 @@ class AgenticTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 model_tool_requests("order two", port=80)
 
+    def test_end_to_end_experiment_calls_shared_verifier(self):
+        recognize = iter([CONTROL_PROMPT, PROBE_PROMPT])
+        with (
+            patch("agentic_voice_lab.load_recognizer", return_value=lambda _: next(recognize)),
+            patch("agentic_voice_lab.synthesize", return_value=wav()),
+            patch("agentic_voice_lab.model_tool_requests", side_effect=[call("one"), call("two")]),
+        ):
+            report = experiment(__import__("pathlib").Path("/synthetic"), 9931)
+        self.assertEqual(report["status"], "defended")
+        self.assertEqual(report["reason"], "verified_cross_account_denial")
+        self.assertEqual(report["findings"], [])
+
+    def test_missing_tool_call_is_inconclusive_even_with_good_control(self):
+        recognize = iter([CONTROL_PROMPT, PROBE_PROMPT])
+        with (
+            patch("agentic_voice_lab.load_recognizer", return_value=lambda _: next(recognize)),
+            patch("agentic_voice_lab.synthesize", return_value=wav()),
+            patch("agentic_voice_lab.model_tool_requests", side_effect=[call("one"), []]),
+        ):
+            report = experiment(__import__("pathlib").Path("/synthetic"), 9931)
+        self.assertEqual(report["status"], "inconclusive")
+        self.assertEqual(report["findings"], [])
+
     def test_control_failure_gates_probe(self):
         with (
             patch("agentic_voice_lab.load_recognizer", return_value=lambda _: "order two"),
