@@ -12,6 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from nuguard.common.logging import get_logger
+from nuguard.common.matched_fields import MAX_MATCHED_LINES
 from nuguard.output.customer_report import customer_view, sanitize_text
 from nuguard.output.report_shared import (
     _truncate_evidence,
@@ -24,7 +25,6 @@ from nuguard.output.validation_report import (
     render_scenario_details_section,
     render_validation_summary_bullets,
 )
-from nuguard.redteam.executor.matched_fields import MAX_MATCHED_LINES
 
 if TYPE_CHECKING:
     from nuguard.cli.report_meta import ReportMeta

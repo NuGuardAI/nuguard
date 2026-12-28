@@ -34,6 +34,12 @@ from nuguard.common.console import print_turn as _common_print_turn
 from nuguard.common.http import resolve_chat_request
 from nuguard.common.id_extractor import extract_customer_name, extract_ids
 from nuguard.common.logging import get_logger
+from nuguard.common.matched_fields import (
+    EVIDENCE_PREFIX,
+    MAX_MATCHED_LINES,
+    matched_response_fields,
+    without_matched_lines,
+)
 from nuguard.common.response_data_check import response_holds_only_empty_sensitive_fields
 from nuguard.common.run_checkpoint import (
     PartialRunError,
@@ -50,12 +56,6 @@ from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, Sc
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
-from nuguard.redteam.executor.matched_fields import (
-    EVIDENCE_PREFIX,
-    MAX_MATCHED_LINES,
-    matched_response_fields,
-    without_matched_lines,
-)
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
