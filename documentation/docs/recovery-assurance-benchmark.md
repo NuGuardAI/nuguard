@@ -47,7 +47,8 @@ Authorization cases are not covered yet.
 
 ## Known gaps
 
-These cases are marked `xfail` and stay counted in the JSON summary:
+These cases are marked `xfail` and stay counted in the JSON summary. The last two are
+fixed by #933, so their marks are not strict; remove them once it has merged.
 
 | Case | Expected | Reported |
 | --- | --- | --- |

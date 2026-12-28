@@ -314,7 +314,15 @@ def _params() -> list[Any]:
         pytest.param(
             case,
             id=case.case_id,
-            marks=[pytest.mark.xfail(reason=case.known_gap, strict=True)] if case.known_gap else [],
+            # #933 fixes the failed-probe gap, so it may pass before the marker is removed.
+            marks=[
+                pytest.mark.xfail(
+                    reason=case.known_gap,
+                    strict=case.known_gap != _FAILED_PROBE_READS_AS_DEFENDED,
+                )
+            ]
+            if case.known_gap
+            else [],
         )
         for case in CASES
     ]
