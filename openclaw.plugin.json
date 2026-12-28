@@ -1,6 +1,6 @@
 {
   "id": "nuguard",
-  "version": "0.9.17",
+  "version": "1.0.1",
   "format": "claude-plugin",
   "source": ".claude-plugin/plugin.json",
   "hostTargets": [

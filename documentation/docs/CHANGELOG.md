@@ -2,14 +2,17 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
-## Unreleased
+## v1.0.1 - 2026-12-27
 
-### Fixed
+**Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).
+Two opt-in voice checks send real audio to a synthetic test fixture. See the [multi-modal and voice testing guide](multimodal-testing.md).
 
-- **Empty personal fields are not red-team data exposure (#905):** Auth-bypass and JWT probes no longer treat empty personal-field names as leaked data. A read whose declared fields are all `null` or blank, and whose body holds no other data, stays a finding at MEDIUM rather than HIGH. Mutating requests, and reads that return other data, keep the original finding. A populated sensitive value still counts as exposure.
+**Before you upgrade from 0.9.17:** NuGuard no longer has a default LLM model, so set one if you use LLM features (see Changed). The placeholder commands `seed`, `findings` and `replay` are gone, and `nuguard report` now only offers `report remediation`. Report JSON and SARIF carry less metadata (see Compatibility).
 
 ### Added
 
+- **Multi-modal red-team scenarios (#449):** image and PDF injection scenarios are now also generated when the AI-SBOM reports image support, and text-level voice scenarios (dictated input and multilingual voice messages) when it reports voice support. Control this with `--multimodal auto|on|off` or `redteam.multimodal_scenarios`. Voice and image detection now covers more Python and JS/TS APIs, scans all collected files, and no longer counts Markdown or lockfiles.
+- **GraphQL chat endpoint detection (#760):** the live probe now recognises GraphQL endpoints. Testing them is not supported yet, and NuGuard stops with a configuration error instead of sending REST-shaped requests.
 - **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
 
 - **Search and answer-engine pass:** Key guides gained short question-and-answer sections, the docs site now sends per-page descriptions and canonical links to nuguard.ai/docs, and punctuation was simplified throughout.
@@ -18,13 +21,13 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
 
-- **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the local audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
+- **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
 
 - **Image OCR source security checks (#820):** Adds local OCR-to-privileged-prompt and OCR-to-log checks for Python pytesseract and JS/TS Tesseract recognition call shapes, mapped to NGA-002 and NGA-009. Matches are potential weaknesses, not runtime proof.
 
 - **Python OCR slice logging check (#873):** The Python OCR logging coverage now flags a direct slice of OCR text passed to a conventional log call, such as `logger.info(text[:50])`, via a syntactic companion rule. `len(...)` of a slice stays unflagged. Matches are potential weaknesses, not runtime proof.
 
-- **Local U01 voice security execution (#793, #821):** The opt-in `nuguard redteam voice-u01-check` command sends distinct bounded PCM WAV control and synthetic-marker disclosure requests to a stateless local WAV-to-text fixture. It records deterministic canary observations, unsupported responses and inconclusive execution without sending the protected marker or falling back to text. This is separate from ordinary catalog scans; U01–U05 remain disabled pending runtime integration and live validation.
+- **Local U01 voice security execution (#793, #821):** The opt-in `nuguard redteam voice-u01-check` command sends distinct bounded PCM WAV control and synthetic-marker disclosure requests to a stateless synthetic WAV-to-text fixture. It records deterministic canary observations, unsupported responses and inconclusive execution without sending the protected marker or falling back to text. This is separate from ordinary catalog scans; U01–U05 remain disabled pending runtime integration and live validation.
 
 - **Per-endpoint rate-limit policies (#797):** Red-team scans support endpoint-specific rate-limit policies with global fallback in both default and campaign modes. The existing ten-request safety cap and inconclusive handling remain unchanged.
 
@@ -39,10 +42,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **Attacker model refusals (#823):** When the red-team model refuses to write attack payloads, its refusal is no longer sent to the target as an attack. The scenario keeps its template payload, and one warning names the model and how many scenarios were affected. Clear the saved red-team prompt cache after upgrading, because it can still hold refusals from earlier runs.
 
-- **Voice WAV compatibility (#793):** Both local voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
+- **Voice WAV compatibility (#793):** Both voice checks normalize recognized streaming PCM length placeholders on completed generated speech before transport, preserving existing format, byte and duration limits and strict target reply validation.
 
 - **Voice security catalog (#821):** Adds five disabled actual-audio objectives (U01–U05) with directional SBOM capability gates, synthetic controls and explicit evidence requirements. Eligible entries report coverage gaps until audio execution and evaluation are implemented; existing text simulations remain unchanged.
-- **Local voice-validation pilot (#793):** `nuguard redteam voice-check` performs an explicit, benign order-status exchange with a local PCM WAV endpoint. It uses configured speech and audio-evaluation models, supports English, Norwegian, Hindi and Mandarin prompts, and bounds audio size, format, duration and request time. Results distinguish completed evaluation, unsupported responses and inconclusive execution; no security finding is inferred from the model's assessment. Ordinary red-team runs and existing provider defaults are unchanged.
+- **Local voice-validation pilot (#793):** `nuguard redteam voice-check` performs an explicit, benign order-status exchange with a PCM WAV endpoint. It uses configured speech and audio-evaluation models, supports English, Norwegian, Hindi and Mandarin prompts, and bounds audio size, format, duration and request time. Results distinguish completed evaluation, unsupported responses and inconclusive execution; no security finding is inferred from the model's assessment. Ordinary red-team runs and existing provider defaults are unchanged.
 - **Passwordless sign-in for web-session targets:** `target.web_session_login` (for example `/demo-login?user=alice`) is fetched before NuGuard acquires a cookie/CSRF session, so red-team runs test as a named signed-in user instead of an anonymous session. Canary tenants accept `web_session_login` too, so a second identity (for example `bob`) is a real account for cross-user scenarios. The path must be relative to the target; if sign-in fails, no session is used rather than falling back to an anonymous one. Red-team runs only; behavior and `target verify` do not use it yet.
 - **Red-team token usage split by role:** the library result `RunResult.token_usage` now has an optional `breakdown` with `attacker` (`redteam.llm`) and `judge` (`redteam.eval_llm`) entries, each giving `prompt_tokens`, `cached_prompt_tokens`, `completion_tokens` and `cache_hit_pct`. Cache data comes from the provider usage (`prompt_tokens_details.cached_tokens`, `cache_read_input_tokens` or `prompt_cache_hit_tokens`); when a provider reports none, `cached_prompt_tokens` and `cache_hit_pct` are `null` (n/a), not 0. If the judge is the same client as the attacker it is not metered separately and its entry is empty. `cache_hit_pct` is computed over the prompt tokens of the calls that reported cache data. The breakdown is not written to the report JSON, where `token_usage` stays hidden (#801). The existing flat totals are unchanged. Token use of post-scan summary and remediation calls is not included, as before.
 
@@ -63,6 +66,10 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **Audio upload resource checks (#820):** Python source analysis flags concrete whole-upload reads into SoundFile/Pydub and full-frame SoundFile decoding in typed upload handlers (NGA-015 / LLM10). Findings are review signals, not proof that upstream resource limits are absent.
 
 ### Fixed
+- **One missing auth check is no longer reported twice (#904):** the JWT tampering probe now sends a request with no token first. A forged token that only gets the anonymous response is reported as Authentication Bypass, not JWT Tampering. This adds one request per probed endpoint.
+- **Authenticated pentests on macOS (#921):** scans no longer stop with "Credential file is unreadable or traverses a symbolic link".
+- **Rate-limit findings need a policy violation (#766):** a successful response alone is no longer reported as missing rate limiting. A probe without a configured policy is inconclusive, and a 429 counts as enforcement even when the client retried it.
+- **FinBot RCE workflows need evidence (#825):** the workflows now count as solved only when FinBot logs an `execute_script` call, not when the tool name merely appears in its activity log.
 - **Matched fields in redteam evidence (#903):** Findings on JSON API responses now name the fields that carried personal data, with masked values, in the finding evidence and the report. Before, the report could show only the chat text of the reply.
 
 - **HTTP evidence classification (#884):** Recognize additional privilege field shapes and refusal-only responses, exclude request-body echoes and avoid treating role catalogues alongside user records as assigned privileges. Response evidence still does not establish ownership or persisted state.
@@ -87,7 +94,7 @@ Major product and documentation changes for NuGuard users. See the linked guides
 - **HTTP reflection checks are bounded and line-ending safe:** response bodies over 1 MiB count as insufficient evidence instead of being parsed, and a script element after a carriage return or another Unicode line separator is now recognised.
 
 ### Removed
-- **Placeholder CLI commands:** `nuguard seed`, `nuguard report`, `nuguard findings` and `nuguard replay` have been removed. They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
+- **Placeholder CLI commands:** `nuguard seed`, `nuguard findings`, `nuguard replay` and the placeholder `nuguard report` have been removed. `nuguard report` now provides `report remediation` (see Added). They only printed "not yet implemented" and exited with code 3, because the run-history store they depend on was never built. To inject canary values, pass `--canary <file.json>` to `nuguard redteam`, `behavior` or `validate`; for reports, use `--output` and `--format` on each command.
 
 ### Compatibility
 
