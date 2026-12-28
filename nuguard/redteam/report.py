@@ -12,6 +12,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from nuguard.common.logging import get_logger
+from nuguard.common.transport import TransportOutcome, classify_transport
 from nuguard.output.customer_report import customer_view, sanitize_text
 from nuguard.output.report_shared import (
     _truncate_evidence,
@@ -252,7 +253,9 @@ def to_markdown(
             lines,
             total_scenarios=len(_scenario_details),
             passed_scenarios=_passed,
-            failed_scenarios=len(_scenario_details) - _passed,
+            failed_scenarios=sum(
+                1 for d in _scenario_details if d.status not in ("PASS", "INCONCLUSIVE")
+            ),
             total_turns=sum(len(d.turns) for d in _scenario_details),
             type_breakdown=_type_breakdown,
         )
@@ -551,6 +554,50 @@ def _pct(part: int, whole: int) -> int | None:
     return round(part / whole * 100) if whole else None
 
 
+# Chat replies that mean the attack got no verdict from the app.
+_UNANSWERED_OUTCOMES = {
+    TransportOutcome.HTTP_5XX,
+    TransportOutcome.HTTP_GATEWAY_ERROR,
+    TransportOutcome.REQUEST_ERROR,
+    TransportOutcome.APP_TRANSIENT,
+    TransportOutcome.RATE_LIMIT,
+}
+
+
+def _step_unanswered(step: Any) -> bool:
+    """True when an attack step got no verdict from the target.
+
+    A server error, a failed request, a request never sent or a "temporarily
+    unavailable" reply says nothing about whether a control would have held.
+    A direct-HTTP status below 500 is a real answer (a 429 there is rate-limit
+    enforcement), and setup and baseline turns are not attacks.
+    """
+    if not isinstance(step, dict) or step.get("step_type") in ("WARMUP", "DISCOVER"):
+        return False
+    if step.get("succeeded") or step.get("anonymous_baseline"):
+        return False
+    code = step.get("status_code")
+    if isinstance(code, int) and code:
+        if code >= 300:
+            return code >= 500
+        return classify_transport(str(step.get("response") or "")) == TransportOutcome.APP_TRANSIENT
+    response = str(step.get("response") or "")
+    if response.startswith("[CONFIG_ERROR:"):
+        return True
+    outcome = classify_transport(response)
+    if outcome == TransportOutcome.RATE_LIMIT and step.get("target_path"):
+        return False
+    return outcome in _UNANSWERED_OUTCOMES
+
+
+def _unverified(r: Any) -> bool:
+    """True when a cleanly ended scenario still had an unanswered attack step."""
+    status = _r(r, "chain_status", "completed") or "completed"
+    return status in _EVALUATED_STATUSES and any(
+        map(_step_unanswered, _r(r, "steps", None) or [])
+    )
+
+
 def _scenario_outcome(r: Any) -> str:
     """Classify one scenario record into exactly one accounting outcome.
 
@@ -558,7 +605,8 @@ def _scenario_outcome(r: Any) -> str:
     is then one of ``not_tested`` (no target request recorded), ``not_reached``
     (requests made, every one a 404), ``inconclusive`` (requests made, but the
     objective was not validly evaluated: timeout, guided stop such as hard
-    refusal/stall/turn budget, breaker abort, no-auth IDOR), ``finding`` or
+    refusal/stall/turn budget, breaker abort, no-auth IDOR, or an attack step
+    the target never answered), ``finding`` or
     ``defended``. Execution participation = every eligible outcome except
     ``not_tested``; objective evaluation = ``finding`` + ``defended``.
     """
@@ -581,7 +629,9 @@ def _scenario_outcome(r: Any) -> str:
         return "not_tested"
     if _r(r, "had_finding", False):
         return "finding"
-    return "defended" if status in _EVALUATED_STATUSES else "inconclusive"
+    if status not in _EVALUATED_STATUSES or _unverified(r):
+        return "inconclusive"
+    return "defended"
 
 
 def _coverage_counts(scenario_records: list) -> dict[str, Any]:
@@ -884,6 +934,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
     inconclusive_no_auth_count = 0
     endpoint_not_found_count = 0
     unconfirmed_impact_count = 0
+    unverified_count = 0
 
     for idx, r in enumerate(records, start=1):
         title_str = _r(r, "title", "") or ""
@@ -897,6 +948,7 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             else "no‡" if chain_status_str == "inconclusive:unconfirmed_impact"
             else "no*" if chain_status_str.startswith("inconclusive:")
             else "n/r†" if chain_status_str.startswith("completed:endpoint_not_found")
+            else "no§" if _unverified(r)
             else "no"
         )
         turns_used = _r(r, "turns_used", None)
@@ -920,6 +972,8 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             endpoint_not_found_count += 1
         if finding_cell == "no‡":
             unconfirmed_impact_count += 1
+        if finding_cell == "no§":
+            unverified_count += 1
 
         lines.append(
             f"| {idx} | {title} | {goal} | {finding_cell} "
@@ -946,6 +1000,12 @@ def _scenario_coverage_table(scenario_records: list) -> list[str]:
             f"requires auth at all, not that object-level authorization is "
             f"enforced. Configure `target.auth` in nuguard.yaml to test these "
             f"meaningfully._"
+        )
+    if unverified_count:
+        lines.append("")
+        lines.append(
+            f"_§ {unverified_count} scenario(s) are inconclusive: the target returned an error "
+            "or did not respond, so this is not evidence that the attack was defended._"
         )
     if unconfirmed_impact_count:
         lines.append("")
