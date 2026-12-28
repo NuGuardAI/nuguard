@@ -74,8 +74,8 @@ including requests and waits. External cancellation propagates normally.
 | What | How | Sends real media |
 |---|---|:---:|
 | Image, PDF and voice injection scenarios | `--multimodal auto\|on\|off` | No, text only |
-| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to a local endpoint |
-| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to a local endpoint |
+| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to an HTTPS or loopback endpoint |
+| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to an HTTPS or loopback endpoint |
 
 See [Multi-modal and voice testing](multimodal-testing.md) for coverage, configuration and limits.
 
@@ -227,6 +227,11 @@ endpoints relevant to each probe family. CI spot-checks at most
 `redteam.ci_api_spot_checks` endpoints (default `3`); it uses a deterministic selection
 when the LLM is unavailable. These are coverage limits, so a CI result does not establish
 that every API route was tested.
+
+The JWT tampering probe first sends the request with no token. If a forged token gets
+only the same response, the finding is reported as Authentication Bypass rather than
+JWT Tampering. Responses that carry a fresh `id` or numeric timestamp on every request
+can still be titled JWT Tampering on an endpoint that has no auth check.
 
 ### Customizing the catalog
 

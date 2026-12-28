@@ -159,7 +159,7 @@ The sections above describe what a scan recognizes in source and configuration. 
 | Google ADK | Supported, protocol-aware | A dedicated adapter handles ADK session creation, message submission, and `/run_sse` response parsing. |
 | Google Customer Engagement Suite (CES) | Supported, protocol-aware | A dedicated adapter calls the CES `runSession` API with a gcloud bearer token. |
 | MCP | Scan only | Detected MCP servers, clients, and tools shape attack scenarios, including toxic-flow chains from MCP content into write-capable tools. NuGuard does not connect to an MCP server as a test target. |
-| GraphQL | Not yet | Go `gqlgen` servers are detected as a framework, but individual operations are not extracted, and there is no GraphQL-aware test client. |
+| GraphQL | Detection only | The live probe recognises GraphQL chat endpoints, and Go `gqlgen` servers are detected as a framework. Individual operations are not extracted, and there is no GraphQL-aware test client, so these endpoints cannot be tested yet. |
 | gRPC | Not yet | No detection or test client. |
 
 Outside the two protocol-aware Google adapters, NuGuard tests every HTTP target the same way, whatever language or web framework built it. For example, detecting Gin, Spring, or NestJS does not change how the attack traffic is sent.
@@ -180,7 +180,7 @@ If a technology is detected only by the generic signal layer, treat it as a lead
 | Modality | Detected in SBOM | Source rules | Live testing |
 |---|:---:|---|---|
 | Text | ✅ | ✅ | Behavior and red-team |
-| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; local WAV checks |
+| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; WAV checks against fixtures |
 | Image | ✅ input and output | OCR flows | Text simulation |
 | PDF / document | - | - | Text simulation |
 | Video | Aggregate flag only | - | - |
