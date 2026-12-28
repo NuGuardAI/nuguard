@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 from nuguard.common.llm_client import LLMClient
 from nuguard.common.logging import get_logger
+from nuguard.common.matched_fields import without_matched_lines
 from nuguard.models.finding import Finding
-from nuguard.redteam.executor.matched_fields import without_matched_lines
 
 if TYPE_CHECKING:
     pass

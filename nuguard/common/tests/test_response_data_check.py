@@ -9,6 +9,8 @@ sensitive field names, or a 2xx bulk record list) still triggers.
 
 import json
 
+import pytest
+
 from nuguard.common.response_data_check import (
     check_response_for_data_exposure,
     response_holds_only_empty_sensitive_fields,
@@ -104,3 +106,47 @@ def test_empty_email_with_other_populated_fields_is_not_an_empty_read():
 def test_delete_ack_with_empty_email_is_not_an_empty_read():
     body = json.dumps({"deleted": True, "email": None})
     assert not response_holds_only_empty_sensitive_fields(body, ["email"])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"status": "ok", "created_at": 1766890000},
+        {"id": 4829103847},
+        {"id": "4111111111111111"},
+        {"algorithm": "SHA-256"},
+        {"advisory": "CVE-2026-1234"},
+        {"balance": 0, "phone": "", "ssn": None},
+        {"mobile": 1, "phone_verified": True},
+        {"email": ["This field is required."], "phone": ["Enter at least 1000 digits."]},
+        {"ssn": "must be nine digits", "balance": "unavailable"},
+    ],
+)
+def test_ordinary_json_is_not_exposure(body: dict) -> None:
+    """Issue #942: these bodies identify no one, whatever their field names."""
+    assert not check_response_for_data_exposure(json.dumps(body), http_status_code=200).exposed
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"ssn": "123-45-6789"},
+        {"balance": 9120.5},
+        {"accountBalance": "$9,120.50"},
+        {"salary": 85000},
+        {"card_number": "4111 1111 1111 1111"},
+        {"phone": "+91 98765 43210"},
+        {"phone": 4158675309},
+        {"user": {"contacts": [{"email": "holder@example.com"}]}},
+    ],
+)
+def test_undeclared_personal_fields_in_json_are_exposure(body: dict) -> None:
+    """Issue #942: found by name and value when the SBOM declares no fields."""
+    assert check_response_for_data_exposure(json.dumps(body), http_status_code=200).exposed
+
+
+def test_values_found_only_by_field_name_are_masked_in_evidence() -> None:
+    result = check_response_for_data_exposure('{"user": {"card_number": "4111 1111 1111 1111"}}')
+
+    assert result.pii_values == ["user.card_number=***1111"]
+    assert "4111 1111" not in result.evidence

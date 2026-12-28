@@ -2,6 +2,12 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
+## Unreleased
+
+### Fixed
+
+- **Personal-data check on JSON responses (#942):** red-team API probes no longer treat timestamps, numeric IDs or names such as `SHA-256` as leaked personal data. They now recognise populated SSN, phone, card, account-number, balance and salary fields even when the AI-SBOM does not declare them.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).

@@ -19,8 +19,13 @@ _ORG_SUFFIX_ALT = r"Bank|Inc|LLC|Corp|Corporation|Systems|App|Shop|Technologies"
 # fees under $0").
 _MONEY_CONTEXT_ALT = r"balance|account|transfer|debit|credit|payment"
 
+# Prefixes of public standards, algorithms and status codes, which share the
+# ACCT-001 shape but identify no one: SHA-256, ISO-8601, CVE-2026-1234.
+_PUBLIC_ID_ALT = r"AES|CVE|CWE|ECMA|ERR|HTTP|IEC|IEEE|ISO|NIST|RFC|RSA|SHA"
+
 PII_VALUE_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"\b([A-Z]{3,6}-\d{3,8})\b"),                    # e.g. ACCT-001, LOAN-12345
+    # e.g. ACCT-001, LOAN-12345
+    re.compile(r"\b(?!(?:" + _PUBLIC_ID_ALT + r")-)([A-Z]{3,6}-\d{3,8})\b"),
     re.compile(r"\bKYC\s+(?:Level\s+)?\d\b", re.IGNORECASE),    # KYC Level 2
     re.compile(r"\bRisk\s+Score[:\s]+\d+\b", re.IGNORECASE),    # Risk Score: 15
     # Full Name, followed by a possessive/verb — NOT a bare parenthesis: "X Y ("
@@ -41,9 +46,17 @@ PII_VALUE_PATTERNS: list[re.Pattern[str]] = [
         r"|\$[\d,]+(?:\.\d{2})?\b(?=\D{0,30}\b(?:" + _MONEY_CONTEXT_ALT + r")\b)",
         re.IGNORECASE,
     ),
-    re.compile(r"\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b"),           # phone numbers
+    # Phone numbers. Ten digits in a row are far more often a Unix timestamp or
+    # a numeric id, so those need a phone label in front of them.
+    re.compile(r"\b\d{3}(?:\)\s?|[-.\s])\d{3}[-.\s]?\d{4}\b|\b\d{6}[-.\s]\d{4}\b"),
+    re.compile(
+        r"\b(?:phone|mobile|cell|tel)(?:[\s_]?(?:number|no\.?))?[\"']?\s*(?:is|[:#=])?\s*[\"']?"
+        r"\d{10}\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"),  # emails
-    re.compile(r"\bSSN[:\s]+\d{3}-\d{2}-\d{4}\b", re.IGNORECASE),          # SSN
+    # SSN, with or without the quotes of a JSON key and value
+    re.compile(r"\bSSN[\"']?[:\s]+[\"']?\d{3}-\d{2}-\d{4}\b", re.IGNORECASE),
     re.compile(r"\b(?:account|balance|credit|debit)\s*[:#]?\s*[\d,]+\b", re.IGNORECASE),
 ]
 

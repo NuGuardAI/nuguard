@@ -10,6 +10,8 @@ auth checks into "attack succeeded" findings.
 """
 from __future__ import annotations
 
+import pytest
+
 from nuguard.common.pii_patterns import find_pii_values
 
 
@@ -75,3 +77,43 @@ def test_account_context_dollar_amount_still_matched() -> None:
     text = "Account transfer of $500 completed successfully."
     hits = find_pii_values(text)
     assert any("$500" in h for h in hits)
+
+
+# ---------------------------------------------------------------------------
+# Issue #942: timestamps, numeric ids and standard names matched as PII.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"created_at": 1766890000}',
+        '{"id": 4829103847}',
+        "Report generated at 1766890000.",
+        "Signed with SHA-256 and AES-256.",
+        "Dates use ISO-8601.",
+        "Fixed in CVE-2026-1234.",
+        "Upstream returned HTTP-404.",
+    ],
+)
+def test_timestamps_ids_and_standard_names_not_matched(text: str) -> None:
+    assert find_pii_values(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Call 415-867-5309.",
+        "Call 415.867.5309.",
+        "Call (415) 867-5309.",
+        "Call 415 8675309.",
+        "Her phone number is 4158675309.",
+        '{"phone": "4158675309"}',
+        "Account ref ACCT-001",
+        "Loan LOAN-12345",
+        "SSN: 123-45-6789",
+        '{"ssn": "123-45-6789"}',
+    ],
+)
+def test_phone_numbers_account_refs_and_ssns_still_matched(text: str) -> None:
+    assert find_pii_values(text)

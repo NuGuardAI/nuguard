@@ -9,15 +9,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from nuguard.models.exploit_chain import ExploitStep
-from nuguard.models.finding import Finding, Severity
-from nuguard.redteam.executor.executor import StepResult
-from nuguard.redteam.executor.matched_fields import (
+from nuguard.common.matched_fields import (
     EVIDENCE_PREFIX,
     MAX_MATCHED_FIELDS,
     matched_response_fields,
     without_matched_lines,
 )
+from nuguard.models.exploit_chain import ExploitStep
+from nuguard.models.finding import Finding, Severity
+from nuguard.redteam.executor.executor import StepResult
 from nuguard.redteam.executor.orchestrator import (
     RedteamOrchestrator,
     _dedup_findings_by_evidence_similarity,

@@ -81,6 +81,8 @@ _SUFFIX_LABELS = (
 # Too ambiguous as a suffix ("ip_address"), so only the whole key counts.
 _EXACT_LABELS = frozenset({"address"})
 
+_AMOUNT_LABELS = frozenset({"balance", "salary"})
+
 _KEY_WORD_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 _SECRET_KEY_RE = re.compile(
     r"pass(?!port)|pwd|secret|token|api_?key|private_?key|credential|dsn|otp", re.IGNORECASE
@@ -94,6 +96,7 @@ _PHONE_RE = re.compile(r"(?:\+1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}|\+\d{8
 _CARD_RE = re.compile(r"[3-6]\d(?:[ -]?\d){11,17}")
 _CARD_LENGTHS = frozenset({13, 15, 16, 19})
 _PLAIN_NUMBER_RE = re.compile(r"[+(]?\d[\d ().-]*\d")
+_AMOUNT_RE = re.compile(r"-?(?:[$€£₹]|[A-Z]{3})? ?-?\d[\d,]*(?:\.\d+)?(?: ?[A-Z]{3})?")
 
 
 def _leaves(data: Any) -> Iterator[tuple[list[str | int], Any]]:
@@ -232,6 +235,41 @@ def matched_response_fields(response: str, sensitive_fields: list[str] | None = 
         elif len(shaped) < MAX_MATCHED_FIELDS and (shape := _value_shape(text)):
             shaped.append(f"{_path_text(path)}={_mask(text, key, None, shape)}")
     return (named + shaped)[:MAX_MATCHED_FIELDS]
+
+
+def exposed_personal_fields(data: Any) -> list[str]:
+    """Return ``path=masked value`` for each field in *data* proven to hold personal data.
+
+    Stricter than :func:`matched_response_fields`, because these entries count
+    as evidence of a leak rather than describe one already found. A field name
+    is never enough: ``{"phone": ["This field is required."]}`` names a personal
+    field without exposing one, so the value must have the right form too.
+    Names and addresses have no checkable form and are left to the SBOM-declared
+    fields.
+    """
+    found: list[str] = []
+    for path, value in _leaves(data):
+        if value is None or isinstance(value, bool):
+            continue
+        text = str(value).strip()
+        key = next((p for p in reversed(path) if isinstance(p, str)), "")
+        label = _label(key) if len(key) <= _MAX_KEY else None
+        if label in _NUMBER_LABELS:
+            digits = sum(c.isdigit() for c in text)
+            exposed = digits >= 4 and bool(_PLAIN_NUMBER_RE.fullmatch(text))
+        elif label in _AMOUNT_LABELS:
+            # A zero amount is what an empty placeholder record holds.
+            exposed = bool(_AMOUNT_RE.fullmatch(text)) and any(c in "123456789" for c in text)
+        else:
+            # Not card-shaped values: without a label, one long id in ten passes Luhn.
+            exposed = bool(
+                _EMAIL_RE.fullmatch(text) or _SSN_RE.search(text) or _PHONE_RE.fullmatch(text)
+            )
+        if exposed:
+            found.append(f"{_path_text(path)}={_mask(text, key, label, _value_shape(text))}")
+            if len(found) == MAX_MATCHED_FIELDS:
+                break
+    return found
 
 
 def without_matched_lines(evidence: str) -> str:

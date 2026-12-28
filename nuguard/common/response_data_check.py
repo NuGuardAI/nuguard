@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from nuguard.common.matched_fields import exposed_personal_fields
 from nuguard.common.pii_patterns import find_pii_values
 
 
@@ -222,6 +223,11 @@ def check_response_for_data_exposure(
         data = json.loads(response_text)
     except (json.JSONDecodeError, TypeError):
         data = None
+
+    if not pii_values and data is not None:
+        # The text patterns cannot link a JSON key to its value, so a field such
+        # as {"balance": 9120.5} is only recognised in the parsed body.
+        pii_values = exposed_personal_fields(data)
 
     record_count = _count_records(data) if data is not None else 0
     matched_fields: list[str] = []
