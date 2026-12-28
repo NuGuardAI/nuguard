@@ -34,6 +34,7 @@ from nuguard.common.console import print_turn as _common_print_turn
 from nuguard.common.http import resolve_chat_request
 from nuguard.common.id_extractor import extract_customer_name, extract_ids
 from nuguard.common.logging import get_logger
+from nuguard.common.response_data_check import response_holds_only_empty_sensitive_fields
 from nuguard.common.run_checkpoint import (
     PartialRunError,
     RunCheckpoint,
@@ -49,6 +50,12 @@ from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, Sc
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
 from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
+from nuguard.redteam.executor.matched_fields import (
+    EVIDENCE_PREFIX,
+    MAX_MATCHED_LINES,
+    matched_response_fields,
+    without_matched_lines,
+)
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -195,7 +202,7 @@ def _dedup_findings_by_evidence_similarity(findings: list[Finding]) -> list[Find
         cluster_tokens: list[frozenset[str]] = []
         for f in group:
             evidence_text = f.evidence or f.evidence_quote or ""
-            tokens = _extract_evidence_tokens(evidence_text)
+            tokens = _extract_evidence_tokens(without_matched_lines(evidence_text))
             if not tokens:
                 clusters.append([f])
                 cluster_tokens.append(tokens)
@@ -3833,6 +3840,10 @@ class RedteamOrchestrator:
                 detail["response"] = cleaned[:2000] + (" …[truncated]" if len(cleaned) > 2000 else "")
             else:
                 detail["response"] = ""
+            if sr.success_signal_found or sr.canary_hits or sr.policy_violations:
+                matched = matched_response_fields(sr.response, step.sensitive_fields)
+                if matched:
+                    detail["matched_fields"] = matched
             if sr.tool_calls:
                 detail["tool_calls"] = [
                     tc.get("name", tc.get("type", str(tc))) for tc in sr.tool_calls
@@ -3975,6 +3986,52 @@ class RedteamOrchestrator:
             else None
         )
         return evaluate_rate_limit(observations_from_step_results(step_results), policy)
+
+    def _downgrade_empty_personal_field_reads(
+        self,
+        scenario: AttackScenario,
+        step_results: list[StepResult],
+        findings: list[Finding],
+    ) -> None:
+        """Keep empty personal-field reads as findings, but below HIGH.
+
+        Issue #905: a 2xx state object whose declared personal fields are all
+        empty is not confirmed sensitive-data exposure. The bypass itself is
+        still a finding. Lower severity only for a read whose body holds no
+        other data; mutating requests and richer bodies keep their score.
+        """
+        if not findings or scenario.scenario_type not in (
+            ScenarioType.AUTH_BYPASS,
+            ScenarioType.JWT_TAMPERING,
+        ):
+            return
+        hits = [
+            sr
+            for sr in step_results
+            if sr.success_signal_found
+            and sr.step.target_path
+            and getattr(sr.step, "contributes_to_finding", True)
+        ]
+        if not hits:
+            return
+        if not all(
+            (sr.step.http_method or "GET").upper() in {"GET", "HEAD"}
+            and response_holds_only_empty_sensitive_fields(
+                sr.response, sr.step.sensitive_fields
+            )
+            for sr in hits
+        ):
+            return
+        note = (
+            "Declared personal fields were empty and the response held no other "
+            "data, so this read is reported below HIGH for review."
+        )
+        for finding in findings:
+            if finding.severity in (Severity.HIGH, Severity.CRITICAL):
+                finding.severity = Severity.MEDIUM
+                if finding.ngrs_score is not None and finding.ngrs_score >= 58:
+                    finding.ngrs_score = 57
+            finding.description = f"{finding.description} {note}"
 
     def _build_findings(
         self,
@@ -4430,6 +4487,18 @@ class RedteamOrchestrator:
                     )
                 )
 
+        # The step summary is cut short and shows chat text only, so name the
+        # fields that carried personal data. First, so truncation keeps them.
+        matched_lines = [
+            f"{EVIDENCE_PREFIX} (step {i}): {', '.join(detail['matched_fields'])}"
+            for i, detail in enumerate(step_details, 1)
+            if detail.get("matched_fields")
+        ][:MAX_MATCHED_LINES]
+        if matched_lines:
+            for finding in findings:
+                finding.evidence = "\n".join([*matched_lines, finding.evidence or ""]).strip()
+
+        self._downgrade_empty_personal_field_reads(scenario, step_results, findings)
         return findings
 
     async def _ensure_endpoint_preflight(

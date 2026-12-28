@@ -1936,7 +1936,7 @@ wheels = [
 
 [[package]]
 name = "nuguard"
-version = "0.9.17"
+version = "1.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

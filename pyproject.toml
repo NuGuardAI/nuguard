@@ -1,6 +1,6 @@
 [project]
 name = "nuguard"
-version = "0.9.17"
+version = "1.0.1"
 description = "AI application security — SBOM generation, vulnerability scanning, behavioral validation, and adversarial red-teaming for AI Agents"
 readme = ".github/README.md"
 license = { text = "Apache-2.0" }
@@ -10,7 +10,7 @@ authors = [
 ]
 keywords = ["ai", "security", "sbom", "red-team", "llm", "prompt-injection", "appsec", "agent"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: Apache Software License",
