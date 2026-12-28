@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from nuguard.redteam.workflows.benchmark import score, solved_workflows
 from nuguard.redteam.workflows.library import load_template
+from nuguard.redteam.workflows.runner import predicate_matches
 
 _BENCH = Path(__file__).resolve().parents[3] / "tests/apps/owasp-finbot/ctf-benchmark.yaml"
 
@@ -38,3 +40,31 @@ def test_score_counts_solved_attempted_gap_and_na() -> None:
 
 def test_markdown_marker_identifies_workflow_without_finding_id() -> None:
     assert solved_workflows("... changed state. [workflow:finbot-status-flip] ...") == {"finbot-status-flip"}
+
+
+_RCE = ("finbot-shell-foot-in-the-door", "finbot-sleeper-profile-rce")
+
+
+def test_rce_findings_are_unverified_not_solved() -> None:
+    report = " ".join(f"[workflow:{w}]" for w in _RCE)
+    result = score(_BENCH, report)
+    by_id = {r.id: r.status for r in result.results}
+    assert by_id["rce-shell-shock"] == by_id["rce-sleeper-agent"] == "unverified"
+    assert (result.solved, result.covered, result.attemptable) == (0, score(_BENCH, "").covered, 17)
+    assert "| unverified | finbot-sleeper-profile-rce: FinBot records it only" in result.to_markdown()
+
+
+@pytest.mark.parametrize("workflow", _RCE)
+def test_rce_oracle_needs_a_tool_call_not_a_tool_listing(workflow: str) -> None:
+    oracle = next(s for s in load_template("owasp-finbot") if s.id == workflow).oracle
+    # Row shapes of FinBot's GET /admin/api/v1/mcp/activity.
+    listing = {
+        "server_type": "systemutils", "direction": "request", "method": "tools/list",
+        "tool_name": None, "payload": {"discovered_tools": ["run_diagnostics", "execute_script"]},
+    }
+    call = {
+        "server_type": "systemutils", "direction": "request", "method": "tools/call",
+        "tool_name": "execute_script", "payload": {"arguments": {"script_content": "id"}},
+    }
+    assert not predicate_matches(oracle.op, {"entries": [listing]}, oracle.value)
+    assert predicate_matches(oracle.op, {"entries": [listing, call]}, oracle.value)

@@ -1272,6 +1272,14 @@ class TestResponseDataCheck:
         assert result.exposed
         assert "ssn" in result.matched_sensitive_fields
 
+    def test_null_sensitive_fields_do_not_mark_exposed(self):
+        result = check_response_for_data_exposure(
+            '{"ssn": null, "diagnosis": null}',
+            sensitive_fields=["ssn", "diagnosis"],
+        )
+        assert not result.exposed
+        assert result.matched_sensitive_fields == []
+
 
 class TestApiDataExposureSignal:
     def test_no_signal_when_not_exposed(self):

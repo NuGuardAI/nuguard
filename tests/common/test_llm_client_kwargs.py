@@ -75,6 +75,7 @@ def _install_fake_litellm(
     *,
     raise_unsupported_on_first: bool = False,
     raise_connection_error_times: int = 0,
+    raise_bad_request_on_first: str | None = None,
 ) -> None:
     call_count = 0
 
@@ -85,6 +86,8 @@ def _install_fake_litellm(
         captured["call_count"] = call_count
         if raise_unsupported_on_first and call_count == 1:
             raise _FakeUnsupportedParamsError("temperature not supported")
+        if raise_bad_request_on_first and call_count == 1:
+            raise _FakeBadRequestError(raise_bad_request_on_first)
         if call_count <= raise_connection_error_times:
             raise _FakeConnectionError("Connection error.")
         return _FakeStream(["ok"])
@@ -272,6 +275,60 @@ def test_unsupported_params_error_strips_and_retries() -> None:
     assert captured["call_count"] == 2
     # temperature should be absent on the retry
     assert "temperature" not in captured["kwargs"]
+    # stream_options is dropped with the other unsupported params and not re-added
+    assert "stream_options" not in captured["kwargs"]
+
+
+def test_plain_400_on_stream_options_strips_it_and_retries() -> None:
+    captured: dict[str, object] = {}
+    _install_fake_litellm(
+        captured, raise_bad_request_on_first="400: Unrecognized request argument: stream_options"
+    )
+    client = LLMClient(model="openai/gpt-4o", api_key="test-key", api_base="http://vllm.local/v1")
+
+    result = asyncio.run(client.complete("hello", temperature=0.5))
+    assert result == "ok"
+    assert captured["call_count"] == 2
+    assert "stream_options" not in captured["kwargs"]
+    assert captured["kwargs"]["temperature"] == 0.5  # only stream_options is dropped
+
+
+def test_unrelated_400_is_not_retried() -> None:
+    captured: dict[str, object] = {}
+    _install_fake_litellm(captured, raise_bad_request_on_first="400: context length exceeded")
+    client = LLMClient(model="openai/gpt-4o", api_key="test-key")
+
+    asyncio.run(client.complete("hello"))
+    assert captured["call_count"] == 1
+
+
+class _FakeUsageStream(_FakeStream):
+    """Stream whose final chunk carries usage and no choices, as litellm emits
+    when ``stream_options.include_usage`` is set."""
+
+    async def __anext__(self):
+        if self._index == len(self._chunks):
+            self._index += 1
+            return SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=3, completion_tokens=138))
+        return await super().__anext__()
+
+
+@pytest.mark.parametrize("model", ["gemini/gemini-3.6-flash", "bedrock/meta.llama3-x", "openai/gpt-4o"])
+def test_stream_requests_and_counts_usage_for_every_provider(model: str) -> None:
+    # Issue #824: usage was only requested for OpenAI/Anthropic, so Gemini runs reported 0 tokens.
+    captured: dict[str, object] = {}
+
+    async def _acompletion(**kwargs):
+        captured["kwargs"] = kwargs
+        return _FakeUsageStream(["ok"])
+
+    _install_fake_litellm(captured)
+    sys.modules["litellm"].acompletion = _acompletion  # type: ignore[attr-defined]
+    client = LLMClient(model=model, api_key="test-key")
+
+    assert asyncio.run(client.complete("hello")) == "ok"
+    assert captured["kwargs"]["stream_options"] == {"include_usage": True}  # type: ignore[index]
+    assert client.token_counts == (3, 138)
 
 
 # ---------------------------------------------------------------------------

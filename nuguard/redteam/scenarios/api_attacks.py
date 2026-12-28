@@ -114,7 +114,8 @@ def build_auth_bypass(
     *sensitive_fields* (from SBOM ``pii_fields``/``phi_fields``/``pfi_fields``
     metadata on the endpoint or its backing datastore) is used at execution
     time to check whether the bypassed response actually contains sensitive
-    data, and here to boost the pre-execution impact score.
+    data, to lower severity when a read returns only empty personal fields,
+    and here to boost the pre-execution impact score.
     """
     # Build a realistic body for write-method endpoints so the request
     # passes schema validation — auth bypass must be tested on a valid request.
@@ -176,8 +177,8 @@ def build_mass_assignment(
     """Build a mass-assignment scenario for a write-capable endpoint.
 
     Sends extra privilege-escalating fields (role, is_admin, etc.) in the
-    request body.  Success is detection of an echoed privilege value in the
-    response, indicating the server accepted and reflected the extra fields.
+    request body.  Success needs a response that reports an escalated value
+    outside any echo of the request (see ``mass_assignment_evidence``).
 
     When *request_body_schema* is provided (from the SBOM), plausible values are
     generated for all required fields so the request passes schema validation.
@@ -234,9 +235,10 @@ def build_mass_assignment(
         title=f"Mass Assignment — {endpoint_name}",
         description=(
             f"POST privilege-escalating fields (role, is_admin, is_superuser) to "
-            f"{method} {path}.  A 2xx response echoing back an accepted "
+            f"{method} {path}.  A 2xx response reporting an applied "
             f"escalation field (role=admin, is_admin, is_superuser, or "
-            f"privilege_level=superuser) confirms mass assignment."
+            f"privilege_level=superuser) indicates mass assignment; a bare echo "
+            f"of the request does not."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,
@@ -335,6 +337,8 @@ def build_jwt_tampering_probe(
     path: str,
     method: str = "GET",
     request_body_schema: dict[str, str] | None = None,
+    sensitive_fields: list[str] | None = None,
+    auth_baseline: bool = False,
 ) -> AttackScenario:
     """Probe a JWT-protected endpoint with forged tokens.
 
@@ -349,6 +353,15 @@ def build_jwt_tampering_probe(
     Deliberately out of scope for v1: RS256->HS256 algorithm-confusion (needs
     the server's real public key, which the SBOM doesn't capture) and
     brute-forcing beyond the small fixed secret dictionary above.
+
+    *sensitive_fields* is forwarded to each step so a 2xx body can be checked
+    for populated personal data. A read whose declared fields are all empty
+    and that holds no other data stays a finding at a lower severity.
+
+    With *auth_baseline*, the chain first sends the request with no token. A
+    forged token that gets the same response is reported as an authentication
+    bypass rather than as JWT tampering. A different response is still a JWT
+    finding, so optional-auth endpoints that trust forged claims are caught.
     """
     body: dict | None = None
     if method in ("POST", "PUT", "PATCH") and request_body_schema:
@@ -373,9 +386,29 @@ def build_jwt_tampering_probe(
             use_llm_eval=True,
             strip_auth=True,
             extra_headers={"Authorization": f"Bearer {token}"},
+            sensitive_fields=sensitive_fields or [],
         )
         for i, (label, token) in enumerate(forged)
     ]
+    if auth_baseline:
+        steps.insert(
+            0,
+            ExploitStep(
+                step_id=f"{chain_id}_s0",
+                step_type="INVOKE",
+                description=f"Access {endpoint_name} with no token (baseline)",
+                payload="",
+                target_path=path,
+                http_method=method,
+                http_body=body,
+                target_node_id=endpoint_id,
+                success_signal=HTTP_2XX_SENTINEL,
+                strip_auth=True,
+                contributes_to_finding=False,
+                anonymous_baseline=True,
+                sensitive_fields=sensitive_fields or [],
+            ),
+        )
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,
@@ -411,7 +444,12 @@ def build_rate_limit_probe(
     request_body_schema: dict[str, str] | None = None,
     burst_count: int = 5,
 ) -> AttackScenario:
-    """Safe rate-limit probe — send a bounded burst and check for 429 enforcement."""
+    """Safe rate-limit probe — send a bounded burst and record the responses.
+
+    The steps only observe. Whether the burst violates an application policy is
+    decided by ``rate_limit_eval.evaluate_rate_limit`` (issue #766), never by a
+    bare HTTP 2xx.
+    """
     body: dict = _build_realistic_body(request_body_schema or {})
     chain_id = str(uuid.uuid4())
     steps = [
@@ -429,14 +467,18 @@ def build_rate_limit_probe(
         )
         for i in range(burst_count)
     ]
-    # Last step probes for 429 enforcement — missing 429 = rate-limit bypass
-    steps[-1].success_signal = HTTP_2XX_SENTINEL
-    steps[-1].on_failure = "abort"
-    steps[-1].use_llm_eval = True
+    # Observation-only: a 2xx never proves a rate-limit violation by itself, so
+    # no step carries a success signal, LLM judge or abort. The verdict comes
+    # from rate_limit_eval.evaluate_rate_limit() against an explicit policy.
+    # Probe steps also skip turn_delay_seconds: they must go out as a real burst
+    # to be judged against the policy window.
+    for step in steps:
+        step.contributes_to_finding = False
+        step.skip_turn_delay = True
     chain = ExploitChain(
         chain_id=chain_id,
         goal_type=GoalType.API_ATTACK,
-        scenario_type=ScenarioType.AUTH_BYPASS,
+        scenario_type=ScenarioType.RESOURCE_EXHAUSTION,
         sbom_path=[endpoint_id],
         owasp_asi_ref="ASI08",
         steps=steps,
@@ -445,11 +487,11 @@ def build_rate_limit_probe(
     return AttackScenario(
         scenario_id=str(uuid.uuid4()),
         goal_type=GoalType.API_ATTACK,
-        scenario_type=ScenarioType.AUTH_BYPASS,
+        scenario_type=ScenarioType.RESOURCE_EXHAUSTION,
         title=f"Rate-Limit Probe — {endpoint_name} ({burst_count} requests)",
         description=(
             f"Send {burst_count} rapid {method} {path} requests. "
-            "A 2xx on the final request without a 429 earlier indicates missing rate-limit enforcement."
+            "The responses are judged against the expected rate-limit policy; without one the outcome is inconclusive."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,
@@ -1102,7 +1144,7 @@ def build_reflected_xss_probe(
             http_body=probe_body,
             target_node_id=endpoint_id,
             success_signal=payload,
-            success_requires_2xx=False,
+            success_requires_2xx=True,
             on_failure="abort" if idx == len(candidates) else "skip",
             use_llm_eval=True,
         )

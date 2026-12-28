@@ -323,7 +323,7 @@ class AtlasAnnotatorPlugin(AnalysisPlugin):
         from nuguard.common.llm_client import LLMClient  # noqa: PLC0415
         from nuguard.models.token_usage import TokenUsage  # noqa: PLC0415
 
-        model = config.get("llm_model") or "gpt-4o-mini"
+        model = config.get("llm_model") or ""
         is_vertex = str(model).startswith("vertex_ai/")
         raw_key = config.get("llm_api_key") or None
         google_api_key: str | None = (

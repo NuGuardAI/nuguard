@@ -121,56 +121,9 @@ uv run pytest tests/test_config.py tests/test_secret_store.py -q
 
 echo "[2/3] App prepublish sanity runs"
 matched_filter=0
-for entry in "${APP_RUNS[@]}"; do
-  IFS='|' read -r name cfg sbom_out behavior_base redteam_base expected_endpoint <<< "$entry"
 
-  if [[ -n "$FILTER_APP" && "$name" != "$FILTER_APP" ]]; then
-    continue
-  fi
-  matched_filter=1
-
-  mkdir -p "$(dirname "$behavior_base")"
-
-  echo "---"
-  echo "[APP] ${name}"
-  app_start="$(date +%s)"
-
-  # Do not let reports from an earlier invocation satisfy this run's gates.
-  rm -f -- "${behavior_base}.json" "${behavior_base}.md" \
-    "${redteam_base}.json" "${redteam_base}.md"
-
-  # SBOM generation is expected to be strictly successful.
-  run_with_allowed_rc "${name}: sbom" "0" \
-    uv run nuguard sbom generate \
-      --config "$cfg" \
-      --format json \
-      -o "$sbom_out"
-
-  # Findings from app-under-test must not block publishing NuGuard itself.
-  # Allow severity/gating exit codes and enforce quality via JSON checks below.
-  run_with_allowed_rc "${name}: behavior" "0,1,2" \
-    uv run nuguard behavior \
-      --config "$cfg" \
-      --mode minimal \
-      --format json \
-      --format markdown \
-      --output "$behavior_base" \
-      --verbose
-
-  run_with_allowed_rc "${name}: redteam" "0,1,2" \
-    uv run nuguard redteam \
-      --config "$cfg" \
-      --profile minimal \
-      --format json \
-      --format markdown \
-      --output "$redteam_base" \
-      --verbose
-
-  behavior_json="${behavior_base}.json"
-  redteam_json="${redteam_base}.json"
-
-  # Behavior gates: non-empty artifact, scenarios_executed > 0, explicit endpoint resolution.
-  if ! behavior_summary="$(uv run python - "$behavior_json" "$expected_endpoint" 2>&1 <<'PY'
+# Python gate checks, defined at top level: Bash 3.2 cannot parse a quoted heredoc inside $( ) (#785).
+IFS= read -r -d '' BEHAVIOR_GATE_PY <<'PY' || true
 import json
 import pathlib
 import sys
@@ -200,17 +153,7 @@ if outcome.startswith("aborted") or outcome == "inconclusive_target_errors":
     raise SystemExit(f"behavior_scan_outcome_not_live:{outcome}")
 print(f"outcome={outcome};scenarios={executed};endpoint_source={source or 'unknown'};effective_endpoint={effective or 'unknown'}")
 PY
-)"; then
-    echo "::error title=NuGuard prepublish sanity failed::${name}: behavior gate check failed: ${behavior_summary}"
-    echo "[FAIL] ${name}: behavior gate check failed: ${behavior_summary}" >&2
-    write_job_summary "$name" "${behavior_base}.md" "${redteam_base}.md" \
-      "behavior gate check failed: ${behavior_summary}"
-    exit 1
-  fi
-
-  # Redteam gates: non-empty artifact, scenarios executed, no inconclusive target-errors,
-  # explicit endpoint resolution, and not overwhelmingly aborted/failed.
-  if ! redteam_summary="$(uv run python - "$redteam_json" "$expected_endpoint" 2>&1 <<'PY'
+IFS= read -r -d '' REDTEAM_GATE_PY <<'PY' || true
 import json
 import pathlib
 import sys
@@ -267,7 +210,67 @@ print(
     )
 )
 PY
-)"; then
+
+for entry in "${APP_RUNS[@]}"; do
+  IFS='|' read -r name cfg sbom_out behavior_base redteam_base expected_endpoint <<< "$entry"
+
+  if [[ -n "$FILTER_APP" && "$name" != "$FILTER_APP" ]]; then
+    continue
+  fi
+  matched_filter=1
+
+  mkdir -p "$(dirname "$behavior_base")"
+
+  echo "---"
+  echo "[APP] ${name}"
+  app_start="$(date +%s)"
+
+  # Do not let reports from an earlier invocation satisfy this run's gates.
+  rm -f -- "${behavior_base}.json" "${behavior_base}.md" \
+    "${redteam_base}.json" "${redteam_base}.md"
+
+  # SBOM generation is expected to be strictly successful.
+  run_with_allowed_rc "${name}: sbom" "0" \
+    uv run nuguard sbom generate \
+      --config "$cfg" \
+      --format json \
+      -o "$sbom_out"
+
+  # Findings from app-under-test must not block publishing NuGuard itself.
+  # Allow severity/gating exit codes and enforce quality via JSON checks below.
+  run_with_allowed_rc "${name}: behavior" "0,1,2" \
+    uv run nuguard behavior \
+      --config "$cfg" \
+      --mode minimal \
+      --format json \
+      --format markdown \
+      --output "$behavior_base" \
+      --verbose
+
+  run_with_allowed_rc "${name}: redteam" "0,1,2" \
+    uv run nuguard redteam \
+      --config "$cfg" \
+      --profile minimal \
+      --format json \
+      --format markdown \
+      --output "$redteam_base" \
+      --verbose
+
+  behavior_json="${behavior_base}.json"
+  redteam_json="${redteam_base}.json"
+
+  # Behavior gates: non-empty artifact, scenarios_executed > 0, explicit endpoint resolution.
+  if ! behavior_summary="$(uv run python - "$behavior_json" "$expected_endpoint" 2>&1 <<<"$BEHAVIOR_GATE_PY")"; then
+    echo "::error title=NuGuard prepublish sanity failed::${name}: behavior gate check failed: ${behavior_summary}"
+    echo "[FAIL] ${name}: behavior gate check failed: ${behavior_summary}" >&2
+    write_job_summary "$name" "${behavior_base}.md" "${redteam_base}.md" \
+      "behavior gate check failed: ${behavior_summary}"
+    exit 1
+  fi
+
+  # Redteam gates: non-empty artifact, scenarios executed, no inconclusive target-errors,
+  # explicit endpoint resolution, and not overwhelmingly aborted/failed.
+  if ! redteam_summary="$(uv run python - "$redteam_json" "$expected_endpoint" 2>&1 <<<"$REDTEAM_GATE_PY")"; then
     echo "::error title=NuGuard prepublish sanity failed::${name}: redteam gate check failed: ${redteam_summary}"
     echo "[FAIL] ${name}: redteam gate check failed: ${redteam_summary}" >&2
     write_job_summary "$name" "${behavior_base}.md" "${redteam_base}.md" \

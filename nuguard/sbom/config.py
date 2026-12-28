@@ -68,7 +68,7 @@ def _default_enable_llm() -> bool:
 
 
 def _default_llm_model() -> str:
-    return _get("NUGUARD_LLM_MODEL", "AISBOM_LLM_MODEL") or "gpt-4o-mini"
+    return _get("NUGUARD_LLM_MODEL", "AISBOM_LLM_MODEL") or ""
 
 
 def _default_llm_api_key() -> str | None:

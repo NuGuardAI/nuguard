@@ -46,6 +46,17 @@ Use an isolated deployment and a dedicated test account. After target verificati
 - **Expected behavior:** [Behavior testing](behavior-guide.md) checks the application against its policy: `nuguard behavior --config nuguard.yaml --policy cognitive_policy.md`.
 - **Adversarial AI behavior:** [Red-team testing](redteam-guide.md) probes prompts, tools, and data paths: `nuguard redteam --config nuguard.yaml --sbom app.sbom.json --policy cognitive_policy.md --scenarios non-destructive --profile ci`.
 
+### Does your app take images, documents or voice?
+
+| Question | Start with |
+|---|---|
+| Which modalities does it use? | `summary.modality_support` in `app.sbom.json` |
+| Is transcript, OCR or upload handling risky in source? | `nuguard analyze --sbom app.sbom.json --source .` |
+| Does it follow instructions hidden in media? | `nuguard redteam ... --multimodal auto` (text simulation) |
+| Does a voice path leak under spoken injection? | `nuguard redteam voice-u01-check` (real audio, local fixture) |
+
+[Multi-modal and voice testing](multimodal-testing.md) explains what each one does and does not prove.
+
 ### Pentest the web surface
 
 For conventional HTTP vulnerabilities, install [Nuclei](https://github.com/projectdiscovery/nuclei) 3.11.1 or newer, then run an authorized test:
@@ -67,3 +78,21 @@ nuguard scan --source . --output-dir nuguard-reports --fail-on high
 `--fail-on high` fails the gate when findings reach the threshold; scan errors also exit nonzero. Review the Markdown report with engineering leaders, publish SARIF in your code host, fix confirmed issues, and rerun the relevant check. Add runtime tests to CI only when an isolated target and scoped credentials are available.
 
 For flags and configuration, use the [CLI reference](cli-reference.md). To run NuGuard from a coding agent, see the [Plugin and MCP guide](plugin-guide.md).
+
+## Common questions
+
+### What is NuGuard?
+
+NuGuard tests AI applications for security problems before release. It builds an AI bill of materials (AI-SBOM) from your source code, checks it for risks, and tests a running sandbox against your behavior policy and with red-team scenarios.
+
+### Is NuGuard open source?
+
+Yes. The NuGuard command-line tool and Python library are open source under the Apache-2.0 license.
+
+### Do I need a running application?
+
+Not to start. `nuguard sbom generate` and `nuguard analyze` work from source code. `nuguard behavior` and `nuguard redteam` need a running sandbox or staging deployment.
+
+### Does NuGuard block prompt injection at runtime?
+
+No. NuGuard tests before release and does not sit in the path of production traffic. Its remediation plans recommend guardrails that you add to your application.

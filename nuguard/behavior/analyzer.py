@@ -616,6 +616,7 @@ class BehaviorAnalyzer:
                     static_findings=static_findings,
                     dynamic_findings=dynamic_findings,
                     frameworks=frameworks,
+                    scan_outcome=result.scan_outcome,
                 )
             except Exception as exc:
                 _log.warning("Behavior executive summary generation failed: %s", exc)

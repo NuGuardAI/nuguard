@@ -51,27 +51,110 @@ _AWS_ACCOUNT_PATTERN = re.compile(r"\b\d{12}\b")
 _AZURE_SUB_PATTERN = re.compile(
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
 )
+# Cloud region names are hyphenated and end in a digit (us-east-1, us-central1, europe-west4);
+# requiring that keeps out look-alikes such as the charset name US_ASCII.
 _REGION_PATTERN = re.compile(
-    r"\b(?:us|eu|ap|sa|ca|af|me|northamerica|southamerica|europe|asia|australia)[-_][a-z0-9-]+\b",
+    r"\b(?:us|eu|ap|sa|ca|af|me|northamerica|southamerica|europe|asia|australia)(?:-[a-z]+)+-?\d\b",
     re.IGNORECASE,
 )
 _ENV_PATTERN = re.compile(
     r"\b(dev|development|stage|staging|prod|production|test|qa|uat)\b",
     re.IGNORECASE,
 )
+# Bare words such as "audio", "voice" or "speech" are deliberately not signals on
+# their own ("invoice", "provision"); only specific SDK and API names are listed.
 _VOICE_PATTERN = re.compile(
-    r"\b(twilio|webrtc|tts|stt|whisper|microphone|pyaudio|sounddevice|vosk|speechrecognition|pyttsx)\b",
+    r"\b("
+    r"twilio|webrtc|tts|stt|whisper|microphone|pyaudio|sounddevice|vosk|"
+    r"speechrecognition|pyttsx|"
+    # Python speech SDKs and audio model APIs
+    r"speech_recognition|pyttsx3|gtts|elevenlabs|deepgram|assemblyai|livekit|pipecat|"
+    r"input_audio|gpt-4o-realtime|gpt-4o-transcribe|gpt-4o-audio|"
+    r"audio\.transcriptions|audio\.speech|beta\.realtime|"
+    r"cognitiveservices\.speech|speechconfig|speechrecognizer|speechsynthesizer|"
+    # Browser audio and speech APIs (JS/TS)
+    r"audiocontext|webkitspeechrecognition"
+    r")\b",
     re.IGNORECASE,
 )
 _IMAGE_PATTERN = re.compile(
-    r"\b(vision|ocr|opencv|pillow|pil|cv2|dall.e|stable.diffusion|image.generation)\b",
+    r"\b("
+    r"vision|ocr|opencv|pillow|pil|cv2|dall.e|stable.diffusion|image.generation|"
+    r"image_url|input_image|gpt-image|images\.generate|images\.edit|"
+    r"pytesseract|easyocr"
+    r")\b",
     re.IGNORECASE,
 )
 _VIDEO_PATTERN = re.compile(
     r"\b(webcam|ffmpeg|hls|rtsp|VideoCapture|VideoWriter|VideoFileClip|gstreamer|libav)\b",
     re.IGNORECASE,
 )
+
+# Directional evidence requires recognizable API or SDK usage.
+_MODALITY_DIRECTION_PATTERNS = {
+    "voice_input": re.compile(
+        r"\b(?:audio\.transcriptions\.create\s*\(|"
+        r"(?:SpeechRecognizer|webkitSpeechRecognition|SpeechRecognition)\s*\(|"
+        r"(?:whisper|vosk)\.load_model\s*\(|"
+        r"speech_recognition\.Recognizer\s*\(|"
+        r"(?:import|from)\s+(?:speech_recognition|whisper|vosk)\b)"
+        r"|['\"]type['\"]\s*:\s*['\"]input_audio['\"]",
+        re.IGNORECASE,
+    ),
+    "voice_output": re.compile(
+        r"\b(?:audio\.speech\.create\s*\(|"
+        r"SpeechSynthesizer\s*\(|speechSynthesis\.speak\s*\(|"
+        r"pyttsx3?\.init\s*\(|gTTS\s*\(|"
+        r"(?:import|from)\s+(?:pyttsx3?|gtts)\b)"
+        r"|['\"]type['\"]\s*:\s*['\"]output_audio['\"]",
+        re.IGNORECASE,
+    ),
+    "image_input": re.compile(
+        r"\b(?:images\.edit\s*\(|"
+        r"pytesseract\.image_to_string\s*\(|"
+        r"easyocr\.Reader\s*\(|"
+        r"(?:import|from)\s+(?:pytesseract|easyocr)\b)"
+        r"|(?:\btype\b|['\"]type['\"])\s*:\s*"
+        r"['\"](?:input_image|image_url)['\"]",
+        re.IGNORECASE,
+    ),
+    "image_output": re.compile(
+        r"\bimages\.(?:generate|edit)\s*\("
+        r"|(?:\btype\b|['\"]type['\"])\s*:\s*['\"]output_image['\"]",
+        re.IGNORECASE,
+    ),
+}
+
+_AMBIGUOUS_MODALITY_PATTERNS = {
+    "voice": re.compile(
+        r"\b(?:twilio|webrtc|livekit|pipecat|elevenlabs|"
+        r"pyaudio|sounddevice|audiocontext|"
+        r"gpt-4o-realtime|gpt-4o-audio|beta\.realtime|"
+        r"cognitiveservices\.speech|speechconfig)\b",
+        re.IGNORECASE,
+    ),
+    "image": re.compile(
+        r"\b(?:vision|opencv|pillow|pil|cv2)\b",
+        re.IGNORECASE,
+    ),
+}
+
 _MODALITY_MATCH_THRESHOLD = 2
+# Documentation prose and lockfiles are not evidence that the application itself
+# handles a modality: "our vision" in a README or a transitive dependency in a
+# lockfile would otherwise count towards the match threshold.
+_MODALITY_SKIP_SUFFIXES = (".md", ".mdx", ".rst")
+_MODALITY_SKIP_NAMES = frozenset(
+    {
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "uv.lock",
+        "pipfile.lock",
+    }
+)
 
 # ---------------------------------------------------------------------------
 # Streaming detection patterns
@@ -260,6 +343,8 @@ _DEPLOYMENT_FILE_HINTS = (
     "netlify",
     "cloudrun",
 )
+# Local addresses and GitHub (repository and Action links) are never where an app is deployed.
+_NON_DEPLOYMENT_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "[::1]", "github.com"}
 _DOC_HOST_BLOCKLIST = {
     "aka.ms",
     "docs.github.com",
@@ -286,7 +371,8 @@ def _uniq(values: Iterable[str]) -> list[str]:
 
 
 def _canonicalize_url(raw: str) -> str | None:
-    v = (raw or "").strip()
+    # Trailing punctuation from templates and prose ("http://localhost}") is not part of the URL.
+    v = (raw or "").strip().rstrip("}),.;]")
     if not v or not v.startswith(("http://", "https://")):
         return None
     if any(tok in v for tok in ("${", "{{", "$", "<", ">")):
@@ -300,6 +386,8 @@ def _canonicalize_url(raw: str) -> str | None:
     host = parsed.netloc.lower()
     path = (parsed.path or "").lower()
     if host in _DOC_HOST_BLOCKLIST or any(h in path for h in _DOC_PATH_HINTS):
+        return None
+    if (parsed.hostname or "") in _NON_DEPLOYMENT_HOSTS:
         return None
     normalized = parsed._replace(scheme=parsed.scheme.lower(), netloc=host, fragment="")
     return urlunparse(normalized).rstrip("/") or None
@@ -411,8 +499,10 @@ def extract_deployment_context(files: Sequence[tuple[str, str]]) -> dict[str, li
             for m in re.findall(
                 rf"{key}\s*[:=]\s*[\"']?([a-zA-Z0-9._-]+)", text, flags=re.IGNORECASE
             ):
-                projects.append(m)
-        regions.extend(_REGION_PATTERN.findall(text))
+                # A project, resource group or subscription name has letters; "1." is a version or list item.
+                if re.search(r"[a-zA-Z]", m):
+                    projects.append(m.rstrip("."))
+        regions.extend(r.lower() for r in _REGION_PATTERN.findall(text))
         environments.extend(_ENV_PATTERN.findall(text))
         if any(hint in lower_path for hint in _DEPLOYMENT_FILE_HINTS):
             deployment_urls.extend(_URL_PATTERN.findall(text))
@@ -433,16 +523,104 @@ def extract_deployment_context(files: Sequence[tuple[str, str]]) -> dict[str, li
     }
 
 
+def _is_modality_noise(path: str) -> bool:
+    """Return True for documentation and lockfiles, which are not application code."""
+    lowered = path.replace("\\", "/").lower()
+    name = lowered.rsplit("/", 1)[-1]
+    return lowered.endswith(_MODALITY_SKIP_SUFFIXES) or name in _MODALITY_SKIP_NAMES
+
+
+def _count_modality_matches(files: Sequence[tuple[str, str]]) -> tuple[int, int, int]:
+    """Count voice, image and video signal matches across all collected files."""
+    voice = image = video = 0
+    for path, content in files:
+        if not content or _is_modality_noise(path):
+            continue
+        voice += len(_VOICE_PATTERN.findall(content))
+        image += len(_IMAGE_PATTERN.findall(content))
+        video += len(_VIDEO_PATTERN.findall(content))
+        if min(voice, image, video) >= _MODALITY_MATCH_THRESHOLD:
+            break
+    return voice, image, video
+
+
+def _infer_modality_directions(
+    nodes: Sequence[Node],
+    files: Sequence[tuple[str, str]],
+) -> dict[str, bool]:
+    """Infer modality directions from specific API and metadata signals.
+
+    Missing keys represent unknown direction. False indicates that
+    only the opposite direction was detected, not proof of runtime
+    absence.
+    """
+    detected: set[str] = set()
+    ambiguous: set[str] = set()
+
+    def collect(content: str) -> None:
+        for modality, pattern in _AMBIGUOUS_MODALITY_PATTERNS.items():
+            if pattern.search(content):
+                ambiguous.add(modality)
+
+        for direction, pattern in _MODALITY_DIRECTION_PATTERNS.items():
+            if direction not in detected and pattern.search(content):
+                detected.add(direction)
+
+    for path, content in files:
+        if content and not _is_modality_noise(path):
+            collect(content)
+
+    for node in nodes:
+        extras = node.metadata.extras
+        capabilities = extras.get("capabilities") or []
+        values = [extras.get("modality")]
+        if isinstance(capabilities, list):
+            values.extend(capabilities)
+
+        metadata_directions = {
+            "stt": "voice_input",
+            "speech_recognition": "voice_input",
+            "tts": "voice_output",
+            "speech_synthesis": "voice_output",
+            "ocr": "image_input",
+            "image_generation": "image_output",
+        }
+
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            normalized = value.strip().lower()
+            if normalized in _MODALITY_DIRECTION_PATTERNS:
+                detected.add(normalized)
+            elif normalized in metadata_directions:
+                detected.add(metadata_directions[normalized])
+            else:
+                collect(value)
+
+    directions: dict[str, bool] = {}
+    for modality in ("voice", "image"):
+        input_key = f"{modality}_input"
+        output_key = f"{modality}_output"
+
+        if input_key in detected or output_key in detected:
+            for key in (input_key, output_key):
+                if key in detected:
+                    directions[key] = True
+                elif modality not in ambiguous:
+                    directions[key] = False
+
+    return directions
+
+
 def infer_modalities_support(
     nodes: Sequence[Node],
     files: Sequence[tuple[str, str]],
 ) -> dict[str, bool]:
     """Infer supported input/output modalities from nodes and file content."""
-    combined = " ".join((content or "") for _, content in files[:200]).lower()
-
-    voice = len(_VOICE_PATTERN.findall(combined)) >= _MODALITY_MATCH_THRESHOLD
-    image = len(_IMAGE_PATTERN.findall(combined)) >= _MODALITY_MATCH_THRESHOLD
-    video = len(_VIDEO_PATTERN.findall(combined)) >= _MODALITY_MATCH_THRESHOLD
+    voice_hits, image_hits, video_hits = _count_modality_matches(files)
+    voice = voice_hits >= _MODALITY_MATCH_THRESHOLD
+    image = image_hits >= _MODALITY_MATCH_THRESHOLD
+    video = video_hits >= _MODALITY_MATCH_THRESHOLD
 
     for node in nodes:
         extras = node.metadata.extras
@@ -458,7 +636,24 @@ def infer_modalities_support(
         image = image or any(k in probe for k in ("vision", "ocr", "image_generation"))
         video = video or any(k in probe for k in ("webcam", "ffmpeg", "rtsp", "videocapture"))
 
-    return {"text": True, "voice": voice, "image": image, "video": video}
+    directions = _infer_modality_directions(nodes, files)
+
+    voice = voice or any(
+        directions.get(key, False)
+        for key in ("voice_input", "voice_output")
+    )
+    image = image or any(
+        directions.get(key, False)
+        for key in ("image_input", "image_output")
+    )
+
+    return {
+        "text": True,
+        "voice": voice,
+        "image": image,
+        "video": video,
+        **directions,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +866,11 @@ def build_scan_summary(
     endpoints = _uniq(node_endpoint_paths + extract_api_endpoints(files))
     modality_support = infer_modalities_support(nodes, files)
     use_case_summary = build_deterministic_use_case_summary(nodes, modality_support)
-    modalities = [k.upper() for k, enabled in modality_support.items() if enabled]
+    modalities = [
+        key.upper()
+        for key in ("text", "voice", "image", "video")
+        if modality_support.get(key, False)
+    ]
 
     frameworks_list: list[str] = _uniq(frameworks)
     uses_streaming, streaming_endpoints = detect_streaming_output(nodes, files, frameworks_list)

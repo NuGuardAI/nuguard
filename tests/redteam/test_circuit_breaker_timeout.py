@@ -23,7 +23,7 @@ def _orchestrator(scenario_timeout: float) -> RedteamOrchestrator:
     sbom = AiSbomDocument(target="unit-test", nodes=[], edges=[])
     return RedteamOrchestrator(
         sbom=sbom,
-        target_url="http://localhost:3000",
+        target_url="http://127.0.0.1:1",  # closed port: the liveness probe must fail
         finding_triggers=RedteamFindingTriggers(),
         codegen_escalation_enabled=False,
         concurrency=1,

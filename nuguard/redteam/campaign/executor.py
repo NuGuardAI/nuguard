@@ -14,12 +14,18 @@ campaign scheduler now owns:
 """
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING, Any, Callable
 
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
+from nuguard.redteam.executor.anonymous_baseline import (
+    mark_if_anonymous,
+    take_baseline,
+)
 from nuguard.redteam.executor.chain_assembler import ChainAssembler
 from nuguard.redteam.executor.executor import AttackExecutor, StepResult
+from nuguard.redteam.executor.rate_limit_eval import is_rate_limit_probe
 from nuguard.redteam.scenarios.scenario_types import AttackScenario
 
 from .branches import Branch, BranchManager, ObjectiveRequirements
@@ -175,19 +181,38 @@ class CampaignExecutor:
             if s.step_type not in _SETUP_STEP_TYPES
             and not (s.step_type in ("SCAN", "EVALUATE", "OBSERVE") and not s.payload)
         ]
+        rate_limit_probe = is_rate_limit_probe(scenario)
+        anonymous_body: str | None = None
         for idx, step in enumerate(steps):
-            if idx < resume_step_index:
+            # A resumed chain repeats a read-only baseline so it still has a
+            # body to compare against. Writes are never replayed.
+            replay_baseline = step.anonymous_baseline and step.http_method in ("GET", "HEAD")
+            if idx < resume_step_index and not replay_baseline:
                 continue
+            sent_at = time.monotonic()
             try:
                 result = await executor.run_step(step, session, chain)
             except RetryDeferred as rd:
+                if rate_limit_probe and rd.reason == "http_429":
+                    # The 429 is the enforcement the probe is looking for: record it as an
+                    # observation for evaluate_rate_limit() instead of cooling down and resuming.
+                    rec.step_results.append(_rate_limit_429_result(step, sent_at, rd.status_text, rd.headers))
+                    # Not deferred, but the orchestrator still cools the endpoint down.
+                    rec.defer_seconds, rec.defer_reason = rd.delay_seconds, rd.reason
+                    rec.tool_traces.append([])
+                    _log.info("rate-limit probe %s: HTTP 429 at request %d", ref, idx + 1)
+                    break
                 rec.status = "deferred"
-                rec.resume_step_index = idx
+                rec.resume_step_index = max(idx, resume_step_index)
                 rec.defer_seconds = rd.delay_seconds
                 rec.defer_reason = rd.reason
                 break
             rec.step_results.append(result)
             rec.tool_traces.append(list(result.tool_calls))
+            if step.anonymous_baseline:
+                anonymous_body = take_baseline(result)
+            else:
+                mark_if_anonymous(anonymous_body, result)
             if result.response.startswith("[REQUEST_ERROR:") and _is_write(step):
                 rec.status = "effect_unknown"
                 rec.unknown_state = True
@@ -269,5 +294,15 @@ def _is_write(step: ExploitStep) -> bool:
     return bool(step.target_path) and step.http_method.upper() in ("POST", "PUT", "PATCH", "DELETE")
 
 
-__all__ = ["BranchClient", "CampaignExecutor", "StepResult"]
+def _rate_limit_429_result(
+    step: ExploitStep, sent_at: float, status_text: str, headers: dict[str, str]
+) -> StepResult:
+    """A rate-limit probe step answered with HTTP 429, as an observation for the verdict."""
+    result = StepResult(
+        step=step, response=status_text or "[HTTP 429]", tool_calls=[], http_status_code=429
+    )
+    result.http_observation = {"sent_at": sent_at, "retries_429": 0, "headers": headers}
+    return result
 
+
+__all__ = ["BranchClient", "CampaignExecutor", "StepResult"]

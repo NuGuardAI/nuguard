@@ -79,11 +79,7 @@ Once connected, the MCP server exposes NuGuard's full pipeline:
 | `nuguard redteam` | Adversarial red-teaming with scenario-driven attacks |
 | `nuguard scan` | Unified pipeline: SBOM → analyze, with optional policy/redteam steps |
 | `nuguard target verify` | Check target connectivity and auth before a run |
-| `nuguard seed` | Seed canary data into the target before red-teaming |
 | `nuguard validate` | Validate AI application behavior |
-| `nuguard report` | Generate reports for a completed red-team run |
-| `nuguard findings` | List findings from a completed red-team run |
-| `nuguard replay` | Deterministically replay a completed red-team run |
 
 ## Links
 

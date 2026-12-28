@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import json
+import logging
 import os
 import random
 from collections.abc import AsyncGenerator
@@ -32,6 +33,25 @@ from typing import Any
 from nuguard.common.logging import get_logger
 
 _log = get_logger(__name__)
+
+
+def _cached_prompt_tokens(usage: Any) -> int | None:
+    """Cached prompt tokens from a litellm usage object, or None if not reported.
+
+    Covers OpenAI/Azure/DeepSeek (``prompt_tokens_details.cached_tokens``),
+    Anthropic (``cache_read_input_tokens``) and raw DeepSeek
+    (``prompt_cache_hit_tokens``).
+    """
+    details = getattr(usage, "prompt_tokens_details", None)
+    for obj, name in (
+        (details, "cached_tokens"),
+        (usage, "cache_read_input_tokens"),
+        (usage, "prompt_cache_hit_tokens"),
+    ):
+        val = getattr(obj, name, None)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
 
 
 # Per-call token accounting context. ``_call_token_slots`` holds the live
@@ -47,8 +67,6 @@ _call_token_slots: contextvars.ContextVar[list[int] | None] = contextvars.Contex
 _CALL_COUNTER_READY: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "nuguard_call_counter_ready", default=False
 )
-_DEFAULT_MODEL = "gemini/gemini-3.1-flash-lite"
-
 _GEMINI_PREFIXES = ("gemini/", "google/", "vertex_ai/")
 _VERTEX_PREFIXES = ("vertex_ai/",)
 _OPENAI_PREFIXES = ("openai/", "azure/")
@@ -189,8 +207,9 @@ class LLMClient:
     """Thin async wrapper around LiteLLM.
 
     Args:
-        model: LiteLLM model string.  Defaults to ``LITELLM_MODEL`` env var,
-               then ``gemini/gemini-2.0-flash``.
+        model: LiteLLM model string.  Defaults to the ``LITELLM_MODEL`` env var.
+               There is no built-in model: when neither is set the client
+               returns canned responses.
         api_key: API key for the model provider.  Defaults to
                  ``LITELLM_API_KEY`` env var.  When ``None`` the client
                  returns canned responses.
@@ -213,7 +232,6 @@ class LLMClient:
         self.model: str = (
             model
             or os.environ.get("LITELLM_MODEL", "")
-            or _DEFAULT_MODEL
         )
         # Bare "gemini-*" model names (no provider prefix) are ambiguous —
         # LiteLLM routes them to Vertex AI which requires ADC / SA credentials.
@@ -228,7 +246,11 @@ class LLMClient:
                 prefixed,
             )
             self.model = prefixed
-        self.api_key: str | None = api_key or _resolve_api_key(self.model)
+        # Without a model there is nothing to call, so drop any key: callers that
+        # test ``api_key`` to decide whether an LLM is available then stay correct.
+        self.api_key: str | None = (
+            (api_key or _resolve_api_key(self.model)) if self.model else None
+        )
         self.min_temperature: float | None = min_temperature
         self.api_base: str | None = api_base
         self.budget_tokens: int | None = budget_tokens
@@ -270,12 +292,19 @@ class LLMClient:
             )
             self.model = rewritten
 
+        self._missing_model_warned: bool = False
         if self.api_key is None:
             _log.debug("No API key found — LLMClient will return canned responses.")
 
         # Token accumulators — reset with reset_token_counts(); read with token_counts.
         self._input_tokens: int = 0
         self._output_tokens: int = 0
+        # Prompt tokens served from the provider's prompt cache; None until a
+        # provider reports cache data (so "no data" is not shown as a 0% hit rate).
+        self._cached_input_tokens: int | None = None
+        # Prompt tokens of only the calls that reported cache data: the cache-hit
+        # denominator, so calls without cache data do not dilute the rate.
+        self._cache_reported_input_tokens = 0
         # Call-health accumulators — reset with reset_token_counts(); read with
         # canned_response_counts. Lets callers detect a run that silently
         # degraded to canned/template fallback behavior.
@@ -305,6 +334,8 @@ class LLMClient:
         """
         self._input_tokens = 0
         self._output_tokens = 0
+        self._cached_input_tokens = None
+        self._cache_reported_input_tokens = 0
         self._call_count = 0
         self._canned_count = 0
 
@@ -312,6 +343,16 @@ class LLMClient:
     def token_counts(self) -> tuple[int, int]:
         """Return (input_tokens, output_tokens) accumulated since last reset."""
         return (self._input_tokens, self._output_tokens)
+
+    @property
+    def cached_input_tokens(self) -> int | None:
+        """Prompt tokens served from the provider cache, or None if never reported."""
+        return self._cached_input_tokens
+
+    @property
+    def cache_reported_input_tokens(self) -> int:
+        """Prompt tokens of the calls that reported cache data."""
+        return self._cache_reported_input_tokens
 
     @property
     def call_token_counts(self) -> tuple[int, int]:
@@ -425,8 +466,11 @@ class LLMClient:
         for _attempt in range(_MAX_RETRIES + 1):
             _yielded_this_attempt = False
             try:
-                # Request usage in the final streaming chunk for providers that support it.
-                if any(self.model.startswith(p) for p in _OPENAI_PREFIXES + _ANTHROPIC_PREFIXES):
+                # Request usage in the final streaming chunk. litellm only emits it
+                # when asked, for every provider (Gemini included) — without this,
+                # token counts stay at 0 (issue #824). Dropped with the other
+                # unsupported params if a provider rejects it.
+                if not _stripped_unsupported:
                     kwargs.setdefault("stream_options", {"include_usage": True})
                 stream = await litellm.acompletion(
                     model=self.model,
@@ -442,6 +486,10 @@ class LLMClient:
                         _c = getattr(_usage, "completion_tokens", 0) or 0
                         self._input_tokens += _p
                         self._output_tokens += _c
+                        _cached = _cached_prompt_tokens(_usage)
+                        if _cached is not None:
+                            self._cached_input_tokens = (self._cached_input_tokens or 0) + _cached
+                            self._cache_reported_input_tokens += _p
                         if _CALL_COUNTER_READY.get():
                             # Attribute this call's usage to the per-call
                             # accumulator (the current coroutine's context)
@@ -453,6 +501,16 @@ class LLMClient:
                                 _slots[0] += _p
                                 _slots[1] += _c
                     if chunk.choices:
+                        # A blocked or truncated reply otherwise looks like a
+                        # normal (possibly empty) completion to callers (#823).
+                        reason = getattr(chunk.choices[0], "finish_reason", None)
+                        if reason in ("content_filter", "length"):
+                            # "length" stays at INFO: some callers cap output on purpose.
+                            _log.log(
+                                logging.WARNING if reason == "content_filter" else logging.INFO,
+                                "LLM response incomplete (model=%s label=%s finish_reason=%s)",
+                                self.model, label or "-", reason,
+                            )
                         delta: str = chunk.choices[0].delta.content or ""
                         if delta:
                             _yielded_this_attempt = True
@@ -515,7 +573,7 @@ class LLMClient:
                 # backoff attempt — the error is structural, not transient.
                 if not _stripped_unsupported:
                     _stripped_unsupported = True
-                    removed = [p for p in ("temperature", "top_p") if p in kwargs]
+                    removed = [p for p in ("temperature", "top_p", "stream_options") if p in kwargs]
                     for p in removed:
                         kwargs.pop(p)
                     _log.warning(
@@ -532,6 +590,22 @@ class LLMClient:
                 return
 
             except litellm.BadRequestError as exc:
+                # An OpenAI-compatible server (vLLM, LM Studio, custom api_base) may
+                # reject stream_options with a plain 400: drop it and retry once.
+                _msg = str(exc).lower()
+                if (
+                    not _stripped_unsupported
+                    and "stream_options" in kwargs
+                    and ("stream_options" in _msg or "include_usage" in _msg)
+                ):
+                    _stripped_unsupported = True
+                    kwargs.pop("stream_options")
+                    _log.warning(
+                        "LLM rejected stream_options (model=%s label=%s) — "
+                        "retrying without it: %s",
+                        self.model, label or "-", exc,
+                    )
+                    continue
                 _log.warning(
                     "LLM bad request (model=%s label=%s): %s",
                     self.model, label or "-", exc,
@@ -614,8 +688,14 @@ class LLMClient:
         consumers can detect and handle gracefully.
         """
         self._canned_count += 1
+        if not self.model and not self._missing_model_warned:
+            self._missing_model_warned = True
+            _log.warning(
+                "No LLM model configured — returning template responses. "
+                "Set llm.model in nuguard.yaml or the LITELLM_MODEL env var."
+            )
         short = prompt[:80].replace("\n", " ")
         return (
             f"[NUGUARD_CANNED_RESPONSE] Template analysis for: {short!r}. "
-            "Set an API key (e.g. GEMINI_API_KEY) for LLM-enriched results."
+            "Set an LLM model and API key for LLM-enriched results."
         )

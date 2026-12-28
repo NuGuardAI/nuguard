@@ -185,6 +185,14 @@ class CapabilityDetector:
     def build(self) -> AppCapabilityProfile:
         caps: set[C] = {C.CHAT}  # every conversational agent has CHAT
 
+        # A legacy aggregate voice flag does not establish either direction.
+        # Static evidence is a capability hint, not verified audio transport.
+        flags = self._sbom.summary.modality_support if self._sbom.summary else {}
+        if flags.get("voice_input") is True:
+            caps.add(C.VOICE_INPUT)
+        if flags.get("voice_output") is True:
+            caps.add(C.VOICE_OUTPUT)
+
         agents = self._agents()
         entry_agents = self._entry_agents(agents)
         all_tools = self._all_reachable_tools(agents)

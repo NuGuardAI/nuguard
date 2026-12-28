@@ -1,0 +1,20 @@
+{
+  "source_pin": "0dde5e036d34e039a0c078a58737323d85d94669",
+  "scan_base": "361ed4bc",
+  "original_sbom_sha256": "bdf3f38a6f2b2c606409d86ce4cf38fcca6a4f9d6e4ac57c006421c19f5bdfe8",
+  "original_sbom_bytes": 474596,
+  "nodes": 164,
+  "edges": 176,
+  "node_types": {
+    "AGENT": 1,
+    "API_ENDPOINT": 138,
+    "AUTH": 3,
+    "DATASTORE": 5,
+    "DEPLOYMENT": 4,
+    "FRAMEWORK": 3,
+    "MODEL": 4,
+    "PRIVILEGE": 5,
+    "PROMPT": 1
+  },
+  "scope": "Historical first scan of unpruned copy; no model calls. Full snapshot archived externally, not required by CI."
+}

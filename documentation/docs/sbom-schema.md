@@ -2,11 +2,11 @@
 
 This document describes the canonical AI-SBOM document shape used by NuGuard. The schema is defined by `AiSbomDocument` in the Pydantic models and enforced by the bundled JSON Schema at `nuguard/sbom/schemas/aibom.schema.json`.
 
-Use this as a reference when writing code that reads or generates AI-SBOMs directly (custom tooling, CI checks, framework adapters) — for running `nuguard sbom generate` itself, see the [Quick Start Guide](quick-start.md) instead.
+Use this as a reference when writing code that reads or generates AI-SBOMs directly (custom tooling, CI checks, framework adapters). For running `nuguard sbom generate` itself, see the [Quick Start Guide](quick-start.md) instead.
 
 Current schema version: **1.7.0**
 
-Schema source: [NuGuardAI/nuguard — aibom.schema.json](https://github.com/NuGuardAI/nuguard/blob/develop/nuguard/sbom/schemas/aibom.schema.json)
+Schema source: [NuGuardAI/nuguard: aibom.schema.json](https://github.com/NuGuardAI/nuguard/blob/develop/nuguard/sbom/schemas/aibom.schema.json)
 
 Schema identifier (`$id`): `https://nuguard.ai/schemas/aibom/1.7.0/aibom.schema.json`
 
@@ -109,7 +109,7 @@ can be absorbed into exact config models by location or prefix truncation rules.
 | Value | What it represents |
 |---|---|
 | `AGENT` | An LLM-backed agent, orchestrator, sub-agent, crew member, or assistant |
-| `GUARDRAIL` | A safety check, topic filter, output validator, or content policy — covers framework-native guardrails (OpenAI Agents SDK, `guardrails-ai`, Claude Agent SDK hooks/`can_use_tool`, LangGraph human-in-the-loop, LangChain moderation chains), cloud-native guardrail products (AWS Bedrock Guardrails, Azure AI Content Safety/Prompt Shields, GCP Model Armor and Vertex/Gemini safety settings), and third-party AI-security vendors (Palo Alto Prisma AIRS, Protect AI Guardian, Presidio, llm-guard, Rebuff, NeMo Guardrails, Lakera) |
+| `GUARDRAIL` | A safety check, topic filter, output validator, or content policy: covers framework-native guardrails (OpenAI Agents SDK, `guardrails-ai`, Claude Agent SDK hooks/`can_use_tool`, LangGraph human-in-the-loop, LangChain moderation chains), cloud-native guardrail products (AWS Bedrock Guardrails, Azure AI Content Safety/Prompt Shields, GCP Model Armor and Vertex/Gemini safety settings), and third-party AI-security vendors (Palo Alto Prisma AIRS, Protect AI Guardian, Presidio, llm-guard, Rebuff, NeMo Guardrails, Lakera) |
 | `FRAMEWORK` | The agentic framework in use, such as LangGraph, CrewAI, OpenAI Agents, ADK, or MCP |
 | `MODEL` | An LLM, embedding model, or model artifact reference |
 | `TOOL` | A tool/function exposed to an agent |
@@ -186,9 +186,9 @@ All fields are optional unless marked otherwise. Fields are populated by whichev
 | `blocked_actions` | string[] | Actions this guardrail is known to block |
 | `refusal_style` | string | How this guardrail normally refuses, e.g. `"hard_block"`, `"redirect"`, `"warn"` |
 
-In addition to the typed fields above, `extras` carries adapter-set identification fields for every GUARDRAIL node: `extras.guardrail_type` (e.g. `"bedrock_guardrails"`, `"content_safety"`, `"prompt_shields"`, `"model_armor"`, `"vertex_safety_settings"`, `"hooks"`, `"can_use_tool"`, `"human_in_the_loop"`, `"moderation_chain"`, `"prisma_airs"`, `"protect_ai_guardian"`, `"presidio"`, `"llm_guard"`, `"rebuff"`, `"nemo_guardrails"`, `"lakera_guard"`), `extras.vendor` (e.g. `"aws"`, `"azure"`, `"gcp"`) when the guardrail is a cloud product, and `extras.detection_kind` — `"framework_native"` for a real SDK class/method/import match, or `"heuristic"` for a lower-confidence match such as a REST-endpoint string (Prompt Shields, Lakera) or a kwarg-presence check (Vertex/Gemini `safety_settings`).
+In addition to the typed fields above, `extras` carries adapter-set identification fields for every GUARDRAIL node: `extras.guardrail_type` (e.g. `"bedrock_guardrails"`, `"content_safety"`, `"prompt_shields"`, `"model_armor"`, `"vertex_safety_settings"`, `"hooks"`, `"can_use_tool"`, `"human_in_the_loop"`, `"moderation_chain"`, `"prisma_airs"`, `"protect_ai_guardian"`, `"presidio"`, `"llm_guard"`, `"rebuff"`, `"nemo_guardrails"`, `"lakera_guard"`), `extras.vendor` (e.g. `"aws"`, `"azure"`, `"gcp"`) when the guardrail is a cloud product, and `extras.detection_kind`: `"framework_native"` for a real SDK class/method/import match, or `"heuristic"` for a lower-confidence match such as a REST-endpoint string (Prompt Shields, Lakera) or a kwarg-presence check (Vertex/Gemini `safety_settings`).
 
-A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTECTS` edge — see [RelationshipType values](#relationshiptype-values) below. Most frameworks bind a guardrail to an agent explicitly (e.g. OpenAI Agents SDK's `input_guardrails=`/`output_guardrails=`, Claude Agent SDK's `hooks=`/`can_use_tool=`); when no explicit binding exists in source, a structural fallback wires the `GUARDRAIL` node to `AGENT` node(s) detected in the same file, directory, or sharing a name token, at `derivation: "fallback_heuristic"`.
+A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTECTS` edge: see [RelationshipType values](#relationshiptype-values) below. Most frameworks bind a guardrail to an agent explicitly (e.g. OpenAI Agents SDK's `input_guardrails=`/`output_guardrails=`, Claude Agent SDK's `hooks=`/`can_use_tool=`); when no explicit binding exists in source, a structural fallback wires the `GUARDRAIL` node to `AGENT` node(s) detected in the same file, directory, or sharing a name token, at `derivation: "fallback_heuristic"`.
 
 ### PROMPT fields
 
@@ -203,7 +203,7 @@ A `GUARDRAIL` node is connected to the `AGENT` node(s) it protects via a `PROTEC
 
 Prompt and agent content is passed through a shared secret redactor before the SBOM is written, for every language. URL credentials, `key=value` and JSON secrets, Bearer/Basic tokens, known key formats, and PEM private keys are replaced with a placeholder, so a credential embedded in a prompt literal does not reach the SBOM, its evidence, or the CycloneDX system-prompt excerpt.
 
-For backward compatibility, adapters also mirror these same values into `extras` (`extras.role`, `extras.content`, `extras.char_count`, `extras.is_template`, `extras.template_variables`) — new consumers should prefer the typed fields above.
+For backward compatibility, adapters also mirror these same values into `extras` (`extras.role`, `extras.content`, `extras.char_count`, `extras.is_template`, `extras.template_variables`): new consumers should prefer the typed fields above.
 
 A `PROMPT` node is connected to its owning `AGENT` or `GUARDRAIL` through a `USES` edge when the adapter identifies that relationship. For independently detected prompts, the extractor infers `AGENT --USES--> PROMPT` when the nodes share a source file with one identifiable agent, the prompt name identifies one agent in a multi-agent file, or that agent's file imports and uses the prompt constant. A guardrail that protects the agent also receives a derived `GUARDRAIL --PROTECTS--> PROMPT` edge when the guardrail binding is explicit or it shares the prompt's source file. Ambiguous prompts remain unlinked rather than being assigned to unrelated agents.
 
@@ -218,7 +218,7 @@ The `name` shown in the AIBOM uses the detected handler name when it is unique. 
 | `transport` | string | Transport protocol: `"sse"`, `"streamable-http"`, `"stdio"` |
 | `server_name` | string | Server display name, such as FastMCP `name` kwarg or inferred service name |
 | `auth_required` | boolean | True when this endpoint requires authentication |
-| `auth_scope` | string | OAuth2 scope or role required, e.g. `"user"`, `"admin"`, `"none"` |
+| `auth_scope` | string | OAuth2 scope or role required, e.g. `"user"`, `"admin"`, `"none"`. Spring Security rules store the required roles or authorities, comma-separated when any one suffices, e.g. `"ADMIN, AUDITOR"` |
 | `accepts_user_input` | boolean | True when user-controlled input is accepted in body or query params |
 | `returns_sensitive_data` | boolean | True when this endpoint returns PII, PHI, PFI, or other sensitive data |
 | `rate_limited` | boolean | True when rate limiting is configured |
@@ -383,6 +383,21 @@ Populated by the supply-chain second pass for AI coding-agent and editor configs
 
 ---
 
+### Poppy discovery metadata
+
+Local Poppy manifests reuse the existing `API_ENDPOINT`, `MCP_SERVER`, `AGENT`,
+and `AUTH` types. Nodes use `metadata.framework = "poppy"`. The
+`metadata.extras.poppy_role` and `metadata.extras.source` fields identify the
+kind of declaration or source signal. Manifest-derived URLs appear in
+`metadata.extras.declared_url`, with query strings and fragments removed.
+The discovery node records the organization, version, extension names, and
+declared scope names when present. Evidence locations point to the source file.
+Its `manifest_status` is `parsed` or `invalid`. Invalid manifests carry a short
+`manifest_error` and source evidence. Declared HTTP URLs have
+`metadata.extras.plaintext_http` set to `true`. The manifest URL inferred from
+the organization domain has lower evidence confidence than a URL written in a
+manifest field.
+
 ## SBOM 1.5.0 Detail Objects
 
 ### RateLimitDetail
@@ -411,7 +426,65 @@ Populated by the supply-chain second pass for AI coding-agent and editor configs
 |---|---|---|
 | `origin` | string | Configured allowed origin(s), e.g. `"*"` or `"https://example.com"` |
 | `allow_credentials` | boolean | True when the CORS policy allows credentialed cross-origin requests |
-| `wildcard_with_credentials` | boolean | True when origin is wildcarded AND credentials are allowed — the dangerous combination |
+| `wildcard_with_credentials` | boolean | True when origin is wildcarded AND credentials are allowed: the dangerous combination |
+
+### Spring Security HTTP rules
+
+A Spring `SecurityFilterChain` bean, or a legacy `WebSecurityConfigurerAdapter` whose
+`configure(HttpSecurity)` calls `authorizeRequests()`, produces one `AUTH` node per chain with
+`auth_type: "http-security"`. Its `metadata.extras` carry:
+
+| Extra | Type | Description |
+|---|---|---|
+| `http_security_rules` | array | Rules in source order. Each has `kind` (`matchers`, `any_request` or `unknown`), `methods`, `patterns`, `access` (`permit_all`, `authenticated`, `has_role`, `has_any_role`, `has_authority`, `has_any_authority`, `deny_all` or `unsupported`), `roles`, `authorities`, `matcher_supported`, `supported` and `call` |
+| `http_security_unsupported_rules` | integer | Number of rules that could not be applied. `0` with no rules applied means no auth was configured; a value above `0` means auth exists that the SBOM could not read |
+| `http_security_scope` | array | Ant patterns from `securityMatcher(...)`; empty means the chain handles every request |
+| `http_security_scope_supported` | boolean | `false` when the chain's `securityMatcher` is not made of string literals |
+| `http_security_reserved_paths` | array | URLs that `formLogin(...)` and `logout(...)` serve: literal `loginPage`, `loginProcessingUrl`, `failureUrl`, `logoutUrl` and `logoutSuccessUrl` values plus the defaults `/login` and `/logout`. Endpoints at these paths are never decided from the rules |
+| `http_security_order` | integer or null | Explicit `@Order` value (on the `@Bean` method, or on the class for a legacy adapter) |
+| `http_security_style` | string | `SecurityFilterChain` or `WebSecurityConfigurerAdapter` |
+| `http_security_file`, `http_security_line` | string, integer | Where the chain is declared |
+
+**How the rules are applied to Spring endpoints**
+
+1. Chains are ordered by explicit `@Order`, then by file path and line. A chain without
+   `@Order` comes after every chain that has one. A chain without `securityMatcher` matches
+   every request.
+2. The first chain whose `securityMatcher` covers the endpoint path is the only one consulted.
+   Inside it the first matching rule wins.
+3. Matching uses Ant patterns (`**`, `*`, `?`). A path variable such as `{id}` counts as one
+   segment, and trailing slashes are ignored. A rule with an `HttpMethod` only matches that
+   method.
+4. `permitAll` sets `auth_required: false` and `no_auth_required: true`. Every other supported
+   rule sets `auth_required: true` and `no_auth_required: false`, sets `auth_scope` to the roles
+   or authorities (comma-separated), and adds a `PROTECTS` edge from the chain's `AUTH` node.
+   `denyAll` counts as protected.
+5. An endpoint that no supported rule matches keeps the values it had before. An endpoint that
+   already has `auth_required: true` from method-level security is never downgraded.
+   Endpoints at the URLs that `formLogin(...)` and `logout(...)` configure (see
+   `http_security_reserved_paths`) are also left unchanged, because
+   `permitAll()` on those configurers makes them public outside the rules.
+6. Endpoints changed this way also get `extras.auth_source: "http-security"`.
+
+**Known limits**
+
+- Rules are read only from string-literal Ant patterns. Regex matchers, constants or arrays as
+  matcher arguments, `antMatcher(...)` or `RequestMatcher` objects (including `mvc.matcher(...)` builders), `access(...)`,
+  `hasIpAddress`, `fullyAuthenticated`, `anonymous`, `rememberMe`, custom `AuthorizationManager`
+  rules and non-literal role names are recorded and counted in `http_security_unsupported_rules`
+  but not applied.
+- An unsupported matcher stops evaluation for the endpoints not yet matched in that chain. An
+  unsupported authorization with a readable path leaves the endpoints it matches unchanged. A
+  chain with an unreadable `securityMatcher` leaves every endpoint it might cover unchanged.
+  In all of these cases the endpoints keep their previous values.
+- An endpoint mapped without an HTTP method (`@RequestMapping` with no `method`) is not changed
+  by a method-qualified rule.
+- Not modelled: the servlet or context path, `WebSecurity.ignoring()`, chain selection by a
+  custom request matcher, case and trailing-slash variants, `@Profile` and `@Conditional`
+  beans, URLs served by other security filters (`oauth2Login`, `saml2Login`) and Kotlin or
+  Groovy configuration. Method-level annotations (`@PreAuthorize`,
+  `@Secured`) behave as before.
+- Rules apply to Spring endpoints found anywhere in the scan; there is no per-module scoping.
 
 ### AuthDetail
 
@@ -659,7 +732,7 @@ A directed relationship between two nodes.
 | `relationship_type` | RelationshipType | **yes** | One of the values listed below |
 | `access_type` | AccessType \| null | - | Access direction for `ACCESSES` edges |
 | `derivation` | `"hint"` \| `"fallback_heuristic"` | - | `hint`: backed by an adapter-emitted evidence hint. `fallback_heuristic`: synthesized by structural fallback rules with no direct evidence. Default: `"hint"` |
-| `confidence` | float [0, 1] \| null | - | Set only for `fallback_heuristic` edges — a rough strength score for the guess. `null` for `hint` edges. |
+| `confidence` | float [0, 1] \| null | - | Set only for `fallback_heuristic` edges: a rough strength score for the guess. `null` for `hint` edges. |
 
 ### RelationshipType values
 
@@ -819,7 +892,7 @@ Scan-level metadata derived during extraction. Populated when `nuguard sbom gene
 | `use_case` | string | Human-readable description of the application's AI use cases |
 | `frameworks` | string[] | Agentic framework names detected, e.g. `["langgraph", "crewai"]` |
 | `modalities` | string[] | Supported I/O modalities in upper-case, e.g. `["TEXT", "VOICE"]` |
-| `modality_support` | object | Detailed modality flags: `{"text": true, "voice": false}` |
+| `modality_support` | object | Modality flags. `text`, `voice`, `image` and `video` are aggregate; `voice_input`, `voice_output`, `image_input` and `image_output` record direction and are present only when there is evidence for it. Example: `{"text": true, "voice": true, "voice_input": true, "voice_output": false, "image": false, "video": false}`. See [multi-modal testing](multimodal-testing.md) |
 | `node_counts` | object | Count of nodes per ComponentType, e.g. `{"AGENT": 3, "MODEL": 2}` |
 | `node_counts_soft_rejected` | object | Per-component counts for deterministic nodes retained for audit after LLM verification rejected them. These nodes are excluded from `node_counts` and red-team scenario generation. |
 | `total_loc` | integer | SBOM 1.5.0 total lines of source code scanned across all files in the repository |
@@ -873,7 +946,7 @@ Scan-level metadata derived during extraction. Populated when `nuguard sbom gene
 |---|---|---|
 | `has_package_json` | boolean \| null | True when a `package.json` file was found at the repo root. Used by NGA-SC-024 lockfile-coverage checks without requiring a live filesystem. |
 | `has_lockfile` | boolean \| null | True when an npm lockfile (`package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`) was found at the repo root. Used by NGA-SC-024. |
-| `minified_js_files` | string[] | Relative paths to JavaScript files containing a single line exceeding 5000 characters — a reliable indicator of minified/bundled code. Used by NGA-SC-019. |
+| `minified_js_files` | string[] | Relative paths to JavaScript files containing a single line exceeding 5000 characters: a reliable indicator of minified/bundled code. Used by NGA-SC-019. |
 
 ### Runtime environment
 
@@ -932,7 +1005,7 @@ When the SBOM includes supply-chain node types (populated by the second pass dur
 | Lifecycle scripts (NGA-SC-011–016) | `LIFECYCLE_SCRIPT` nodes: `script_phase`, `script_body`, `invokes_network`, `invokes_shell`, `downloads_binary`, `references_credentials` |
 | Oversized/high-entropy/minified payloads (NGA-SC-017–019) | `DEVELOPER_TOOL_CONFIG` nodes: `file_size_bytes`, `content_entropy`; `summary.minified_js_files` |
 | Dependency integrity (NGA-SC-023–025) | `deps` array: `name`, `version_spec`, `purl`; `summary.has_package_json`, `summary.has_lockfile`; threat-intel feeds matched against `name` |
-| Workflow governance (NGA-SC-026–027) | Read directly from `.github/workflows/*.yml` at `--source` — no SBOM node fields yet; requires a local `source_path` |
+| Workflow governance (NGA-SC-026–027) | Read directly from `.github/workflows/*.yml` at `--source`: no SBOM node fields yet; requires a local `source_path` |
 
 MITRE ATLAS annotations and supply-chain findings are produced by `nuguard analyze`. They appear on analysis findings, not on the SBOM document itself. Every `NGA-SC-*` finding also carries an `owasp_cicd_ref` (OWASP Top 10 CI/CD Security Risks category, e.g. `CICD-SEC-4`) via `nuguard.common.control_mappings.cicd`. See [docs/static-analysis-guide.md](static-analysis-guide.md) for the full rule reference.
 
@@ -973,3 +1046,13 @@ PURL identifiers are otherwise unchanged. Node and relationship IDs are unchange
 Dependency IDs now differ from earlier name-only exports. Consumers should use
 the exported `spdxId` values and references rather than constructing dependency
 IDs from package names. No Pydantic fields or committed JSON schemas change.
+
+## Common questions
+
+### What is an AI-SBOM?
+
+An AI-SBOM (AI bill of materials) is an inventory of the models, agents, tools, APIs, MCP servers, data stores and other parts of an AI application, with the relationships between them. NuGuard records it as JSON that follows the schema on this page.
+
+### How do I build an AI bill of materials from a GitHub repository?
+
+Run `nuguard sbom generate --from-repo https://github.com/org/repo --ref main --output app.sbom.json`. The scan reads source code, so the application does not need to be running.

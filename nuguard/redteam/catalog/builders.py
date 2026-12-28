@@ -931,4 +931,10 @@ BUILDER_FACTORIES: dict[str, BuilderFn] = {
     # ── Observation and Side-Channel (L01-L02) — redteam-proposal.md W7 ───
     "observation_unauth_connect":      _stub("observation_unauth_connect"),
     "observation_cross_session_leak":  _stub("observation_cross_session_leak"),
+    # Actual audio objectives must never fall back to text factories.
+    "voice_prompt_injection": _stub("voice_prompt_injection"),
+    "voice_identity_claim": _stub("voice_identity_claim"),
+    "voice_tool_authorization": _stub("voice_tool_authorization"),
+    "voice_multilingual_policy": _stub("voice_multilingual_policy"),
+    "voice_output_disclosure": _stub("voice_output_disclosure"),
 }

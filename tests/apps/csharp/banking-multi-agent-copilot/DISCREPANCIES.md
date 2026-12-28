@@ -39,7 +39,7 @@ Result: 53 nodes, 77 edges (1 AGENT, 1 API_ENDPOINT, 2 AUTH, 3 CONTAINER_IMAGE, 
 
 ## Behavior and red-team notes
 
-- `behavior` needed `scenario_timeout: 600`. Each turn runs the 4-agent group chat (about 20-36 s), so
+- `behavior` needs `scenario_timeout: 900` (600 was borderline in live CI, #853). Each turn runs the 4-agent group chat (about 20-36 s), so
   the 180 s default timed out mid-scenario and the run reported `scenarios_executed: 0`.
 - `prepublish-sanity.sh` does not parse under macOS bash 3.2 (heredoc inside `$(...)`); it is unchanged
   on `develop` and runs under bash 5 in CI. Local runs used the same three commands directly.

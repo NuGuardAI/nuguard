@@ -12,6 +12,29 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-patch"]
 
+  # Root uv.lock: the pip entry above does not update it. Version updates are off
+  # (limit 0); this entry only lets security updates open grouped PRs for it.
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      uv-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  # Root package-lock.json, same idea: security updates only.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
   # Fintech-App orchestrator — ecosystem sub-packages only; langchain==0.0.300 is
   # intentionally pinned as a vulnerable test fixture (see TRACKING.md)
   - package-ecosystem: "pip"

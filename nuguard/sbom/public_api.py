@@ -18,11 +18,18 @@ SbomRenderFormat = Literal["json", "cyclonedx", "cyclonedx-ext", "markdown"]
 
 
 class SbomGenerateRequest(BaseModel):
-    """JSON-safe request for SBOM extraction."""
+    """JSON-safe request for SBOM extraction.
+
+    ``repo_token`` authenticates a ``repo_url`` clone. It is handed to git
+    through a credential helper scoped to the clone host (never the URL,
+    argv, logs or errors), used for GitHub API calls on subfolder URLs, and
+    never serialized.
+    """
 
     source_path: str | None = None
     repo_url: str | None = None
     repo_ref: str = "main"
+    repo_token: SecretStr | None = None
     config: AiSbomConfig = Field(default_factory=AiSbomConfig)
 
     @model_validator(mode="after")
@@ -31,6 +38,8 @@ class SbomGenerateRequest(BaseModel):
         repo_set = bool(self.repo_url)
         if source_set == repo_set:
             raise ValueError("Provide exactly one of source_path or repo_url")
+        if self.repo_token is not None and not repo_set:
+            raise ValueError("repo_token requires repo_url")
         return self
 
 
@@ -221,7 +230,11 @@ async def generate_sbom(request: SbomGenerateRequest) -> SbomGenerateResult:
         source_ref = str(source)
     else:
         assert request.repo_url is not None
-        doc = generator.from_repo(request.repo_url, ref=request.repo_ref)
+        # Pass the token only when set, so substituted from_repo helpers keep working.
+        auth: dict[str, Any] = (
+            {"token": request.repo_token.get_secret_value()} if request.repo_token else {}
+        )
+        doc = generator.from_repo(request.repo_url, ref=request.repo_ref, **auth)
         source_ref = sanitize_repository_url(request.repo_url)
 
     return SbomGenerateResult(

@@ -39,19 +39,24 @@ echo "SBOM generated successfully."
 echo "---"
 echo "Running nuguard pentest (Nuclei-backed, bounded conventional pentest)..."
 
-# nuguard pentest intentionally does not accept auth headers/tokens on the
-# command line (see documentation/docs/cloud-pentesting.md#authentication) —
-# this scan is unauthenticated and only reaches public, unauthenticated routes.
-# pentest exits 1 when a finding meets --fail-on and 2 on scope/engine errors;
-# treat both as non-fatal here, same as the other steps in this pipeline.
-uv run nuguard pentest \
+# nuguard pentest does not accept credentials on the command line (see
+# documentation/docs/cloud-pentesting.md#authentication). nuguard.yaml's credentials
+# are upgraded to a login flow, which needs --allow-dynamic-auth.
+# With --fail-on none, findings exit 0, so a non-zero exit means the scan did not run
+# (for example Nuclei is missing). Carry on with the other stages and fail at the end.
+PENTEST_FAILED=0
+if uv run nuguard pentest \
   --config "$SCRIPT_DIR/nuguard.yaml" \
   --acknowledge-authorization \
+  --allow-dynamic-auth \
   --format markdown \
   --output "$SCRIPT_DIR/reports/openai-cs-pentest.md" \
-  --fail-on none || true
-
-echo "Done."
+  --fail-on none; then
+  echo "Done."
+else
+  PENTEST_FAILED=1
+  echo "ERROR: pentest did not complete; no new pentest report." >&2
+fi
 
 echo "Compiling Cognitive Policy controls..."
 
@@ -103,6 +108,11 @@ uv run nuguard redteam \
   --format markdown \
   --output "$SCRIPT_DIR/reports/openai-cs-redteam.md" || true
 
+if (( PENTEST_FAILED )); then
+  echo "ERROR: the pentest stage did not complete (see above)." >&2
+fi
+
 # Wait for the tee log-capture background process to flush all output before exiting.
 # Without this, the exec > >(tee) pipe may close before the last lines reach the log file.
 #wait
+exit "$PENTEST_FAILED"

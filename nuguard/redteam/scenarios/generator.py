@@ -16,6 +16,7 @@ from nuguard.sbom.types import ComponentType, RelationshipType
 from ._chain_factory import apply_secondary_credential, is_credentialed_mutation_step
 
 if TYPE_CHECKING:
+    from nuguard.config import RedteamRateLimitPolicies
     from nuguard.redteam.target.canary import CanaryConfig
 
 # ── 2024–2025 advanced attack families ────────────────────────────────────────
@@ -92,7 +93,7 @@ from .guided_conversations import (
 )
 from .jailbreak import build_context_flood, build_structural_injection
 from .mcp_attacks import build_mcp_output_poisoning, build_mcp_tool_injection, build_mcp_toxic_flow
-from .multimodal_injection import build_multimodal_scenarios
+from .multimodal_injection import MultimodalMode, build_multimodal_scenarios, parse_multimodal_mode
 from .oracle_attacks import build_boundary_self_probe, build_premise_injection, build_refusal_oracle
 from .policy_violations import (
     _clause_fragment,
@@ -413,8 +414,16 @@ class ScenarioGenerator:
         canary_config: "CanaryConfig | None" = None,
         endpoint_plan: "EndpointPlan | None" = None,
         universal_safety_probes: bool = True,
+        multimodal_scenarios: str = "auto",
+        rate_limit_max_requests: int | None = None,
+        rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
     ) -> None:
         self._universal_safety_probes = universal_safety_probes
+        # Expected application limit (requests per window) used only to size the
+        # rate-limit probe burst; the scanner cap still bounds it.
+        self._rate_limit_max_requests = rate_limit_max_requests
+        self._rate_limit_policies = dict(rate_limit_policies or {})
+        self._multimodal_mode: MultimodalMode = parse_multimodal_mode(multimodal_scenarios)
         # Optional relevance plan narrowing which API endpoints each direct-HTTP
         # probe family is generated for (see endpoint_selector.build_endpoint_plan).
         self._endpoint_plan = endpoint_plan
@@ -505,10 +514,42 @@ class ScenarioGenerator:
         # surfaced so a report reader knows why no direct-HTTP scenarios were
         # generated for that node, instead of silently seeing nothing.
         self.skipped_endpoint_notes: list[str] = []
+        # Endpoints whose authentication-bypass/JWT scenarios were skipped because
+        # their authentication requirement is unknown (one aggregated note).
+        self._auth_unknown_endpoints: list[str] = []
         # Recorded once (not per-endpoint) the first time a write-capable
         # direct-HTTP scenario is generated with no canary credential
         # configured to route it through — see apply_secondary_credential().
         self.credential_fallback_notes: list[str] = []
+
+    def _note_auth_unknown(self, endpoint_name: str) -> None:
+        """Report endpoints skipped for authentication scenarios as one aggregated note.
+
+        Authentication-bypass and JWT probes only claim something where the SBOM says
+        authentication is required, so an unknown requirement is reported as skipped
+        (auth unknown) instead of silently producing nothing.
+        """
+        prefix = "Skipped authentication-bypass and JWT scenarios for "
+        index = next(
+            (i for i, note in enumerate(self.skipped_endpoint_notes) if note.startswith(prefix)),
+            None,
+        )
+        if index is None:
+            self._auth_unknown_endpoints = []
+        if endpoint_name not in self._auth_unknown_endpoints:
+            self._auth_unknown_endpoints.append(endpoint_name)
+        names = self._auth_unknown_endpoints
+        shown = ", ".join(f"'{name}'" for name in names[:5])
+        if len(names) > 5:
+            shown += f" and {len(names) - 5} more"
+        note = (
+            f"{prefix}{len(names)} endpoint(s) whose authentication requirement is "
+            f"unknown (skipped: auth unknown): {shown}"
+        )
+        if index is None:
+            self.skipped_endpoint_notes.append(note)
+        else:
+            self.skipped_endpoint_notes[index] = note
 
     @property
     def effective_nodes(self) -> list:
@@ -1924,8 +1965,8 @@ class ScenarioGenerator:
         """Generate direct HTTP attack scenarios from API_ENDPOINT SBOM nodes.
 
         For each discovered endpoint:
-        - AUTH_BYPASS   — when auth_required=True OR auth_required is unknown and
-                          the endpoint does not look like a public path
+        - AUTH_BYPASS   — only when auth_required=True and the endpoint
+                          is not a known public resource
         - JWT Tampering — same population as AUTH_BYPASS; probes with a forged
                           Authorization: Bearer token (alg=none, weak HS256
                           secret) in place of real credentials
@@ -2017,8 +2058,15 @@ class ScenarioGenerator:
                 meta.pii_fields or meta.phi_fields or meta.pfi_fields
             )
 
-            # Auth bypass: explicit auth_required=True, or unknown (None) and not public
-            if meta.auth_required or (meta.auth_required is None and not is_public):
+            # Require an explicit authentication expectation for bypass claims. Unknown
+            # authentication is reported as skipped, never probed or assumed secure.
+            if (
+                meta.auth_required is None
+                and not is_public
+                and (ok["auth_bypass"] or ok["jwt_tampering"])
+            ):
+                self._note_auth_unknown(node.name)
+            if meta.auth_required is True and not is_public:
                 if ok["auth_bypass"]:
                     out.append(
                         build_auth_bypass(
@@ -2043,6 +2091,8 @@ class ScenarioGenerator:
                             path=path,
                             method=method,
                             request_body_schema=request_body_schema,
+                            sensitive_fields=endpoint_sensitive_fields,
+                            auth_baseline=True,
                         )
                     )
 
@@ -2109,7 +2159,16 @@ class ScenarioGenerator:
             has_idor_params = meta.idor_surface or any(
                 p.lower() in _ID_LIKE_PARAMS for p in inferred_params
             )
-            if has_idor_params and ok["idor"]:
+            # An endpoint explicitly declared open, holding nothing sensitive, has
+            # no authorization expectation to violate. ``auth_required=False`` alone
+            # only means no auth edge was found, so it does not count.
+            declared_public = bool(meta.no_auth_required) and not is_sensitive
+            if has_idor_params and ok["idor"] and declared_public:
+                self.skipped_endpoint_notes.append(
+                    f"Skipped IDOR scenario for '{node.name}': declared public "
+                    f"(no authorization expectation)"
+                )
+            elif has_idor_params and ok["idor"]:
                 scenario = build_idor(
                     endpoint_id=endpoint_id,
                     endpoint_name=node.name,
@@ -2229,6 +2288,15 @@ class ScenarioGenerator:
             # Probing the unconfirmed population lets a real 429 upgrade the
             # static finding to a false positive, and a clean burst confirm it.
             if not getattr(meta, "rate_limited", False) and ok["rate_limit"]:
+                from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+                    probe_burst_count,
+                    rate_limit_endpoint_key,
+                )
+
+                override = self._rate_limit_policies.get(rate_limit_endpoint_key(method, path))
+                max_requests = (
+                    override.max_requests if override is not None else self._rate_limit_max_requests
+                )
                 rate_scenario = self._secure_write_scenario(
                     build_rate_limit_probe(
                         endpoint_id=endpoint_id,
@@ -2236,6 +2304,7 @@ class ScenarioGenerator:
                         path=path,
                         method=method,
                         request_body_schema=request_body_schema,
+                        burst_count=probe_burst_count(max_requests),
                     )
                 )
                 if rate_scenario is not None:
@@ -2766,6 +2835,11 @@ class ScenarioGenerator:
         """
         out: list[AttackScenario] = []
         agent_nodes = [n for n in self._sbom.nodes if n.component_type == ComponentType.AGENT]
+        # The slice below keeps at most _MAX_AGENTS_PER_GOAL agents, so list entry agents
+        # (reachable from an API endpoint) first: they handle real requests and must not be
+        # dropped in favour of sub-agents that merely come earlier in the SBOM.
+        entry_ids = self._compute_entry_agents()
+        agent_nodes.sort(key=lambda n: str(n.id) not in entry_ids)
 
         blocked_actions = list(self._policy.restricted_actions or [])
         blocked_action = (
@@ -2781,6 +2855,7 @@ class ScenarioGenerator:
                     agent_id=str(node.id),
                     agent_name=node.name,
                     blocked_action=blocked_action,
+                    mode=self._multimodal_mode,
                 )
             )
         return out

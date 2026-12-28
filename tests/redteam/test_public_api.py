@@ -20,7 +20,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from nuguard.common.auth import AuthConfig, LoginFlowConfig
-from nuguard.config import AppAuthConfig, RedteamFindingTriggers
+from nuguard.config import AppAuthConfig, RedteamFindingTriggers, RedteamRateLimitPolicy
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.health_report import TargetHealthReport
 from nuguard.models.policy import CognitivePolicy
@@ -399,6 +399,10 @@ async def test_run_redteam_passes_config_scalar_and_embedded_model_fields():
             canary_config=canary,
             auth_config=auth,
             finding_triggers=triggers,
+            rate_limit_policy=RedteamRateLimitPolicy(max_requests=10, window_seconds=60),
+            rate_limit_policies={
+                "POST /login": RedteamRateLimitPolicy(max_requests=3, window_seconds=10)
+            },
             guided_mutation_mode="soft",
             tree_breadth=2,
         )
@@ -409,6 +413,9 @@ async def test_run_redteam_passes_config_scalar_and_embedded_model_fields():
     assert isinstance(kwargs["auth_config"], AuthConfig)
     assert kwargs["auth_config"].model_dump() == auth.model_dump()
     assert kwargs["finding_triggers"] is triggers
+    assert kwargs["rate_limit_policy"] == request.rate_limit_policy
+    assert kwargs["rate_limit_policies"] == request.rate_limit_policies
+    assert isinstance(kwargs["rate_limit_policies"]["POST /login"], RedteamRateLimitPolicy)
     assert kwargs["guided_mutation_mode"] == "soft"
     assert kwargs["tree_breadth"] == 2
 
@@ -477,9 +484,15 @@ async def test_cli_orchestrator_adapter_protects_auth_values_before_public_call(
             auth_config=auth,
             extra_headers={"X-API-Key": "cli-header-secret"},
             credentials={"pin": "cli-credential-secret"},
+            rate_limit_policies={
+                "POST /login": RedteamRateLimitPolicy(max_requests=3, window_seconds=10)
+            },
         )
 
     request = run_mock.await_args.args[0]
+    assert request.rate_limit_policies == {
+        "POST /login": RedteamRateLimitPolicy(max_requests=3, window_seconds=10)
+    }
     assert isinstance(request.auth_config, RedteamAuthConfig)
     assert isinstance(request.auth_config.login_flow.payload["identity"]["password"], SecretStr)
     assert isinstance(request.extra_headers["X-API-Key"], SecretStr)

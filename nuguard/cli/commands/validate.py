@@ -184,7 +184,7 @@ def _do_validate(
     # ── Output ────────────────────────────────────────────────────────────────
     meta = ReportMeta(
         run_id=result.run_id,
-        llm_models=[cfg.litellm_model] if resolved_policy_path else [],
+        llm_models=[cfg.litellm_model] if resolved_policy_path and cfg.litellm_model else [],
         verbose=effective_verbose,
         target_url=vc.target,
         target_endpoint=result.effective_endpoint or vc.target_endpoint or "/chat",

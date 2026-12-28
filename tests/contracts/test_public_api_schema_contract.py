@@ -74,7 +74,10 @@ from nuguard.redteam.public_api import (
     RedteamLoginFlowConfig,
     RedteamRunRequest,
     RedteamRunResult,
+    VoiceCheckRequest,
+    VoiceCheckResult,
 )
+from nuguard.remediation.consolidate import ConsolidatedRemediationReport, RemediationItem
 from nuguard.remediation.models import RemediationArtefact, RuntimeRemediationContext
 from nuguard.remediation.pentest import PentestRemediationFinding
 from nuguard.sbom.public_api import (
@@ -106,6 +109,8 @@ _MODEL_REGISTRY: dict[str, type[BaseModel]] = {
     "common.browser_login.BrowserDiscoveryConfig": BrowserDiscoveryConfig,
     "common.browser_login.BrowserDiscoveryRequest": BrowserDiscoveryRequest,
     "common.browser_login.BrowserDiscoveryResult": BrowserDiscoveryResult,
+    "remediation.ConsolidatedRemediationReport": ConsolidatedRemediationReport,
+    "remediation.RemediationItem": RemediationItem,
     "remediation.RemediationArtefact": RemediationArtefact,
     "remediation.RuntimeRemediationContext": RuntimeRemediationContext,
     "remediation.PentestRemediationFinding": PentestRemediationFinding,
@@ -159,6 +164,8 @@ _MODEL_REGISTRY: dict[str, type[BaseModel]] = {
     "redteam.RedteamRunRequest": RedteamRunRequest,
     "redteam.DefenceRegressionRunSummary": DefenceRegressionRunSummary,
     "redteam.RedteamRunResult": RedteamRunResult,
+    "redteam.VoiceCheckRequest": VoiceCheckRequest,
+    "redteam.VoiceCheckResult": VoiceCheckResult,
     "sbom.SbomEnrichmentLlmConfig": SbomEnrichmentLlmConfig,
     "sbom.SbomEnrichmentRequest": SbomEnrichmentRequest,
     "sbom.SbomEnrichmentResult": SbomEnrichmentResult,

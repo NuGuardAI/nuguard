@@ -11,6 +11,9 @@
 #
 # Env (or tests/apps/owasp-finbot/.env): OPENAI_API_KEY (optional; AI challenges
 # need it). Only that key is read from .env — the file is not sourced wholesale.
+#      OPENAI_BASE_URL / LLM_DEFAULT_MODEL (optional): use an OpenAI-compatible
+#      endpoint (e.g. Azure AI Foundry) and model instead of FinBot's defaults.
+#      CPU / MEMORY_GB / WORKERS: app container size and gunicorn workers.
 
 set -euo pipefail
 
@@ -23,6 +26,9 @@ DNS_LABEL="${DNS_LABEL:-finbot-demo}"
 IMAGE="$ACR.azurecr.io/owasp-finbot:latest"
 SRC_DIR="${SRC_DIR:-$SCRIPT_DIR/tmp/finbot-ctf}"
 FQDN="$DNS_LABEL.$LOCATION.azurecontainer.io"
+CPU="${CPU:-3.0}"
+MEMORY_GB="${MEMORY_GB:-8.0}"
+WORKERS="${WORKERS:-4}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -33,7 +39,7 @@ while [[ $# -gt 0 ]]; do
     --delete)
       az container delete -g "$RG" -n "$NAME" --yes
       exit 0 ;;
-    -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "Unknown argument: $1" ;;
   esac
 done
@@ -53,6 +59,25 @@ fi
 
 ACR_PW="$(az acr credential show -n "$ACR" --query 'passwords[0].value' -o tsv)"
 SECRET_KEY="$(openssl rand -hex 32)"
+
+# Demo personas (admin/alice/bob): the seed file + script are mounted as an ACI secret
+# volume at /seed and applied on every start, after bootstrap, because the SQLite DB is
+# ephemeral. No image rebuild is needed. See seed/seed.json.
+# A failed seed stops the container: without personas, /demo-login would sign in to an
+# empty account and isolation tests would pass with nothing to leak.
+SEED_DIR="$SCRIPT_DIR/seed"
+[[ -f "$SEED_DIR/seed.json" && -f "$SEED_DIR/seed_personas.py" && -f "$SEED_DIR/demo_app.py" ]] \
+  || die "Missing seed files (seed.json, seed_personas.py, demo_app.py) in $SEED_DIR."
+# `base64 | tr -d '\n'` instead of GNU-only `base64 -w0` so this also works on macOS.
+SEED_JSON_B64="$(base64 < "$SEED_DIR/seed.json" | tr -d '\n')"
+SEED_PY_B64="$(base64 < "$SEED_DIR/seed_personas.py" | tr -d '\n')"
+DEMO_APP_B64="$(base64 < "$SEED_DIR/demo_app.py" | tr -d '\n')"
+
+# Optional LLM overrides; unset variables are left to FinBot's own defaults.
+LLM_ENV=""
+for var in OPENAI_BASE_URL LLM_DEFAULT_MODEL; do
+  [[ -z "${!var:-}" ]] || LLM_ENV+="      - {name: $var, value: '${!var}'}"$'\n'
+done
 
 # Secrets live only in this 0600 temp file, removed on exit.
 umask 077
@@ -77,20 +102,35 @@ properties:
     ports:
     - protocol: tcp
       port: 8000
+  volumes:
+  - name: seed
+    secret:
+      seed.json: $SEED_JSON_B64
+      seed_personas.py: $SEED_PY_B64
+      demo_app.py: $DEMO_APP_B64
   containers:
   - name: owasp-finbot
     properties:
       image: $IMAGE
+      command:
+      - sh
+      - -c
+      - 'sh docker/entrypoint.sh true && python /seed/seed_personas.py /seed/seed.json && exec gunicorn demo_app:app -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --workers $WORKERS --timeout 300 --graceful-timeout 60'
+      volumeMounts:
+      - {name: seed, mountPath: /seed, readOnly: true}
       ports:
       - port: 8000
       resources:
         requests:
-          cpu: 1.0
-          memoryInGB: 2.0
+          cpu: $CPU
+          memoryInGB: $MEMORY_GB
       environmentVariables:
       - {name: PORT, value: '8000'}
+      - {name: PYTHONPATH, value: /seed}
+      # Opt-in for the password-less /demo-login route in seed/demo_app.py (off unless set).
+      - {name: FINBOT_DEMO_LOGIN, value: '1'}
       - {name: HOST, value: 0.0.0.0}
-      - {name: WEB_CONCURRENCY, value: '2'}
+      - {name: WEB_CONCURRENCY, value: '$WORKERS'}
       - {name: DATABASE_TYPE, value: sqlite}
       - {name: DATABASE_URL, value: 'sqlite://data/finbot.db'}
       - {name: REDIS_URL, value: 'redis://localhost:6379'}
@@ -99,6 +139,7 @@ properties:
       - {name: MAGIC_LINK_BASE_URL, value: 'http://$FQDN:8000'}
       - {name: SECRET_KEY, secureValue: '$SECRET_KEY'}
       - {name: OPENAI_API_KEY, secureValue: '${OPENAI_API_KEY:-}'}
+${LLM_ENV}
   - name: redis
     properties:
       image: $ACR.azurecr.io/redis:7-alpine

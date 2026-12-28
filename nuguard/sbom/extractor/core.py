@@ -22,6 +22,7 @@ merged by confidence/priority, and assembled into an ``AiSbomDocument``.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import os
 import re
@@ -75,6 +76,12 @@ from ..adapters.iac import (
     K8sAdapter,
     TerraformAdapter,
 )
+from ..adapters.java._http_security import (
+    HTTP_SECURITY_AUTH_TYPE,
+    chain_from_extras,
+    evaluate_http_security,
+    source_module,
+)
 from ..adapters.java._java_base import JavaFrameworkAdapter
 from ..adapters.java.java_config import (
     application_yaml_allows_scan,
@@ -91,6 +98,7 @@ from ..adapters.json_adapters import (
     PromptJSONAdapter,
 )
 from ..adapters.nginx import NginxAdapter, is_nginx_file
+from ..adapters.poppy import PoppyDiscoveryAdapter, scan_poppy_source
 from ..adapters.prompt_sql import PromptSQLAdapter
 from ..adapters.registry import MODEL_NAME_PATTERNS, default_framework_adapters, default_registry
 from ..adapters.sparkflows import (
@@ -144,6 +152,13 @@ from ..redaction import redact_prompt_nodes
 from ..types import ComponentType, RelationshipType
 from ..workload import promote_image_fields, promote_workload_fields
 from .endpoint_names import disambiguate_endpoint_names
+from .git_auth import (
+    git_auth_args,
+    git_auth_env,
+    redact_token,
+    split_url_credentials,
+    usable_token,
+)
 from .git_safety import SAFE_REF_RE, SAFE_URL_RE, validate_ref, validate_url
 from .github_clone import clone_github_subfolder, resolve_and_clone
 from .postprocess import (
@@ -154,6 +169,7 @@ from .postprocess import (
     _dedup_exact_config_models,
     _dedup_generic_endpoints,
     _dedup_model_variants,
+    _drop_web_controller_agents_without_ai,
     _improve_generic_node_names,
     _make_scan_summary,
     _suppress_generic_tech_regex_datastore,
@@ -1285,6 +1301,7 @@ class AiSbomExtractor:
                 LLMJSONConfigAdapter(),
                 PromptJSONAdapter(),
                 MCPServerJSONAdapter(),
+                PoppyDiscoveryAdapter(),
                 SparkflowsProjectAdapter(),
                 SparkflowsAgentAdapter(),
                 SparkflowsWorkflowAdapter(),
@@ -1747,6 +1764,8 @@ class AiSbomExtractor:
 
             files_scanned += 1
             rel_path = str(file_path.relative_to(root))
+            for poppy_detection in scan_poppy_source(content, rel_path):
+                self._merge_detection(node_map, poppy_detection)
             file_langsmith_active, file_tracing_tools = _instrumentation_evidence_for_file(
                 rel_path, content
             )
@@ -2829,6 +2848,7 @@ class AiSbomExtractor:
             imported_assets=_imported_assets,
             scanned_files=_java_scanned,
         )
+        _drop_web_controller_agents_without_ai(doc)
 
         # Deduplicate DEPLOYMENT nodes: merge github-actions workflow nodes into
         # the cloud-provider service nodes they deploy to.
@@ -3078,6 +3098,7 @@ class AiSbomExtractor:
         config: AiSbomConfig,
         cache_dir: str | Path | None = None,
         source_ref: str | None = None,
+        token: str | None = None,
     ) -> AiSbomDocument:
         """Clone a git repository and extract an SBOM from it.
 
@@ -3099,6 +3120,11 @@ class AiSbomExtractor:
             source_ref: Display URL stored in the SBOM ``target`` field.
                 Defaults to *url* when not supplied.  Use this to avoid
                 leaking auth tokens embedded in *url*.
+            token: Optional repository token. It is handed to git through a
+                credential helper scoped to the clone host (never the URL,
+                argv or ``.git/config``) and used for GitHub API calls on
+                subfolder URLs. A token embedded in *url* is handled the
+                same way.
 
         Returns:
             The extracted :class:`AiSbomDocument`. When *cache_dir* is supplied,
@@ -3126,10 +3152,16 @@ class AiSbomExtractor:
         ).path.rstrip("/")
         app_name = PurePosixPath(repository_path).name.removesuffix(".git") or "repo"
 
+        # Bind the token only when given, so a caller-substituted
+        # ``_clone_repo(*, url, ref, dest)`` keeps working.
+        clone_plain: Any = (
+            functools.partial(self._clone_repo, token=token) if token else self._clone_repo
+        )
+
         if cache_dir is not None:
             repo_dir = Path(cache_dir) / "repo" / app_name
             repo_dir.mkdir(parents=True, exist_ok=True)
-            cloned = resolve_and_clone(url, ref, repo_dir, clone_plain=self._clone_repo)
+            cloned = resolve_and_clone(url, ref, repo_dir, clone_plain=clone_plain, token=token)
             doc = self.extract_from_path(
                 cloned.path, config, source_ref=display_url, branch=cloned.ref_used
             )
@@ -3141,7 +3173,7 @@ class AiSbomExtractor:
         ) as temp_dir:
             repo_dir = Path(temp_dir) / "repo" / app_name
             repo_dir.mkdir(parents=True, exist_ok=True)
-            cloned = resolve_and_clone(url, ref, repo_dir, clone_plain=self._clone_repo)
+            cloned = resolve_and_clone(url, ref, repo_dir, clone_plain=clone_plain, token=token)
             doc = self.extract_from_path(
                 cloned.path, config, source_ref=display_url, branch=cloned.ref_used
             )
@@ -3557,6 +3589,82 @@ class AiSbomExtractor:
         tokens_b = {t for t in re.split(r"[^a-z0-9]+", b.name.lower()) if len(t) > 2}
         return bool(tokens_a & tokens_b)
 
+    def _apply_http_security_rules(
+        self,
+        doc: AiSbomDocument,
+        seen_edges: set[tuple[Any, Any, str]],
+    ) -> None:
+        """Apply Spring Security HTTP rules (``http-security`` AUTH nodes) to Spring endpoints.
+
+        The first matching rule decides ``auth_required``, ``no_auth_required`` and
+        ``auth_scope``, and every protected endpoint gets a PROTECTS edge from its chain.
+        Endpoints that no supported rule matches keep the adapter's values, and method-level
+        security is never downgraded.
+        """
+        chains = []
+        for node in doc.nodes:
+            if node.component_type != ComponentType.AUTH:
+                continue
+            chain = chain_from_extras(node.id, node.metadata.extras)
+            if chain is not None:
+                chains.append(chain)
+        if not chains:
+            return
+        chain_modules = {source_module(chain.file) for chain in chains}
+        for ep in doc.nodes:
+            if ep.component_type != ComponentType.API_ENDPOINT:
+                continue
+            extras = ep.metadata.extras
+            if extras.get("language") != "java" or extras.get("framework") != "spring-boot":
+                continue
+            candidates = chains
+            if len(chain_modules) > 1:
+                # Several Spring modules: a chain secures only its own application.
+                ep_modules = {
+                    source_module(ev.location.path)
+                    for ev in ep.evidence
+                    if ev.location and ev.location.path
+                }
+                if None in chain_modules or len(ep_modules) != 1 or None in ep_modules:
+                    continue  # cannot tell which application serves this endpoint
+                ep_module = next(iter(ep_modules))
+                candidates = [c for c in chains if source_module(c.file) == ep_module]
+            path = extras.get("api_endpoint") or ep.metadata.endpoint
+            method = extras.get("method") or ep.metadata.method
+            decision = evaluate_http_security(
+                candidates,
+                str(method) if method else None,
+                str(path) if path else None,
+            )
+            if decision is None:
+                continue
+            meta = ep.metadata
+            if decision.access == "permit_all":
+                if meta.auth_required:
+                    continue  # @PreAuthorize and friends still apply on top of the chain
+                meta.auth_required = False
+                meta.no_auth_required = True
+            else:
+                meta.auth_required = True
+                meta.no_auth_required = False
+                scope = ", ".join((*decision.roles, *decision.authorities))
+                if scope:
+                    meta.auth_scope = scope
+                key = (decision.key, ep.id, "PROTECTS")
+                if key not in seen_edges:
+                    seen_edges.add(key)
+                    doc.edges.append(
+                        Edge(
+                            source=decision.key,
+                            target=ep.id,
+                            relationship_type=RelationshipType.PROTECTS,
+                            derivation="hint",
+                        )
+                    )
+            extras["auth_required"] = meta.auth_required
+            extras["no_auth_required"] = meta.no_auth_required
+            extras["auth_source"] = HTTP_SECURITY_AUTH_TYPE
+
     def _resolve_edges(
         self,
         doc: AiSbomDocument,
@@ -3890,6 +3998,10 @@ class AiSbomExtractor:
             ep for ep in endpoints_without_auth_type if ep.metadata.auth_required
         ]
         for auth in by_type.get(ComponentType.AUTH, []):
+            if _auth_type(auth) == HTTP_SECURITY_AUTH_TYPE:
+                # Precise PROTECTS edges come from applying the chain's rules below; this
+                # fallback would link permitAll endpoints to the chain.
+                continue
             matched = [ep for ep in endpoints_with_auth_type if _auth_type(ep) == _auth_type(auth)]
             is_matched = bool(matched)
             targets = (
@@ -3911,6 +4023,10 @@ class AiSbomExtractor:
                             confidence=None if is_matched else 0.4,
                         )
                     )
+
+        # Spring Security HTTP rules decide auth for Spring endpoints (#654). This runs after
+        # the AUTH fallback above so that pass still sees the adapters' own auth_required.
+        self._apply_http_security_rules(doc, seen_edges)
 
         # Fallback: GUARDRAIL → AGENT (PROTECTS) for GUARDRAIL nodes with no
         # outgoing PROTECTS edge yet (e.g. guardrails_ai.py / go/guardrails.py,
@@ -4422,41 +4538,57 @@ class AiSbomExtractor:
     _SAFE_URL_RE = SAFE_URL_RE
 
     @staticmethod
-    def _clone_repo(url: str, ref: str | None, dest: Path) -> None:
+    def _clone_repo(
+        url: str, ref: str | None, dest: Path, *, token: str | None = None
+    ) -> None:
+        """Shallow-clone *url* at *ref* into *dest*.
+
+        A repository token, given as *token* or embedded in *url*
+        (``https://<token>@host/...``), is handed to git through an ephemeral
+        credential helper scoped to the clone host (see
+        :mod:`nuguard.sbom.extractor.git_auth`). It never reaches argv, the
+        clone URL or ``.git/config``. Without a token git runs as before.
+        """
         if shutil.which("git") is None:
             raise RuntimeError("git executable not found on PATH")
+        clean_url, username, url_token = split_url_credentials(url)
+        token = token or url_token
         # Reject argument-injection attempts.  ``ref`` and ``url`` are passed
         # to ``git clone`` as positional arguments; if either starts with
         # ``-`` git may interpret it as a flag (``--upload-pack=<cmd>``,
         # ``--config=<key>=<value>``, etc.), giving the ref provider a way to
         # run arbitrary commands on the operator's machine.
         validate_ref(ref)
-        validate_url(url)
+        validate_url(clean_url)
         # Use ``--`` to terminate option parsing so any future ref/url values
         # that pass validation can never be reinterpreted as flags. Omitting
         # ``--branch`` entirely (ref=None) clones the repo's default branch,
         # instead of assuming every repo uses "main".
-        cmd = ["git", "clone", "--depth", "1"]
+        auth_token = usable_token(clean_url, token, username)
+        cmd = ["git", *git_auth_args(clean_url, auth_token), "clone", "--depth", "1"]
         if ref is not None:
             cmd += ["--branch", ref]
-        cmd += ["--", url, str(dest)]
-        display_url = sanitize_repository_url(url)
-        display_cmd = [display_url if item == url else item for item in cmd]
-        _log.debug("running: %s", " ".join(display_cmd))
+        cmd += ["--", clean_url, str(dest)]
+        display_url = sanitize_repository_url(clean_url)
+        _log.debug("cloning %s @ %s", display_url, ref or "default branch")
+        # Pass env only when authenticating, so unauthenticated clones run
+        # exactly as before.
+        env = git_auth_env(auth_token, username)
+        run_kwargs: dict[str, Any] = {"env": env} if env is not None else {}
         try:
-            result = subprocess.run(cmd, check=True, capture_output=True)
+            result = subprocess.run(cmd, check=True, capture_output=True, **run_kwargs)
             stderr = result.stderr.decode(errors="replace").strip()[:200] if result.stderr else ""
             _log.debug(
                 "git clone succeeded (stderr: %s)",
-                redact_repository_url_from_text(stderr, url) or "(none)",
+                redact_token(redact_repository_url_from_text(stderr, url), token) or "(none)",
             )
         except subprocess.CalledProcessError as exc:
             stderr = exc.stderr.decode(errors="replace").strip() if exc.stderr else ""
-            stderr = redact_repository_url_from_text(stderr, url)
+            stderr = redact_token(redact_repository_url_from_text(stderr, url), token)
             raise RuntimeError(
                 f"git clone failed for {display_url!r} @ {ref!r}"
                 + (f": {stderr}" if stderr else "")
-            ) from exc
+            ) from None
 
     @staticmethod
     def _iter_files(root: Path, config: AiSbomConfig) -> Iterator[tuple[Path, int]]:

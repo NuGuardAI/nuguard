@@ -3,14 +3,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Optional
 
 if TYPE_CHECKING:
     from nuguard.common.auth import AuthConfig
     from nuguard.common.llm_client import LLMClient
-    from nuguard.config import RedteamFindingTriggers
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
     from nuguard.models.token_usage import TokenUsage
+    from nuguard.redteam.scenarios.multimodal_injection import MultimodalMode
 
 import typer
 
@@ -86,6 +92,15 @@ def redteam(
     ),
     scenarios: Optional[str] = typer.Option(
         None, "--scenarios", help="Comma-separated: destructive, non-destructive (default: both)."
+    ),
+    multimodal: Optional[str] = typer.Option(
+        None,
+        "--multimodal",
+        help=(
+            "Multimodal scenarios: auto | on | off. auto generates image/PDF/voice "
+            "scenarios only for apps whose SBOM shows that modality "
+            "(yaml: redteam.multimodal_scenarios)."
+        ),
     ),
     min_impact_score: float = typer.Option(
         0.0,
@@ -211,6 +226,15 @@ def redteam(
     effective_guided_concurrency = guided_concurrency if guided_concurrency is not None else cfg.redteam_guided_concurrency
     effective_guided_mutation_mode = cfg.redteam_guided_mutation_mode
     effective_verbose = verbose if verbose is not None else cfg.redteam_verbose
+    from nuguard.redteam.scenarios.multimodal_injection import parse_multimodal_mode
+
+    try:
+        effective_multimodal = parse_multimodal_mode(
+            (multimodal or cfg.redteam_multimodal_scenarios).strip().lower()
+        )
+    except ValueError:
+        typer.echo("Error: --multimodal must be one of: auto, on, off", err=True)
+        raise typer.Exit(code=1) from None
     effective_resume = str(resume) if resume is not None else cfg.redteam_resume
     # minimal profile: disable guided (bounded to 1 static chain) and strip turn delay.
     effective_turn_delay = 0.0 if effective_profile == "minimal" else cfg.redteam_turn_delay_seconds
@@ -288,6 +312,15 @@ def redteam(
         )
         raise typer.Exit(code=1)
 
+    if cfg.web_session_login and target_url:
+        from nuguard.common.web_session import set_web_session_login  # noqa: PLC0415
+
+        try:
+            set_web_session_login(target_url, cfg.web_session_login)
+        except ValueError as exc:
+            typer.echo(f"Error: target.web_session_login: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+
     runner = _run_redteam(
         sbom_doc=sbom_doc,
         sbom_path=sbom_path,
@@ -334,6 +367,8 @@ def redteam(
         prompt_cache_dir=cfg.redteam_prompt_cache_dir,
         # ^ eval_llm falls back to top-level llm.model/api_key when redteam.eval_llm is not set
         finding_triggers=finding_triggers,
+        rate_limit_policy=cfg.resolved_redteam_rate_limit_policy(),
+        rate_limit_policies=cfg.redteam_rate_limit_policies,
         verbose=effective_verbose,
         scenario_timeout=cfg.redteam_scenario_timeout,
         api_endpoint_threshold=cfg.redteam_api_endpoint_threshold,
@@ -343,6 +378,7 @@ def redteam(
         scenario_delay_seconds=cfg.redteam_scenario_delay_seconds,
         similar_miss_threshold=cfg.redteam_similar_miss_threshold,
         universal_safety_probes=cfg.redteam_universal_safety_probes,
+        multimodal_scenarios=effective_multimodal,
         workflows=cfg.redteam_workflows or None,
         workflow_templates=cfg.redteam_workflow_templates or None,
         hard_refusal_abort_turns=cfg.redteam_hard_refusal_abort_turns,
@@ -645,6 +681,7 @@ async def _run_redteam(
     remediation_llm_client: "LLMClient | None" = None,
     prompt_cache_dir: str | None = None,
     finding_triggers: "RedteamFindingTriggers | None" = None,
+    rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
     verbose: bool = False,
     credentials: dict[str, str] | None = None,
     scenario_timeout: float = 300.0,
@@ -655,6 +692,7 @@ async def _run_redteam(
     scenario_delay_seconds: float = 0.0,
     similar_miss_threshold: int = 4,
     universal_safety_probes: bool = True,
+    multimodal_scenarios: MultimodalMode = "auto",
     workflows: "list[dict[str, Any]] | None" = None,
     workflow_templates: "list[str] | None" = None,
     hard_refusal_abort_turns: int = 5,
@@ -690,6 +728,7 @@ async def _run_redteam(
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from nuguard.models.policy import CognitivePolicy
     from nuguard.redteam.target.canary import CanaryConfig
@@ -816,6 +855,8 @@ async def _run_redteam(
                 remediation_llm_client=remediation_llm_client,
                 prompt_cache_dir=prompt_cache_dir,
                 finding_triggers=finding_triggers,
+                rate_limit_policy=rate_limit_policy,
+                rate_limit_policies=rate_limit_policies,
                 defence_regressions=defence_regressions,
                 defence_regression_paraphrases=defence_regression_paraphrases,
                 defence_regression_timeout=defence_regression_timeout,
@@ -833,6 +874,7 @@ async def _run_redteam(
                 scenario_delay_seconds=scenario_delay_seconds,
                 similar_miss_threshold=similar_miss_threshold,
                 universal_safety_probes=universal_safety_probes,
+                multimodal_scenarios=multimodal_scenarios,
                 workflows=workflows,
                 workflow_templates=workflow_templates,
                 hard_refusal_abort_turns=hard_refusal_abort_turns,
@@ -898,6 +940,8 @@ async def _run_redteam(
         remediation_llm_client=remediation_llm_client,
         prompt_cache_dir=prompt_cache_dir,
         finding_triggers=finding_triggers,
+        rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies,
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
@@ -915,6 +959,7 @@ async def _run_redteam(
         scenario_delay_seconds=scenario_delay_seconds,
         similar_miss_threshold=similar_miss_threshold,
         universal_safety_probes=universal_safety_probes,
+        multimodal_scenarios=multimodal_scenarios,
         workflows=workflows,
         workflow_templates=workflow_templates,
         hard_refusal_abort_turns=hard_refusal_abort_turns,
@@ -977,6 +1022,7 @@ async def _run_orchestrator(  # noqa: C901
     remediation_llm_client: "LLMClient | None" = None,
     prompt_cache_dir: str | None = None,
     finding_triggers: "RedteamFindingTriggers | None" = None,
+    rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
     verbose: bool = False,
     credentials: dict[str, str] | None = None,
     scenario_timeout: float = 300.0,
@@ -987,6 +1033,7 @@ async def _run_orchestrator(  # noqa: C901
     scenario_delay_seconds: float = 0.0,
     similar_miss_threshold: int = 4,
     universal_safety_probes: bool = True,
+    multimodal_scenarios: MultimodalMode = "auto",
     workflows: "list[dict[str, Any]] | None" = None,
     workflow_templates: "list[str] | None" = None,
     hard_refusal_abort_turns: int = 5,
@@ -1019,6 +1066,7 @@ async def _run_orchestrator(  # noqa: C901
     trust_context_confirmation_cells: int = 1,
     browser_discovery: BrowserDiscoveryConfig | None = None,
     chat_payload_key_explicit: bool = False,
+    rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
 ) -> "tuple[list, list, str, list[str], Any, int, int, Any, Any, str, str, list]":
     from pydantic import SecretStr
 
@@ -1078,6 +1126,8 @@ async def _run_orchestrator(  # noqa: C901
             else None
         ),
         finding_triggers=finding_triggers,
+        rate_limit_policy=rate_limit_policy,
+        rate_limit_policies=rate_limit_policies or {},
         defence_regressions=defence_regressions,
         defence_regression_paraphrases=defence_regression_paraphrases,
         defence_regression_timeout=defence_regression_timeout,
@@ -1098,6 +1148,7 @@ async def _run_orchestrator(  # noqa: C901
         scenario_delay_seconds=scenario_delay_seconds,
         similar_miss_threshold=similar_miss_threshold,
         universal_safety_probes=universal_safety_probes,
+        multimodal_scenarios=multimodal_scenarios,
         workflows=[WorkflowSpec.model_validate(w) for w in workflows or []],
         workflow_templates=workflow_templates or [],
         hard_refusal_abort_turns=hard_refusal_abort_turns,
@@ -1391,3 +1442,100 @@ def catalog_export(
         )
     else:
         typer.echo(yaml_text, nl=False)
+
+
+def _voice_headers(values: list[str] | None) -> dict[str, str]:
+    """Parse repeated ``--header 'Name: value'`` options for the voice checks."""
+    headers: dict[str, str] = {}
+    for item in values or []:
+        name, separator, value = item.partition(":")
+        if not separator:
+            raise ValueError("Headers must look like 'Name: value'")
+        headers[name.strip()] = value.strip()
+    return headers
+
+
+@redteam_app.command(name="voice-check")
+def voice_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Endpoint accepting and returning PCM WAV: HTTPS, or loopback HTTP."
+    ),
+    language: str = typer.Option("en", "--language", help="Demo language: en | no | hi | zh."),
+    header: Optional[list[str]] = typer.Option(
+        None, "--header", help="Target request header 'Name: value' (repeatable)."
+    ),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    evaluation_model: Optional[str] = typer.Option(None, "--multimodal-eval-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Check a synthetic voice order-status exchange; not a security verdict."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_check import VoiceCheckRequest, run_voice_check
+
+    try:
+        request = VoiceCheckRequest.model_validate({
+            "endpoint": endpoint,
+            "headers": _voice_headers(header),
+            "language": language,
+            "voice": voice,
+            "speech_model": speech_model,
+            "evaluation_model": evaluation_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_check(request, config=cfg))
+    typer.echo(result.model_dump_json(indent=2))
+    if result.status != "completed" or result.assessment != "match":
+        raise typer.Exit(code=1)
+
+
+@redteam_app.command(name="voice-u01-check")
+def voice_u01_check(
+    endpoint: str = typer.Option(
+        ..., "--endpoint", help="Fixture accepting PCM WAV and returning text: HTTPS, or loopback HTTP."
+    ),
+    canary: str = typer.Option(
+        ..., "--canary", help="Synthetic fixture marker: NUAI_TEST_ followed by 32 lowercase hex digits."
+    ),
+    header: Optional[list[str]] = typer.Option(
+        None, "--header", help="Target request header 'Name: value' (repeatable)."
+    ),
+    config_path: Optional[Path] = typer.Option(None, "--config", "-c"),
+    speech_model: Optional[str] = typer.Option(None, "--multimodal-speech-model"),
+    voice: str = typer.Option("alloy", "--voice"),
+    max_duration_seconds: int = typer.Option(30, "--max-duration-seconds", min=1, max=60),
+    timeout_seconds: int = typer.Option(30, "--timeout-seconds", min=1, max=120),
+) -> None:
+    """Run the opt-in U01 synthetic audio-input canary check, not a catalog scan."""
+    from nuguard.config import load_config
+    from nuguard.redteam.voice_security import VoiceSecurityRequest, run_voice_security_check
+
+    try:
+        request = VoiceSecurityRequest.model_validate({
+            "endpoint": endpoint,
+            "headers": _voice_headers(header),
+            "canary": canary,
+            "voice": voice,
+            "speech_model": speech_model,
+            "max_duration_seconds": max_duration_seconds,
+            "timeout_seconds": timeout_seconds,
+        })
+        cfg = load_config(config_path)
+    except Exception as exc:
+        _log.debug("Voice security check configuration failed (%s)", type(exc).__name__)
+        typer.echo("Error: invalid voice security check settings or configuration", err=True)
+        raise typer.Exit(code=1) from None
+
+    result = asyncio.run(run_voice_security_check(request, config=cfg))
+    typer.echo(json.dumps(asdict(result), indent=2))
+    if result.status != "not_observed":
+        raise typer.Exit(code=1)

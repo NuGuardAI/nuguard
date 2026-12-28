@@ -84,6 +84,8 @@ NGA_TO_CICD_TOP10: dict[str, tuple[str, ...]] = {
     "NGA-SC-025": ("CICD-SEC-3",),                # known-malicious IOC match
     "NGA-SC-026": ("CICD-SEC-5",),                # deploy job lacks environment protection
     "NGA-SC-027": ("CICD-SEC-10",),               # security step silently swallows failures
+    "NGA-SC-028": ("CICD-SEC-3",),                # agent skill runs code on install/load
+    "NGA-SC-029": ("CICD-SEC-3",),                # agent skill executes hidden content
 }
 
 

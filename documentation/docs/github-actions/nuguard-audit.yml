@@ -62,7 +62,7 @@ jobs:
           #   --policy cognitive_policy.md \
           #   --target "$APP_URL"
         env:
-          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}   # optional — enables LLM enrichment
+          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}   # optional - enables LLM enrichment
         # Exit 0 = clean, 1 = findings at threshold, 2 = critical findings, 3 = error
         # We want the workflow to continue so we can upload the SARIF report
         continue-on-error: true

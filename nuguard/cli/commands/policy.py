@@ -550,7 +550,7 @@ def check(
 
     # ---- JSON / Markdown output --------------------------------------------
     meta = ReportMeta(
-        llm_models=[cfg.litellm_model] if enable_llm else [],
+        llm_models=[cfg.litellm_model] if enable_llm and cfg.litellm_model else [],
         verbose=effective_verbose,
     )
 

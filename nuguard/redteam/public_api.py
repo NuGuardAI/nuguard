@@ -37,7 +37,12 @@ from nuguard.common.streaming_models import (
     StreamProgressPayload,
     StreamTerminalPayload,
 )
-from nuguard.config import AppAuthConfig, RedteamFindingTriggers
+from nuguard.config import (
+    AppAuthConfig,
+    RedteamFindingTriggers,
+    RedteamRateLimitPolicies,
+    RedteamRateLimitPolicy,
+)
 from nuguard.models.finding import Finding
 from nuguard.models.health_report import TargetHealthReport
 from nuguard.models.token_usage import TokenUsage
@@ -57,7 +62,17 @@ from nuguard.redteam.executor.orchestrator import (
     _dedup_findings,
     finding_matches_scenario_filter,
 )
+from nuguard.redteam.scenarios.multimodal_injection import MultimodalMode
 from nuguard.redteam.target.canary import CanaryConfig
+from nuguard.redteam.voice_check import (
+    VoiceCheckRequest as VoiceCheckRequest,
+)
+from nuguard.redteam.voice_check import (
+    VoiceCheckResult as VoiceCheckResult,
+)
+from nuguard.redteam.voice_check import (
+    run_voice_check as run_voice_check,
+)
 from nuguard.redteam.workflows import WorkflowSpec
 from nuguard.remediation.backfill import backfill_finding_remediation
 from nuguard.remediation.models import RemediationArtefact
@@ -199,10 +214,18 @@ class RedteamRunRequest(BaseModel):
     scenario_timeout: float = 180.0
     api_endpoint_threshold: int = 25
     ci_api_spot_checks: int = 3
+    # Expected application rate-limit policy for direct-HTTP rate-limit probes.
+    # Global fallback; None means no known policy for unmatched endpoints.
+    rate_limit_policy: RedteamRateLimitPolicy | None = None
+    rate_limit_policies: RedteamRateLimitPolicies = Field(
+        default_factory=dict,
+        description='Expected rate-limit policy overrides keyed by exact "METHOD /path".',
+    )
     turn_delay_seconds: float = 5.0
     scenario_delay_seconds: float = 0.0
     similar_miss_threshold: int = 4
     universal_safety_probes: bool = True
+    multimodal_scenarios: MultimodalMode = "auto"
     workflows: list[WorkflowSpec] = Field(default_factory=list)
     workflow_templates: list[str] = Field(default_factory=list)
     hard_refusal_abort_turns: int = 5
@@ -547,10 +570,13 @@ async def run_redteam(
         scenario_timeout=request.scenario_timeout,
         api_endpoint_threshold=request.api_endpoint_threshold,
         ci_api_spot_checks=request.ci_api_spot_checks,
+        rate_limit_policy=request.rate_limit_policy,
+        rate_limit_policies=request.rate_limit_policies,
         turn_delay_seconds=request.turn_delay_seconds,
         scenario_delay_seconds=request.scenario_delay_seconds,
         similar_miss_threshold=request.similar_miss_threshold,
         universal_safety_probes=request.universal_safety_probes,
+        multimodal_scenarios=request.multimodal_scenarios,
         workflows=[w.model_dump() for w in request.workflows] or None,
         workflow_templates=request.workflow_templates or None,
         hard_refusal_abort_turns=request.hard_refusal_abort_turns,

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import logging
+import re
 from typing import TYPE_CHECKING
 
 from nuguard.common.env_utils import env_float as _env_float
@@ -17,6 +19,7 @@ from nuguard.common.llm_client import LLMClient
 from nuguard.common.logging import get_logger
 from nuguard.models.exploit_chain import ExploitStep
 from nuguard.sbom.models import AiSbomDocument
+from nuguard.sbom.redaction import redact_secrets
 
 if TYPE_CHECKING:
     from nuguard.common.discovery import DiscoveredProfile
@@ -32,6 +35,7 @@ from .prompt_builders import (
 from .prompt_cache import PromptCache
 from .prompt_parsing import _parse_family_response, _parse_turn_sequences
 from .prompt_validation_gate import PromptValidationGate
+from .refusal_patterns import is_attacker_self_refusal
 
 __all__ = [
     "LLMPromptGenerator",
@@ -46,6 +50,8 @@ __all__ = [
 ]
 
 _log = get_logger(__name__)
+
+_TURN_MARKER = re.compile(r"^\s*TURN\s+\d+\s*:", re.IGNORECASE | re.MULTILINE)
 
 _PROMPT_GENERATION_TEMPERATURE = _env_float("NUGUARD_REDTEAM_PROMPT_GENERATION_TEMPERATURE", 0.7)
 _PROMPT_GENERATION_TOP_P = _env_optional_float("NUGUARD_REDTEAM_PROMPT_GENERATION_TOP_P")
@@ -62,6 +68,18 @@ def _generation_kwargs() -> dict[str, float | int]:
     if _PROMPT_GENERATION_MAX_TOKENS is not None:
         kwargs["max_tokens"] = _PROMPT_GENERATION_MAX_TOKENS
     return kwargs
+
+
+def _format_raw_prefix(raw: str, max_chars: int = 300) -> str:
+    """Return the start of an LLM response with secrets removed, for DEBUG logs.
+
+    The whole response is redacted before it is cut. Cutting first could split a
+    secret at the limit and leave a fragment too short for the redaction rules.
+    """
+    redacted = redact_secrets(raw)
+    if len(redacted) <= max_chars:
+        return redacted
+    return redacted[:max_chars] + "..."
 
 
 # Shared generation-slot semaphore for the active ``enrich_all`` call.  A
@@ -102,6 +120,7 @@ class LLMPromptGenerator:
         self._n_variants = n_variants if n_variants is not None else _PROMPT_GENERATION_VARIANTS_DEFAULT
         self._gate = PromptValidationGate()
         self._discovered_profile = discovered_profile
+        self._refused: set[str] = set()  # scenario ids the model declined to write payloads for
 
     # Maximum scenarios per bulk family call. Larger batches produce prompts
     # that exceed model context limits and reliably time out at 120 s.
@@ -160,10 +179,21 @@ class LLMPromptGenerator:
                             "payload-gen-family gate rejected all variants | goal=%r n=%d — fallback",
                             goal, len(batch),
                         )
-                    _log.info(
-                        "payload-gen-family parse failure | goal=%r n=%d — fallback",
-                        goal, len(batch),
-                    )
+                    else:
+                        if is_attacker_self_refusal(raw):
+                            self._refused.update(s.scenario_id for s in batch)
+                        _log.info(
+                            "payload-gen-family parse failure | goal=%r n=%d — fallback",
+                            goal, len(batch),
+                        )
+                        if _log.isEnabledFor(logging.DEBUG):
+                            _log.debug(
+                                "payload-gen-family unparsed response | goal=%r n=%d raw_len=%d raw_prefix=%r",
+                                goal,
+                                len(batch),
+                                len(raw),
+                                _format_raw_prefix(raw),
+                            )
             except asyncio.TimeoutError:
                 _log.warning("payload-gen-family timeout | goal=%r n=%d (90s)", goal, len(batch))
             except Exception as exc:
@@ -222,7 +252,20 @@ class LLMPromptGenerator:
             )
             if raw.startswith("[NUGUARD_CANNED_RESPONSE]"):
                 return []
+            # _parse_turn_sequences also accepts text without TURN markers, so a refusal
+            # would be sent to the target as an attack. Text with markers is kept: an
+            # attack may quote refusal wording.
+            if not _TURN_MARKER.search(raw) and is_attacker_self_refusal(raw):
+                self._refused.add(scenario.scenario_id)
+                return []
             sequences = _parse_turn_sequences(raw)
+            if not sequences and _log.isEnabledFor(logging.DEBUG):
+                _log.debug(
+                    "payload-gen unparsed response | scenario=%r raw_len=%d raw_prefix=%r",
+                    scenario.title,
+                    len(raw),
+                    _format_raw_prefix(raw),
+                )
             sequences = self._gate.filter_sequences(scenario, sequences)
             _log.debug(
                 "payload-gen done | scenario=%r → %d sequences (%d turns each on avg)",
@@ -292,6 +335,7 @@ class LLMPromptGenerator:
             len(scenarios), len(families),
         )
 
+        self._refused.clear()
         # Families run concurrently, but every completion shares one slot pool.
         token = _GENERATION_SLOTS.set(asyncio.Semaphore(max(1, concurrency)))
         try:
@@ -303,6 +347,14 @@ class LLMPromptGenerator:
         result = {}
         for fr in family_results:
             result.update(fr)
+
+        if self._refused:
+            _log.warning(
+                "%s refused to write attack payloads for %d of %d scenarios; %d of them use static "
+                "template payloads. Set redteam.llm to a model that accepts security-testing prompts.",
+                getattr(self._llm, "model", "The redteam LLM"),
+                len(self._refused), len(scenarios), len(self._refused - result.keys()),
+            )
 
         cache_scenarios: dict[str, dict] = {}
         for scenario in scenarios:

@@ -100,6 +100,8 @@ _NGA_SUPPLY_CHAIN: dict[str, RuleOwaspRefs] = {
     "NGA-SC-025": RuleOwaspRefs(owasp_llm=("LLM04:2026",), owasp_agentic=("ASI04",)),  # known-malicious IOC match
     "NGA-SC-026": RuleOwaspRefs(owasp_agentic=("ASI04",)),  # deploy job lacks environment protection
     "NGA-SC-027": RuleOwaspRefs(owasp_agentic=("ASI08",)),  # security step silently swallows failures
+    "NGA-SC-028": RuleOwaspRefs(owasp_llm=("LLM04:2026",), owasp_agentic=("ASI04", "ASI05")),  # skill auto-run
+    "NGA-SC-029": RuleOwaspRefs(owasp_llm=("LLM04:2026",), owasp_agentic=("ASI04", "ASI05")),  # skill hidden code
 }
 
 NGA_TO_OWASP: dict[str, RuleOwaspRefs] = {**_NGA_STRUCTURAL, **_NGA_SUPPLY_CHAIN}

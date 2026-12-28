@@ -124,7 +124,7 @@ one completed scenario, `BehaviorRunner.run()` raises
 `nuguard.common.run_checkpoint.PartialRunError` (chained from the original exception) and writes a
 checkpoint under `config.prompt_cache_dir`; pass that path back as `resume` to skip
 already-completed scenarios. Unlike redteam (below), `run_behavior_scenarios` does not currently
-populate `PartialRunError.partial_result` — platform callers catching this error for behavior runs
+populate `PartialRunError.partial_result`: platform callers catching this error for behavior runs
 should read `exc.checkpoint_path` / `exc.cause` rather than expect a ready-made `BehaviorRunResult`.
 A checkpoint is fingerprinted against the sbom/policy it was created with; a mismatched resume
 raises `CheckpointMismatchError` instead of silently combining incompatible results.
@@ -151,7 +151,7 @@ Response models:
 - `RedteamExecutionResult` (stream final result type)
 - Campaign mode (`RedteamRunRequest.mode="campaign"`, config in `RedteamRunRequest.campaign`):
   `CampaignConfig`, `CoverageSummary`, `ObjectiveExecutionRecord`, `ReproductionRecord`,
-  `ConversationBranchSummary`, `CapabilityObservation`, `CampaignPlan`, `EfficiencySummary` —
+  `ConversationBranchSummary`, `CapabilityObservation`, `CampaignPlan`, `EfficiencySummary`:
   additive optional fields on `RedteamRunResult`; all frozen in the public schema contract.
 
 Entry points:
@@ -186,10 +186,10 @@ scenario, `run_redteam` raises `nuguard.common.run_checkpoint.PartialRunError` (
 original exception) after writing a checkpoint under `prompt_cache_dir` (or `resume_from`'s parent
 directory when resuming). Unlike a bare exception, this error carries everything needed to persist
 and continue the run:
-- `exc.checkpoint_path` — pass back as `resume_from` on the next call.
-- `exc.partial_result` — a fully-formed `RedteamRunResult` (JSON-safe, `scan_outcome` reflecting
+- `exc.checkpoint_path`: pass back as `resume_from` on the next call.
+- `exc.partial_result`: a fully-formed `RedteamRunResult` (JSON-safe, `scan_outcome` reflecting
     the abort reason) built from progress made so far, ready to persist/report as-is.
-- `exc.cause` / `exc.partial_payload` — the original exception and raw checkpoint payload, for
+- `exc.cause` / `exc.partial_payload`: the original exception and raw checkpoint payload, for
     diagnostics.
 
 A checkpoint is fingerprinted against the sbom/policy it was created with; resuming against
@@ -333,7 +333,7 @@ When an SBOM is supplied, `resolve_target_session_public()` resolves a static-ho
 WebSocket chat endpoints are handled transparently: when SBOM or live discovery identifies the
 chat route as a WebSocket, `verify_target` (and the redteam/behavior request path) switches to a
 persistent WebSocket connection internally instead of per-request HTTP POSTs. There is no field on
-`TargetVerifyRequest` to force this — it is auto-discovery only, selected via an internal sentinel
+`TargetVerifyRequest` to force this: it is auto-discovery only, selected via an internal sentinel
 value on the resolved payload key, not something platform callers set directly.
 
 ## Streaming contracts
@@ -547,5 +547,5 @@ uv run pytest tests/contracts/test_public_api_schema_contract.py -q
 - There is no single generated external docs site page yet that auto-docs all request/response fields.
 - The schema snapshot is the stable machine-readable source for exact field shapes.
 - Redteam and behavior report identity fields are currently not fully harmonized for cross-artifact correlation; platform should rely on explicit run context until identifier harmonization lands.
-- `PartialRunError.partial_result` (checkpoint/resume flow, see Redteam and Behavior sections above) is populated by `run_redteam` but not by `run_behavior_scenarios` — behavior callers must reconstruct/report partial state from `exc.checkpoint_path` and `exc.cause` themselves. Treat this as CLI-only parity today; a library caller doing behavior resume gets less than the redteam path.
-- There is no `nuguard.yaml` / request-model field to hand-configure WebSocket auth-message or completion-key framing for a non-standard WS chat protocol — it's auto-discovery only (see Target verify/session contracts above).
+- `PartialRunError.partial_result` (checkpoint/resume flow, see Redteam and Behavior sections above) is populated by `run_redteam` but not by `run_behavior_scenarios`: behavior callers must reconstruct/report partial state from `exc.checkpoint_path` and `exc.cause` themselves. Treat this as CLI-only parity today; a library caller doing behavior resume gets less than the redteam path.
+- There is no `nuguard.yaml` / request-model field to hand-configure WebSocket auth-message or completion-key framing for a non-standard WS chat protocol: it's auto-discovery only (see Target verify/session contracts above).

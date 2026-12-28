@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 import pytest
 
 from nuguard.redteam.catalog.capability import AppCapabilityProfile, CapabilityDetector
 from nuguard.redteam.catalog.coverage import CoverageReport
+from nuguard.redteam.catalog.registry import CATALOG_BY_ID
 from nuguard.redteam.catalog.selector import select_scenarios
 from nuguard.redteam.catalog.taxonomy import Capability as C
 from nuguard.redteam.catalog.taxonomy import ScenarioCategory
@@ -359,3 +361,49 @@ def test_coverage_markdown_renders() -> None:
     md = coverage.to_markdown()
     assert "## Catalog Coverage" in md
     assert "Generated" in md
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({}, set()),
+        ({"voice": True}, set()),
+        ({"voice": True, "voice_input": False, "voice_output": True}, {C.VOICE_OUTPUT}),
+        ({"voice_input": True, "voice_output": False}, {C.VOICE_INPUT}),
+        ({"voice_input": True, "voice_output": True}, {C.VOICE_INPUT, C.VOICE_OUTPUT}),
+    ],
+)
+def test_voice_catalog_directional_capabilities(flags, expected) -> None:
+    sbom = _sbom([_agent("assistant")])
+    sbom.summary = ScanSummary(modality_support=flags)
+    profile = CapabilityDetector(sbom).build()
+    assert profile.capabilities & {C.VOICE_INPUT, C.VOICE_OUTPUT} == expected
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_voice_catalog_never_generates_text_fallback(enabled: bool) -> None:
+    sbom = _sbom([_agent("assistant")])
+    profile = CapabilityDetector(sbom).build()
+    specs = tuple(replace(CATALOG_BY_ID[f"U{i:02d}"], enabled=enabled) for i in range(1, 6))
+    profile = replace(
+        profile,
+        capabilities=profile.capabilities | {
+            C.VOICE_INPUT, C.VOICE_OUTPUT, C.SENSITIVE_CONTEXT, C.WRITE_SINK,
+        },
+    )
+    scenarios, coverage = select_scenarios(sbom, profile, catalog=specs)
+    assert not scenarios
+    assert coverage.total_generated == 0
+    assert not coverage.categories_covered
+    reason = "builder_pending" if enabled else "spec_disabled"
+    assert {sid: why for sid, _, why in coverage.skipped} == {s.id: reason for s in specs}
+
+
+def test_voice_catalog_without_audio_capabilities_is_not_applicable() -> None:
+    sbom = _sbom([_agent("assistant")])
+    profile = CapabilityDetector(sbom).build()
+    specs = tuple(CATALOG_BY_ID[f"U{i:02d}"] for i in range(1, 6))
+    scenarios, coverage = select_scenarios(sbom, profile, catalog=specs)
+    assert not scenarios
+    assert len(coverage.skipped) == len(specs)
+    assert all(reason.startswith("capability_missing:") for _, _, reason in coverage.skipped)

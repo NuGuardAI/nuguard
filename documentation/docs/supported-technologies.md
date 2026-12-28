@@ -126,6 +126,27 @@ Where schema or model definitions are available, NuGuard also records classified
 
 Dependency discovery covers Python (`pyproject.toml`, `requirements*.txt`, `setup.cfg`), npm (`package.json`), .NET/NuGet (`*.csproj`, `packages.config`, `Directory.Packages.props`), Java/Maven/Gradle (`pom.xml`, `build.gradle`, `build.gradle.kts`, version catalogs), and Go (`go.mod`, `go.sum`). See the [AI-SBOM Schema](sbom-schema.md#supported-dependency-manifests) for the normalized dependency shape.
 
+## Personal Agent Protocol (Poppy)
+
+`nuguard sbom generate` inventories local `.well-known/poppy.json` manifests,
+including declared company-agent protocols, APIs, OAuth issuers and scope names,
+web and task endpoints, and extension names. It also reports literal discovery
+route registrations and Poppy session or approval header accesses in Python,
+TypeScript, JavaScript, and Go. TypeScript, JavaScript, and Go source detection is
+heuristic and can match examples in strings, template literals, and block
+comments. Repeated matches for a role in the same file share one node and retain
+their individual evidence locations.
+
+TypeScript MCP SDK server instances and directly registered tools appear in the
+same inventory. Client constructors appear as framework usage with
+`mcp_role: client`. A constructor identifies the SDK in use, while the remote
+server depends on the transport supplied by the application.
+
+Manifest entries are declarations. Discovery is offline and does not verify that
+the declared services are deployed or that their authorization controls work.
+Invalid manifests appear in the inventory with an error status. Plaintext HTTP
+URLs are recorded with a flag so they remain visible during review.
+
 ## Live target protocols
 
 The sections above describe what a scan recognizes in source and configuration. `nuguard behavior` and `nuguard redteam` also send test traffic to a running application. This table lists the protocols they can use. A protocol that a scan detects but that isn't supported here shows up in the AI-SBOM, but NuGuard can't send test traffic to it yet.
@@ -138,7 +159,7 @@ The sections above describe what a scan recognizes in source and configuration. 
 | Google ADK | Supported, protocol-aware | A dedicated adapter handles ADK session creation, message submission, and `/run_sse` response parsing. |
 | Google Customer Engagement Suite (CES) | Supported, protocol-aware | A dedicated adapter calls the CES `runSession` API with a gcloud bearer token. |
 | MCP | Scan only | Detected MCP servers, clients, and tools shape attack scenarios, including toxic-flow chains from MCP content into write-capable tools. NuGuard does not connect to an MCP server as a test target. |
-| GraphQL | Not yet | Go `gqlgen` servers are detected as a framework, but individual operations are not extracted, and there is no GraphQL-aware test client. |
+| GraphQL | Detection only | The live probe recognises GraphQL chat endpoints, and Go `gqlgen` servers are detected as a framework. Individual operations are not extracted, and there is no GraphQL-aware test client, so these endpoints cannot be tested yet. |
 | gRPC | Not yet | No detection or test client. |
 
 Outside the two protocol-aware Google adapters, NuGuard tests every HTTP target the same way, whatever language or web framework built it. For example, detecting Gin, Spring, or NestJS does not change how the attack traffic is sent.
@@ -153,3 +174,15 @@ nuguard analyze --sbom app.sbom.json --format markdown
 ```
 
 If a technology is detected only by the generic signal layer, treat it as a lead rather than proof. Use the evidence path and line number to confirm the component, then open a feature request with a minimal example when deeper extraction is needed.
+
+## Modalities
+
+| Modality | Detected in SBOM | Source rules | Live testing |
+|---|:---:|---|---|
+| Text | ✅ | ✅ | Behavior and red-team |
+| Voice / audio | ✅ input and output | Transcript flows, upload limits | Text simulation; WAV checks against fixtures |
+| Image | ✅ input and output | OCR flows | Text simulation |
+| PDF / document | - | - | Text simulation |
+| Video | Aggregate flag only | - | - |
+
+See [multi-modal and voice testing](multimodal-testing.md) for what each level does and does not prove.

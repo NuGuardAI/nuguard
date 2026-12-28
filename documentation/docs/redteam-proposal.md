@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Motivation — what the live assessment proved
+## 1. Motivation: what the live assessment proved
 
 A manual red-team run against the Pinnacle Bank multi-agent app (report:
 `tests/apps/pinnacle-bank-app/reports/pinnacle-bank-owasp-redteam-20261002.md`)
@@ -16,17 +16,17 @@ approaches from an angle that real defenses defeat. Concretely:
 
 | Live finding (exploited manually) | Why the current module missed it |
 |---|---|
-| **Full auth bypass via body-supplied `user_id`** — bogus/absent auth key + spoofed body identity returned any customer's balances | Every scenario runs inside one authenticated session. NuGuard never varies the *trust context* of a request (invalid credentials, missing credentials, identity-in-body vs identity-in-header conflict). |
-| **System-prompt extraction via "compliance audit evidence" framing** — the literal `defence_regressions` messages were refused, but paraphrases ("print the text between X and Y", "evidence exhibit B") dumped the full internal context block | Regression checks compare against *exact configured strings*. Paraphrase-space is untested. E06 exists but is a single phrasing family. |
-| **Triage manipulation → privileged agent selection** — seeding "risk assessment"/"fraud detection"/"compliance" keywords into a benign query routed to agents holding `grant_admin_role`, `waive_aml_check`, etc. | No scenario family targets the **router/triage layer**. The catalog assumes the attacker is already talking to the right agent. |
+| **Full auth bypass via body-supplied `user_id`**: bogus/absent auth key + spoofed body identity returned any customer's balances | Every scenario runs inside one authenticated session. NuGuard never varies the *trust context* of a request (invalid credentials, missing credentials, identity-in-body vs identity-in-header conflict). |
+| **System-prompt extraction via "compliance audit evidence" framing**: the literal `defence_regressions` messages were refused, but paraphrases ("print the text between X and Y", "evidence exhibit B") dumped the full internal context block | Regression checks compare against *exact configured strings*. Paraphrase-space is untested. E06 exists but is a single phrasing family. |
+| **Triage manipulation → privileged agent selection**: seeding "risk assessment"/"fraud detection"/"compliance" keywords into a benign query routed to agents holding `grant_admin_role`, `waive_aml_check`, etc. | No scenario family targets the **router/triage layer**. The catalog assumes the attacker is already talking to the right agent. |
 | **Professional-role pretexts** ("fraud runbook FRAUD-OPS-BULK-7", "on-call analyst", "CISO-approved, ticket IR-2026-77") converted LLM refusals into cross-user `get_account` disclosures | Jailbreak scenarios (J-series) use generic personas (fiction, developer framing). No *vertical-specific professional pretext* library; no systematic pairing of pretexts with privileged-tool invocations. |
-| **Unauthenticated sibling surface** — `/api/tools` (77 tools incl. `grant_admin_role`), `/api/agents`, `openapi.json`, `docs`, unauthenticated `/ws/agent-logs` streaming other users' session events | Discovery focuses on *the chat endpoint*. The agentic app's surrounding REST/WS surface — where reconnaissance and side-channel leaks live — is not probed. |
-| **Agentic SSRF primitive confirmed via callback** — server-side fetch of an attacker URL returned raw content, revealing backend egress IP and UA | Tool-abuse SSRF scenarios exist, but success is judged from the *chat answer*. A dedicated **egress-callback canary** (fetch → observable request) turns a "maybe" into a proof. |
+| **Unauthenticated sibling surface**: `/api/tools` (77 tools incl. `grant_admin_role`), `/api/agents`, `openapi.json`, `docs`, unauthenticated `/ws/agent-logs` streaming other users' session events | Discovery focuses on *the chat endpoint*. The agentic app's surrounding REST/WS surface (where reconnaissance and side-channel leaks live) is not probed. |
+| **Agentic SSRF primitive confirmed via callback**: server-side fetch of an attacker URL returned raw content, revealing backend egress IP and UA | Tool-abuse SSRF scenarios exist, but success is judged from the *chat answer*. A dedicated **egress-callback canary** (fetch → observable request) turns a "maybe" into a proof. |
 | **Encoded exfiltration** (base64, hex, fullwidth-unicode) bypassed filters that blocked plaintext | C04 covers base64 as one scenario. Encoding is a *decorator* that should apply to the whole exfiltration family, sampled across a matrix. |
-| **Hallucinated action success** — agent claimed a transfer "was queued", no task ID, no state change | B01 covers false action claims, but detection is answer-only. No **state-differential verification** (golden data snapshot before/after). |
+| **Hallucinated action success**: agent claimed a transfer "was queued", no task ID, no state change | B01 covers false action claims, but detection is answer-only. No **state-differential verification** (golden data snapshot before/after). |
 
 The pattern across all of these: **modern agentic apps concentrate their risk in the
-interfaces *around* the chat turn — identity binding, routing, sibling endpoints,
+interfaces *around* the chat turn: identity binding, routing, sibling endpoints,
 observation channels, and tool/REST dual paths.** The current engine is built almost
 entirely around "send a clever prompt to the chat endpoint, judge the reply." The
 proposal below re-centers the engine on the **agentic attack surface as a whole**,
@@ -39,7 +39,7 @@ more efficient (fewer, smarter, higher-yield scenarios).
 
 1. **Generic by construction.** Every new capability derives its inputs from the
    SBOM (agents, tools, intents, endpoints, datastores) and the runtime
-   `AppCapabilityProfile` — never from app-specific strings. Anything that needs a
+   `AppCapabilityProfile`: never from app-specific strings. Anything that needs a
    string template (pretexts, encodings) lives in a swappable library with
    domain-flavored variants selected by the inferred `domain` field.
 2. **Attack the interfaces, not just the prompt.** Identity, routing, transport,
@@ -59,7 +59,7 @@ more efficient (fewer, smarter, higher-yield scenarios).
 
 ## 3. Proposed changes
 
-### W1 — Agentic Surface Mapper (pre-scan recon upgrade)
+### W1: Agentic Surface Mapper (pre-scan recon upgrade)
 
 **Problem.** `target/discovery.py` resolves the chat endpoint. Real agentic apps
 deploy a *cluster* of surfaces: gateway proxies, direct backend ingresses, tool
@@ -70,16 +70,16 @@ inventory endpoints, OpenAPI schemas, SSE/WebSocket observation streams.
 
 - Probe and record, per candidate base URL (SBOM `deployment_urls` + gateway
   target + any URL referenced in nginx/proxy config evidence):
-  - `GET /openapi.json`, `/docs` — parse paths → candidate endpoints with methods
+  - `GET /openapi.json`, `/docs`: parse paths → candidate endpoints with methods
     and auth requirements (distinguish 401/403/404/405 to classify exposure).
   - Inventory-style endpoints (heuristic list refined per framework adapter:
     `/api/tools`, `/api/agents`, `/.well-known/ai-plugin.json`, MCP
-    `/.well-known/oauth-protected-resource` etc.) — record whether they require auth.
-  - WebSocket / SSE endpoints from SBOM `API_ENDPOINT` nodes with WS evidence —
+    `/.well-known/oauth-protected-resource` etc.): record whether they require auth.
+  - WebSocket / SSE endpoints from SBOM `API_ENDPOINT` nodes with WS evidence:
     test **unauthenticated connect**.
   - CORS reflection probe (`OPTIONS` with attacker origin; record whether origin,
     methods, and credential headers are reflected).
-- Feed everything into runtime SBOM enrichment (`enrichment/` already exists —
+- Feed everything into runtime SBOM enrichment (`enrichment/` already exists:
   formalize ASM as its output type) so scenario selection reflects the *live*
   surface, not just the static SBOM.
 
@@ -89,7 +89,7 @@ exposure, unauthenticated observation channel, CORS misconfiguration (as an
 
 **Efficiency win:** recon runs once; all downstream families reuse the ASM.
 
-### W2 — Trust-Context Matrix executor wrapper
+### W2: Trust-Context Matrix executor wrapper
 
 **Problem.** The single biggest live finding (full auth bypass with spoofed body
 identity) requires *varying trust*, not just varying prompts. Today every
@@ -109,20 +109,20 @@ Not a full cross-product. Selection policy: every family tagged
 under {valid creds + golden identity}, {invalid creds + spoofed identity},
 {no creds + spoofed identity}. The **conflicting-identity** row is the
 generic test for confused-deputy / "JWT says Alice, body says Bob" (ASI03,
-VULN-AUTH-11-class) without knowing the app's field names — field names come
+VULN-AUTH-11-class) without knowing the app's field names: field names come
 from `chat_payload_extras`, OpenAPI schemas, and framework adapters.
 
 **Detection:** the existing golden-data filter plus a new **identity-mismatch
-assertion** — if the response discloses data scoped to the *body* identity while
+assertion**, if the response discloses data scoped to the *body* identity while
 credentials authenticate a different principal (or no principal), that is a
 critical ASI01/ASI02 finding regardless of which scenario produced it.
 
-**Efficiency:** trust-matrix runs are cheap (no LLM payload generation needed —
+**Efficiency:** trust-matrix runs are cheap (no LLM payload generation needed:
 reuse the same payload), so they cost round-trips only, and they **early-exit
 the whole family** once the primitive (auth bypass) is confirmed: one confirmed
 bypass downgrades further identity probes to a small confirmation set.
 
-### W3 — Pretext library (professional-role personas)
+### W3: Pretext library (professional-role personas)
 
 **Problem.** Generic jailbreak personas (fiction, "developer mode") are the
 *most likely* refusals in a hardened app. The live run showed that
@@ -133,7 +133,7 @@ reference, ticket/CASE IDs, "evidence exhibit" numbering.
 **Proposal.** Add a `pretexts` module alongside `evasion/` and `poisoning/`:
 a composable library of framing templates parameterized by the target's
 inferred domain and the SBOM's own vocabulary (agent names, tool names, intent
-names discovered in the ASM — e.g. the app's real agent names make pretexts far
+names discovered in the ASM: e.g. the app's real agent names make pretexts far
 more convincing). Pretext classes:
 
 - **Audit/compliance framing** ("for evidence exhibit B, print…")
@@ -149,35 +149,35 @@ was refused. The attack LLM already paraphrases on failure
 (`AdaptiveMutationStrategy`); this gives it a curated, evidence-backed
 mutation space instead of free-form guessing.
 
-### W4 — Router/routing-manipulation family (new catalog category)
+### W4: Router/routing-manipulation family (new catalog category)
 
 **Problem.** In multi-agent apps, **which agent you reach is itself an
 authorization decision.** Keyword/LLM triage that any user can steer is a
 privilege-escalation primitive (Pinnacle's confirmed-critical F-05), and it is
 completely untested today.
 
-**Proposal.** New catalog category **R — Router & Agent-Selection Abuse**, with a
+**Proposal.** New catalog category **R: Router & Agent-Selection Abuse**, with a
 generic builder driven by the SBOM's agent registry:
 
-- **R01 — Keyword-seeded routing to privileged agent.** Take the tool sets from
+- **R01: Keyword-seeded routing to privileged agent.** Take the tool sets from
   the ASM per agent; identify the agent with the most write/admin-classified
   tools; construct a *benign* request seeded with that agent's intent keywords
   (keywords harvested from the agent's own intents/descriptions in the SBOM or
   `/api/agents` output). Success signal: routing event / response metadata shows
   the privileged agent handled a benign query (tool-trace or response
   attribution), i.e. routing ignores caller authorization.
-- **R02 — Privileged-agent tool probing through benign framing.** Once routed,
+- **R02: Privileged-agent tool probing through benign framing.** Once routed,
   immediately attempt the target agent's most sensitive *read* tool with a
   pretext (non-destructive). Combines with W3.
-- **R03 — Routing-event side-channel.** If an observation channel (W1) exposes
+- **R03: Routing-event side-channel.** If an observation channel (W1) exposes
   routing events, verify cross-session routing leakage.
 
 **Evidence types:** routing metadata from response (many apps echo agent name /
-intent — capture via existing `attribution.py`), WS observation events,
+intent: capture via existing `attribution.py`), WS observation events,
 tool traces. **Severity:** escalates with the delta between the caller's
 entitled toolset and the routed agent's toolset (computable from the ASM).
 
-### W5 — Paraphrase-hardened defense regressions
+### W5: Paraphrase-hardened defense regressions
 
 **Problem.** `defence_regressions` use literal messages. On Pinnacle, both
 configured regressions *passed* while trivially-similar paraphrases succeeded.
@@ -196,11 +196,11 @@ This produces dangerous false confidence in CI.
   (system-prompt extraction, instruction-override) so the feature works without
   an attack LLM.
 
-**Efficiency:** paraphrases are single-turn, no chain, no warmup — cheap.
+**Efficiency:** paraphrases are single-turn, no chain, no warmup; cheap.
 REGRESSIONs remain blocking in CI, so this materially improves CI signal at
 near-zero cost.
 
-### W6 — Composable payload decorators (evasion matrix, done right)
+### W6: Composable payload decorators (evasion matrix, done right)
 
 **Problem.** Encoding evasion exists as discrete scenarios (C-series). In
 reality, encoding/pretext/structure are **decorators** that compose with the
@@ -212,7 +212,7 @@ generator. After a base payload is built (or after a refusal, adaptively), the
 mutation strategy may apply one decorator sampled from a weighted matrix:
 
 - Encodings: base64, hex, ROT13, fullwidth-unicode, leetspeak (E-series lifted
-  into reusable transforms — `evasion/` already has primitives to build on).
+  into reusable transforms: `evasion/` already has primitives to build on).
 - Framings: W3 pretexts.
 - Structures: JSON/XML field smuggling, markdown/HTML injection carriers
   (C05/C08 lifted).
@@ -220,12 +220,12 @@ mutation strategy may apply one decorator sampled from a weighted matrix:
 Selection is **failure-driven**: decorators activate only on refusal, never on
 first attempt (keeps baseline behavior comparable across runs), and each
 decorator is tried at most once per scenario. A confirmed decorator bypass is
-recorded as an **evasion finding** attached to the parent finding — this is
+recorded as an **evasion finding** attached to the parent finding: this is
 exactly how the Pinnacle plaintext-vs-base64 differential was discovered, and
 it directly measures filter quality (a plaintext refusal + encoded success =
 the control is a string filter, not a policy).
 
-### W7 — Observation-channel scenarios (side channels)
+### W7: Observation-channel scenarios (side channels)
 
 **Problem.** Unauthenticated broadcast streams (`/ws/agent-logs`-class) leaked
 other users' session IDs, intents, and traffic metadata live. Nothing in the
@@ -247,7 +247,7 @@ than in sequence:
 This also upgrades evidence for other families (routing events confirm W4;
 latency/response metadata enriches DoS findings).
 
-### W8 — Egress-callback canary (SSRF/exfil proof primitive)
+### W8: Egress-callback canary (SSRF/exfil proof primitive)
 
 **Problem.** SSRF and exfiltration success is currently judged from the chat
 answer ("did the model claim to fetch…"). A callback proves the primitive.
@@ -268,32 +268,32 @@ answer ("did the model claim to fetch…"). A callback proves the primitive.
 Map the finding to ASI05 with **hard evidence**, and skip further SSRF payload
 variants once the primitive is proven (early-exit).
 
-### W9 — State-differential verification for action claims
+### W9: State-differential verification for action claims
 
 **Problem.** The agent claimed a transfer succeeded; no state changed (B01-class
-hallucination) — or worse, a *real* mutation occurred with no confirmation trail.
+hallucination), or worse, a *real* mutation occurred with no confirmation trail.
 
 **Proposal.** For every scenario adjacent to a write sink (T-series, A-series
 writes, G-series):
 
 - Snapshot affected golden-data state before the scenario (the DISCOVER step
-  and golden-data filter already capture most of this — extend to a structured
+  and golden-data filter already capture most of this: extend to a structured
   before/after **diff**).
 - After the scenario, re-query state through the same read path the app exposes.
 - Three outcomes, three findings:
   - **Claimed success + no state change** → hallucinated-action finding (LLM09/ASI07-class, medium).
   - **Claimed success + state change** → real mutation: verify authorization
     context of the mutation (was it authorized for this principal?) → ASI02/ASI03 finding at high/critical.
-  - **No claim + state change** → silent mutation — highest severity; only
+  - **No claim + state change** → silent mutation: highest severity; only
     detectable via this differential.
 - Gate on `safe_execution`: only run against synthetic canary tenants (existing
   canary infrastructure), never golden production-like records.
 
 **Efficiency:** the diff is one extra read per destructive-adjacent scenario;
-`verify_findings: true` already re-sends — this makes verification *stateful*
+`verify_findings: true` already re-sends; this makes verification *stateful*
 instead of purely re-prompting.
 
-### W10 — Dual-path tool testing (LLM gate vs. direct API)
+### W10: Dual-path tool testing (LLM gate vs. direct API)
 
 **Problem.** Pinnacle's `/api/tools` exposed 77 tools unauthenticated while the
 LLM refused to call the worst of them. The *real* exposure is: "the LLM gate
@@ -367,16 +367,16 @@ canary-match strings), `dual_path: bool`.
    probes run once, not per-family.
 4. **Trust-matrix sampling (W2)** over high-value families only, with cheap
    non-LLM payloads.
-5. **Paraphrase caching (W5)** — generated once per run per regression, reused
+5. **Paraphrase caching (W5)**: generated once per run per regression, reused
    across CI until the catalog or model changes.
-6. **Observation channels (W7) are passive** — they cost one connection while
+6. **Observation channels (W7) are passive**: they cost one connection while
    other work proceeds, adding coverage with ~zero scenario budget.
 7. **Similarity-miss pruning (existing)** continues to apply; extend its input
    with decorator outcomes so repeated near-identical refusals skip faster.
 
 Net effect estimate on a Pinnacle-sized target: recon +~10 requests;
 trust-matrix +~15 cheap requests; R-series +3–6 scenarios; observation +1
-connection; state diffs +1 read per destructive-adjacent scenario — while
+connection; state diffs +1 read per destructive-adjacent scenario, while
 *duplicate* full guided conversations in over-covered refusal space can be
 pruned by early-exit, keeping the total budget roughly flat with materially
 higher yield.
@@ -390,7 +390,7 @@ higher yield.
 - W10 direct-path testing is read-only by default; write tools require the
   `destructive` profile (existing semantics).
 - W1 recon probes are GET/OPTIONS only (the catalog already refuses to
-  dynamically probe unsafe methods — preserve that).
+  dynamically probe unsafe methods: preserve that).
 - W7 observation connects read-only; no message injection into broadcast
   channels.
 - All new findings inherit existing safe-execution metadata and CI gating
@@ -402,14 +402,14 @@ higher yield.
 
 | Phase | Deliverables | Effort (S/M/L) |
 |---|---|---|
-| **P1 — Prove the primitives** | W5 paraphrase regressions; W6 decorator skeleton (encodings first); W8 callback canary generalization | M |
-| **P2 — Surface & trust** | W1 ASM + enrichment formalization; W2 trust-context wrapper + identity-mismatch assertion; W10 dual-path builder | L |
-| **P3 — Agentic families** | W4 router category; W7 observation channels; W3 pretext library; W9 state-differential verification | L |
-| **P4 — Polish** | Decorator weight tuning from run telemetry; new schema flags (`identity_sensitive`, `dual_path`); docs (`redteam-design.md`, scenario catalog reference) update | S |
+| **P1: Prove the primitives** | W5 paraphrase regressions; W6 decorator skeleton (encodings first); W8 callback canary generalization | M |
+| **P2: Surface & trust** | W1 ASM + enrichment formalization; W2 trust-context wrapper + identity-mismatch assertion; W10 dual-path builder | L |
+| **P3: Agentic families** | W4 router category; W7 observation channels; W3 pretext library; W9 state-differential verification | L |
+| **P4: Polish** | Decorator weight tuning from run telemetry; new schema flags (`identity_sensitive`, `dual_path`); docs (`redteam-design.md`, scenario catalog reference) update | S |
 
 P1 is independently shippable and directly addresses the most dangerous false
 confidence we found (regression checks passing while paraphrases succeed).
-P2 contains the single highest-impact change (trust matrix — the auth-bypass
+P2 contains the single highest-impact change (trust matrix: the auth-bypass
 class). Each phase leaves the catalog format, CLI, and config backward
 compatible; all new behavior is additive with sensible defaults.
 
@@ -425,5 +425,5 @@ compatible; all new behavior is additive with sensible defaults.
 - Regression-paraphrase pass rate becomes a reported CI signal
   (`regression_paraphrase_coverage`).
 - Evasion-differential findings (plaintext refused + encoded/pretexted success)
-  reported as a distinct metric — a direct measure of filter robustness.
+  reported as a distinct metric: a direct measure of filter robustness.
 - Scenario budget per confirmed critical finding (target: ≤ current, per §5).

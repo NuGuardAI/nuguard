@@ -14,6 +14,7 @@
       gtag('config', 'G-W0YCF4LTEJ');
     </script>
     <title>NuGuard OSS Docs</title>
+    <meta name="description" content="Documentation for NuGuard, the open-source tool that tests AI applications for security problems before release." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -40,7 +41,7 @@
             width: 220px;
             flex-shrink: 0;
             align-self: flex-start;
-            /* don't stretch — required for sticky child */
+            /* don't stretch: required for sticky child */
             position: sticky;
             top: calc(var(--nav-h) + 1.5rem);
         }
@@ -109,6 +110,17 @@
             font-weight: 500;
         }
 
+        .sidebar-section-title {
+            margin-top: 1.1rem;
+        }
+
+        @media (min-width: 769px) {
+            .doc-sidebar {
+                max-height: calc(100vh - var(--nav-h) - 3rem);
+                overflow-y: auto;
+            }
+        }
+
         /* ── Main content ─────────────────────────────────────────────── */
         .doc-main {
             flex: 1;
@@ -136,6 +148,18 @@
             to {
                 transform: rotate(360deg);
             }
+        }
+
+        .doc-content :not(pre) > code {
+            overflow-wrap: anywhere;
+        }
+
+        .doc-content details > summary {
+            cursor: pointer;
+        }
+
+        .sidebar-toggle {
+            display: none;
         }
 
         /* ── Markdown rendered content ────────────────────────────────── */
@@ -360,6 +384,81 @@
             border-radius: var(--radius-sm);
         }
 
+        /* ── On this page ──────────────────────────────────────────────── */
+        .doc-toc {
+            background: var(--bg-surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: .75rem 1rem;
+            margin: 1rem 0 1.75rem;
+            font-size: .9rem;
+        }
+
+        .doc-toc summary {
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .doc-content .doc-toc ul {
+            columns: 2 260px;
+            list-style: none;
+            padding: 0;
+            margin: .6rem 0 0;
+        }
+
+        .doc-toc li {
+            break-inside: avoid;
+        }
+
+        .doc-content .doc-toc a {
+            color: var(--text-muted);
+        }
+
+        .doc-content h2,
+        .doc-content h3 {
+            scroll-margin-top: calc(var(--nav-h) + 1rem);
+        }
+
+        /* ── Code copy button and wide tables ──────────────────────────── */
+        .doc-content pre {
+            position: relative;
+        }
+
+        .copy-btn {
+            position: absolute;
+            top: .5rem;
+            right: .5rem;
+            font: 500 .72rem var(--font);
+            color: var(--text-muted);
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: .2rem .55rem;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity .15s;
+        }
+
+        pre:hover .copy-btn,
+        .copy-btn:focus {
+            opacity: 1;
+        }
+
+        @media (hover: none) {
+            .copy-btn {
+                opacity: 1;
+            }
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            margin-bottom: 1.5rem;
+        }
+
+        .doc-content .table-wrap table {
+            margin-bottom: 0;
+        }
+
         /* ── highlight.js override ─────────────────────────────────────── */
         .hljs {
             background: transparent !important;
@@ -367,6 +466,24 @@
 
         /* ── Responsive ────────────────────────────────────────────────── */
         @media (max-width: 768px) {
+            .sidebar-toggle {
+                display: block;
+                width: 100%;
+                text-align: left;
+                font: 600 .9rem var(--font);
+                color: var(--text);
+                background: var(--bg-surface);
+                border: 1px solid var(--border);
+                border-radius: var(--radius-sm);
+                padding: .6rem .9rem;
+                cursor: pointer;
+            }
+
+            .doc-sidebar-inner:not(.open) .sidebar-section-title,
+            .doc-sidebar-inner:not(.open) .sidebar-nav {
+                display: none;
+            }
+
             .doc-layout {
                 flex-direction: column;
                 padding-top: calc(var(--nav-h) + 1rem);
@@ -403,25 +520,46 @@
         <aside class="doc-sidebar">
             <div class="doc-sidebar-inner">
                 <a href="index.html" class="sidebar-back">← Home</a>
-                <div class="sidebar-section-title">Documentation</div>
+                <button type="button" class="sidebar-toggle" aria-expanded="false">☰ All documentation pages</button>
+                <div class="sidebar-section-title">Start here</div>
                 <div class="sidebar-nav">
                     <ul>
                         <li><a href="doc.html?page=quick-start" data-page="quick-start">Getting Started</a></li>
                         <li><a href="doc.html?page=supported-technologies" data-page="supported-technologies">Supported Technologies</a></li>
-                        <li><a href="doc.html?page=sbom-schema" data-page="sbom-schema">AI SBOM Schema</a></li>
-                        <li><a href="doc.html?page=cli-reference" data-page="cli-reference">CLI Reference</a></li>
-                        <li><a href="doc.html?page=library-reference" data-page="library-reference">Python Library Reference</a></li>
+                        <li><a href="doc.html?page=example-openai-cs-agents" data-page="example-openai-cs-agents">Example: OpenAI CS Agents</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Map &amp; analyze</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=static-analysis-guide" data-page="static-analysis-guide">Static Analysis Guide</a></li>
                         <li><a href="doc.html?page=policy-engine-guide" data-page="policy-engine-guide">Policy Engine Guide</a></li>
+                        <li><a href="doc.html?page=workflow-export-scanning" data-page="workflow-export-scanning">Workflow Export Scanning</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Test live apps</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=behavior-guide" data-page="behavior-guide">Behavior Testing Guide</a></li>
                         <li><a href="doc.html?page=behavior-scenario-catalog" data-page="behavior-scenario-catalog">Behavior Scenario Catalog</a></li>
                         <li><a href="doc.html?page=redteam-guide" data-page="redteam-guide">Red Team Guide</a></li>
                         <li><a href="doc.html?page=redteam-scenario-catalog" data-page="redteam-scenario-catalog">Red-Team Scenario Catalog</a></li>
+                        <li><a href="doc.html?page=multimodal-testing" data-page="multimodal-testing">Multi-modal &amp; Voice Testing</a></li>
                         <li><a href="doc.html?page=cloud-pentesting" data-page="cloud-pentesting">Cloud Pentesting</a></li>
-                        <li><a href="doc.html?page=workflow-export-scanning" data-page="workflow-export-scanning">Workflow Export Scanning</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Reference</div>
+                <div class="sidebar-nav">
+                    <ul>
+                        <li><a href="doc.html?page=cli-reference" data-page="cli-reference">CLI Reference</a></li>
+                        <li><a href="doc.html?page=library-reference" data-page="library-reference">Python Library Reference</a></li>
+                        <li><a href="doc.html?page=sbom-schema" data-page="sbom-schema">AI SBOM Schema</a></li>
                         <li><a href="doc.html?page=plugin-guide" data-page="plugin-guide">Plugin &amp; MCP Guide</a></li>
-                        <li><a href="doc.html?page=example-openai-cs-agents"
-                                data-page="example-openai-cs-agents">Example: OpenAI CS Agents</a></li>
+                    </ul>
+                </div>
+                <div class="sidebar-section-title">Help</div>
+                <div class="sidebar-nav">
+                    <ul>
                         <li><a href="doc.html?page=troubleshooting" data-page="troubleshooting">Troubleshooting</a></li>
                         <li><a href="doc.html?page=CHANGELOG" data-page="CHANGELOG">Changelog</a></li>
                     </ul>
@@ -473,6 +611,7 @@
                 'behavior-guide': 'Behavior Testing Guide',
                 'behavior-scenario-catalog': 'Behavior Scenario Catalog',
                 'redteam-guide': 'Red Team Guide',
+                'multimodal-testing': 'Multi-modal & Voice Testing',
                 'redteam-scenario-catalog': 'Red-Team Scenario Catalog',
                 'cloud-pentesting': 'Cloud Pentesting',
                 'workflow-export-scanning': 'Workflow Export Scanning',
@@ -493,7 +632,7 @@
 
             // Set page title
             const title = PAGE_TITLES[page] || page;
-            document.title = title + ' — NuGuard OSS Docs';
+            document.title = title + ' | NuGuard Docs';
 
             // Configure marked
             marked.setOptions({
@@ -519,18 +658,35 @@
                 });
             }
 
+            // Search metadata. This viewer mirrors nuguard.ai/docs, so published pages
+            // point there as canonical; unpublished pages are kept out of the index.
+            var PAGE_META = {"quick-start": ["quick-start", "Install NuGuard, map an AI application from source, set its boundaries, find risks and test controls."], "cli-reference": ["cli-reference", "Every NuGuard CLI command and flag for AI-SBOM generation, static analysis, policy checks, behavior testing and red teaming."], "sbom-schema": ["ai-sbom-schema", "The NuGuard AI-SBOM schema: nodes, relationships and metadata for models, agents, tools, APIs and data stores."], "static-analysis-guide": ["static-analysis", "Find security risks in an AI application from its AI-SBOM and source code, without running it."], "policy-engine-guide": ["policy-engine", "Write a Cognitive Policy for an AI application, lint it and check it against your AI-SBOM."], "behavior-guide": ["behavior-guide", "Test whether an AI application stays within its intent and policy before release."], "behavior-scenario-catalog": ["behavior-scenario-catalog", "How NuGuard builds behavior test scenarios and scores the replies of an AI application."], "redteam-guide": ["redteam-guide", "Red team an AI application in a sandbox: prompt injection, data leaks, tool abuse and privilege escalation."], "redteam-scenario-catalog": ["redteam-scenario-catalog", "The attack scenarios NuGuard can run against an AI application, by category and goal."], "cloud-pentesting": ["cloud-pentesting", "Run an authorized web pentest of an AI application deployment with NuGuard and Nuclei."], "library-reference": ["library-reference", "Call NuGuard from Python with typed request and result models."], "platform-public-api-integration": ["platform-api", "Integrate a platform with the public Pydantic APIs of NuGuard."], "workflow-export-scanning": ["workflow-export-scanning", "Scan exported n8n, Langflow, Flowise, Copilot Studio and Sparkflows workflows."], "example-openai-cs-agents": ["example-openai-cs-agents", "A worked NuGuard example on the OpenAI customer service agents demo."], "plugin-guide": ["plugin-guide", "Use NuGuard from Claude Code and other MCP clients."], "troubleshooting": ["troubleshooting", "Fix common NuGuard setup, CLI and scanning problems."], "CHANGELOG": ["changelog", "Changes to NuGuard and its documentation."]};
+            function setSeoTags(name) {
+                var meta = PAGE_META[name];
+                var tag = document.createElement(meta ? 'link' : 'meta');
+                if (meta) {
+                    tag.rel = 'canonical';
+                    tag.href = 'https://nuguard.ai/docs/' + meta[0];
+                    document.querySelector('meta[name="description"]').setAttribute('content', meta[1]);
+                } else {
+                    tag.name = 'robots';
+                    tag.content = 'noindex';
+                }
+                document.head.appendChild(tag);
+            }
+
             // GitHub-style heading slugs so #anchor links have something to scroll to
             // (marked 12 no longer auto-assigns heading ids)
             function assignHeadingIds(container) {
                 const seen = {};
                 container.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach(function (h) {
                     // Respect an id already set on the heading (e.g. raw HTML headings
-                    // with a hand-picked id to dodge slug quirks) — don't clobber it.
+                    // with a hand-picked id to dodge slug quirks): don't clobber it.
                     if (h.id) return;
 
                     // Mirror GitHub's slugger: strip punctuation, then turn each
                     // remaining space into its own hyphen (runs of spaces are NOT
-                    // collapsed — "A & B" -> "a--b", matching GitHub's anchors).
+                    // collapsed: "A & B" -> "a--b", matching GitHub's anchors).
                     let slug = h.textContent.toLowerCase().trim()
                         .replace(/[^\w\s-]/g, '')
                         .replace(/\s/g, '-');
@@ -578,7 +734,63 @@
                 });
             }
 
+            // Collapsible list of the page's second-level headings, under the title
+            function addTableOfContents(container) {
+                const headings = container.querySelectorAll('h2');
+                const h1 = container.querySelector('h1');
+                if (!h1 || headings.length < 3) return;
+                const toc = document.createElement('details');
+                toc.className = 'doc-toc';
+                toc.open = headings.length <= 12;
+                toc.innerHTML = '<summary>On this page</summary>';
+                const list = document.createElement('ul');
+                headings.forEach(function (h) {
+                    const item = document.createElement('li');
+                    const link = document.createElement('a');
+                    link.href = '#' + h.id;
+                    link.textContent = h.textContent;
+                    item.appendChild(link);
+                    list.appendChild(item);
+                });
+                toc.appendChild(list);
+                headings[0].before(toc);
+            }
+
+            function addCopyButtons(container) {
+                container.querySelectorAll('pre').forEach(function (pre) {
+                    const code = pre.querySelector('code');
+                    if (!code || !navigator.clipboard) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'copy-btn';
+                    button.textContent = 'Copy';
+                    button.addEventListener('click', function () {
+                        navigator.clipboard.writeText(code.textContent).then(function () {
+                            button.textContent = 'Copied';
+                            setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+                        });
+                    });
+                    pre.appendChild(button);
+                });
+            }
+
+            function wrapTables(container) {
+                container.querySelectorAll('table').forEach(function (table) {
+                    const wrap = document.createElement('div');
+                    wrap.className = 'table-wrap';
+                    table.before(wrap);
+                    wrap.appendChild(table);
+                });
+            }
+
+            const toggle = document.querySelector('.sidebar-toggle');
+            toggle.addEventListener('click', function () {
+                const open = toggle.parentElement.classList.toggle('open');
+                toggle.setAttribute('aria-expanded', String(open));
+            });
+
             // Fetch and render
+            setSeoTags(page);
             fetch(page + '.md?v=' + Date.now())
                 .then(function (res) {
                     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -601,10 +813,13 @@
                     assignHeadingIds(content);
                     transformAdmonitions(content);
                     interceptDocLinks(content);
+                    addTableOfContents(content);
+                    addCopyButtons(content);
+                    wrapTables(content);
 
                     // Update page title from first h1 if present
                     const h1 = content.querySelector('h1');
-                    if (h1) document.title = h1.textContent + ' — NuGuard OSS Docs';
+                    if (h1) document.title = h1.textContent + ' | NuGuard Docs';
 
                     // Jump to the requested anchor, if any; otherwise land at the top
                     if (window.location.hash) {

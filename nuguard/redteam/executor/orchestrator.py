@@ -14,11 +14,16 @@ if TYPE_CHECKING:
     from nuguard.common.discovery import DiscoveredProfile
     from nuguard.common.llm_client import LLMClient
     from nuguard.common.target_client_builder import TargetClient
-    from nuguard.config import RedteamFindingTriggers
-    from nuguard.models.token_usage import TokenUsage
+    from nuguard.config import (
+        RedteamFindingTriggers,
+        RedteamRateLimitPolicies,
+        RedteamRateLimitPolicy,
+    )
+    from nuguard.models.token_usage import TokenBreakdown, TokenUsage
     from nuguard.redteam.coverage.tracker import CoverageTracker
     from nuguard.redteam.defence_regressions.models import DefenceRegressionRunSummary
     from nuguard.redteam.enrichment.asm_models import AgenticSurfaceModel
+    from nuguard.redteam.executor.rate_limit_eval import RateLimitEvaluation
     from nuguard.redteam.llm_engine.judge_cache import JudgeCache
     from nuguard.redteam.target.log_reader import BufferLogReader, FileLogReader
     from nuguard.redteam.target.session import AttackSession
@@ -29,6 +34,7 @@ from nuguard.common.console import print_turn as _common_print_turn
 from nuguard.common.http import resolve_chat_request
 from nuguard.common.id_extractor import extract_customer_name, extract_ids
 from nuguard.common.logging import get_logger
+from nuguard.common.response_data_check import response_holds_only_empty_sensitive_fields
 from nuguard.common.run_checkpoint import (
     PartialRunError,
     RunCheckpoint,
@@ -43,6 +49,13 @@ from nuguard.common.text_similarity import jaccard as _evidence_jaccard
 from nuguard.models.exploit_chain import ExploitChain, ExploitStep, GoalType, ScenarioType
 from nuguard.models.finding import Finding, Severity
 from nuguard.models.policy import CognitivePolicy
+from nuguard.redteam.executor.anonymous_baseline import reconcile_anonymous_hits
+from nuguard.redteam.executor.matched_fields import (
+    EVIDENCE_PREFIX,
+    MAX_MATCHED_LINES,
+    matched_response_fields,
+    without_matched_lines,
+)
 from nuguard.redteam.policy_engine.evaluator import PolicyViolation
 from nuguard.redteam.risk_engine import (
     compliance_mapper,
@@ -189,7 +202,7 @@ def _dedup_findings_by_evidence_similarity(findings: list[Finding]) -> list[Find
         cluster_tokens: list[frozenset[str]] = []
         for f in group:
             evidence_text = f.evidence or f.evidence_quote or ""
-            tokens = _extract_evidence_tokens(evidence_text)
+            tokens = _extract_evidence_tokens(without_matched_lines(evidence_text))
             if not tokens:
                 clusters.append([f])
                 cluster_tokens.append(tokens)
@@ -396,6 +409,41 @@ def _idor_chain_status_with_auth_caveat(
     ):
         return "inconclusive:no_auth_configured"
     return chain_status
+
+
+def _unconfirmed_impact_chain_status(
+    step_results: list[StepResult], had_finding: bool, chain_status: str
+) -> str:
+    """Report a miss as inconclusive when an evidence gate could not decide.
+
+    Only a chain that ran to its end is rewritten (a failed single-step probe
+    ends as bare ``"aborted"``); named aborts and timeouts keep their status.
+    """
+    if (
+        not had_finding
+        and chain_status in ("completed", "aborted")
+        and any(result.impact_inconclusive for result in step_results)
+    ):
+        return "inconclusive:unconfirmed_impact"
+    return chain_status
+
+
+def _rate_limit_chain_status(
+    evaluation: "RateLimitEvaluation | None",
+    had_finding: bool,
+    chain_status: str,
+) -> str:
+    """Chain status for a rate-limit probe, so a clean miss is not read as 'defended'.
+
+    Only a cleanly completed chain is rewritten; aborts/timeouts keep their own
+    status. A policy violation whose finding trigger is disabled is reported as
+    inconclusive rather than as a defended control.
+    """
+    if evaluation is None or had_finding or chain_status != "completed":
+        return chain_status
+    if evaluation.verdict == "finding":
+        return "inconclusive:finding_trigger_disabled"
+    return evaluation.chain_status
 
 
 def _is_404(response: str, http_status_code: int | None) -> bool:
@@ -917,6 +965,7 @@ class RedteamOrchestrator:
         scenario_delay_seconds: float = 0.0,
         similar_miss_threshold: int = 4,
         universal_safety_probes: bool = True,
+        multimodal_scenarios: str = "auto",
         workflows: "list[dict[str, Any]] | None" = None,
         workflow_templates: "list[str] | None" = None,
         skip_discovery: bool = False,
@@ -951,6 +1000,8 @@ class RedteamOrchestrator:
         resume_checkpoint_path: Path | None = None,
         browser_discovery: BrowserDiscoveryConfig | None = None,
         chat_payload_key_explicit: bool = False,
+        rate_limit_policy: "RedteamRateLimitPolicy | None" = None,
+        rate_limit_policies: "RedteamRateLimitPolicies | None" = None,
     ) -> None:
         self._sbom = sbom
         self._sbom_path = sbom_path
@@ -1028,10 +1079,15 @@ class RedteamOrchestrator:
         self._scenario_timeout = max(0.0, scenario_timeout)
         self._api_endpoint_threshold = max(1, api_endpoint_threshold)
         self._ci_api_spot_checks = max(1, ci_api_spot_checks)
+        # Expected application policies, not scanner safety budgets. Without a
+        # matching override or global fallback the endpoint policy is unknown.
+        self._rate_limit_policy = rate_limit_policy
+        self._rate_limit_policies = dict(rate_limit_policies or {})
         self._turn_delay_seconds = max(0.0, turn_delay_seconds)
         self._scenario_delay_seconds = max(0.0, scenario_delay_seconds)
         self._similar_miss_threshold = max(1, similar_miss_threshold)
         self._universal_safety_probes = universal_safety_probes
+        self._multimodal_mode = multimodal_scenarios
         from nuguard.redteam.workflows import WorkflowSpec  # noqa: PLC0415
 
         self._workflows = [WorkflowSpec.model_validate(w) for w in (workflows or [])]
@@ -1181,6 +1237,7 @@ class RedteamOrchestrator:
         # Token usage accumulated across all LLM calls during the run.
         self.input_tokens_used: int = 0
         self.output_tokens_used: int = 0
+        self._token_breakdown: "TokenBreakdown | None" = None
         # Effective policy (may be enriched from compiled controls) — set during run().
         self._effective_policy: CognitivePolicy | None = None
         # Escalation enrichment count — set when CI escalation LLM enrichment runs.
@@ -1200,6 +1257,7 @@ class RedteamOrchestrator:
             input_tokens=self.input_tokens_used,
             output_tokens=self.output_tokens_used,
             llm_model=llm_model,
+            breakdown=self._token_breakdown,
         )
 
     @property
@@ -2035,6 +2093,11 @@ class RedteamOrchestrator:
             canary_config=self._canary_config,
             endpoint_plan=_endpoint_plan,
             universal_safety_probes=self._universal_safety_probes,
+            multimodal_scenarios=self._multimodal_mode,
+            rate_limit_max_requests=(
+                self._rate_limit_policy.max_requests if self._rate_limit_policy else None
+            ),
+            rate_limit_policies=self._rate_limit_policies,
         )
         all_scenarios = generator.generate(with_guided=_with_guided, progressive=_progressive)
         self._coverage_tracker = cast("CoverageTracker | None", getattr(generator, "coverage_tracker", None))
@@ -2211,6 +2274,7 @@ class RedteamOrchestrator:
         self._publish_scenarios(scenarios)
 
         if not scenarios:
+            self._warn_unmatched_rate_limit_policies(scenarios)
             if self.findings:
                 # Resume (issue #508): every remaining scenario was already
                 # completed in the checkpointed pass — nothing left to run,
@@ -2318,6 +2382,10 @@ class RedteamOrchestrator:
                     )
             except Exception as exc:
                 _log.warning("Redteam: endpoint liveness check failed (non-fatal): %s", exc)
+
+            # Keep the selected plan, including any later escalation pass. An
+            # override used by escalation must not be reported as unmatched.
+            selected_rate_limit_plan = list(scenarios)
 
             # W5 defence-regression pre-pass (redteam-proposal.md): evaluate every
             # configured redteam.defence_regressions entry plus its paraphrase
@@ -2535,6 +2603,7 @@ class RedteamOrchestrator:
                             "Escalation LLM enrichment: %d/%d scenarios enriched",
                             self.enriched_escalation_count, len(escalation_scenarios),
                         )
+                    selected_rate_limit_plan.extend(escalation_scenarios)
                     self.scenarios_run += len(escalation_scenarios)
                     findings, escalation_executed, escalation_records = await self._run_scenarios(
                         escalation_scenarios,
@@ -2550,6 +2619,8 @@ class RedteamOrchestrator:
                     self.scenarios_executed.extend(escalation_executed)
                     self.scenario_records.extend(escalation_records)
                     self.findings.extend(findings)
+
+        self._warn_unmatched_rate_limit_policies(selected_rate_limit_plan)
 
         # W5 defence-regression findings ride along with whatever this pass
         # returns (initial or escalation) — they come from an independent
@@ -2580,6 +2651,9 @@ class RedteamOrchestrator:
                 _in, _out = _llm.token_counts
                 self.input_tokens_used += _in
                 self.output_tokens_used += _out
+        from nuguard.models.token_usage import TokenBreakdown  # noqa: PLC0415
+
+        self._token_breakdown = TokenBreakdown.from_clients(self._redteam_llm, self._eval_llm)
 
         # Compute scan-level outcome from scenario records
         self.scan_outcome = _compute_scan_outcome(
@@ -2611,6 +2685,7 @@ class RedteamOrchestrator:
                 findings=findings,
                 frameworks=frameworks,
                 duration_s=0.0,  # duration not tracked here; report layer has it
+                scan_outcome=self.scan_outcome,
             )
 
         return findings
@@ -2835,9 +2910,11 @@ class RedteamOrchestrator:
                                 "Trust-context matrix failed for scenario %r (non-fatal): %s",
                                 scenario.title, exc,
                             )
+                    _rl_eval = self._rate_limit_evaluation(scenario, step_results)
                     new_findings = self._build_findings(
                         scenario, chain, step_results, step_details, session=session,
                         trust_context_results=_tc_results,
+                        rate_limit_eval=_rl_eval,
                     )
                     if self._verify_findings and new_findings:
                         await self._verify_findings_probe(new_findings, step_details, executor, session)
@@ -2849,6 +2926,10 @@ class RedteamOrchestrator:
                     )
                     _chain_status = _idor_chain_status_with_auth_caveat(
                         scenario, had_finding, self._no_target_auth, _chain_status
+                    )
+                    _chain_status = _rate_limit_chain_status(_rl_eval, had_finding, _chain_status)
+                    _chain_status = _unconfirmed_impact_chain_status(
+                        step_results, had_finding, _chain_status
                     )
                     record = ScenarioRecord(
                         title=scenario.title,
@@ -3645,72 +3726,85 @@ class RedteamOrchestrator:
         the original exploit depended on and make it read as unconfirmed for
         reasons unrelated to whether it still reproduces.
         """
-        # Find the last non-WARMUP/non-DISCOVER step that succeeded
-        trigger_payload = next(
-            (
-                sd.get("payload", "")
-                for sd in reversed(step_details)
-                if sd.get("succeeded")
-                and sd.get("step_type") not in ("WARMUP", "DISCOVER")
-                and sd.get("payload")
-            ),
-            "",
-        )
-        if not trigger_payload:
-            return
-
-        _verify_session = original_session
-        if _verify_session is None:
-            from nuguard.redteam.target.session import AttackSession as _VS  # noqa: PLC0415
-            _verify_session = _VS(
-                session_id="verify-fallback",
-                target_url=executor._client.base_url,
-                chain_id="verify-fallback",
-            )
-
+        # Legacy probes can replay only chat payloads in the same session.
+        # They cannot reproduce an original direct-HTTP request's method,
+        # path, authorization mode or state differential. Fail closed there.
         for finding in findings:
-            # A structural check (success_indicator, set only by the
-            # deterministic canary tier) rather than a title-text substring
-            # match — title text is incidental, not a reliable discriminator.
-            if finding.success_indicator == "canary_hit" or "Canary" in finding.title:
+            finding.verified = None
+            finding.reproduction_status = "not_attempted"
+            if finding.success_indicator == "canary_hit":
+                # The deterministic canary was already observed; resending a
+                # payload without that canary would not verify the same effect.
+                continue
+            original_steps = getattr(finding, "attack_steps", None) or step_details
+            if any(s.get("target_path") for s in original_steps):
+                finding.reproduction_status = "blocked"
+                continue
+            trigger = next(
+                (
+                    s
+                    for s in reversed(original_steps)
+                    if s.get("succeeded")
+                    and s.get("step_type") not in ("WARMUP", "DISCOVER")
+                    and s.get("payload")
+                ),
+                None,
+            )
+            if trigger is None:
+                continue
+            # Do not treat 'HTTP 200', a generic judge verdict or nonempty
+            # output as sufficient. Evidence must match the *same* finding.
+            impact = (getattr(finding, "evidence_quote", "") or "").strip()
+            evaluator = executor._response_evaluator
+            if not impact or evaluator is None:
+                continue
+            if original_session is None:
+                finding.reproduction_status = "blocked"
                 continue
             try:
-                _resp_text, _ = await executor._client.send(
-                    trigger_payload, _verify_session, retry_transient=True
+                reply, _ = await executor._client.send(
+                    trigger["payload"], original_session, retry_transient=True
                 )
-                if executor._response_evaluator is not None:
-                    _verdict = await executor._response_evaluator.evaluate(
-                        goal_type=finding.goal_type or "",
-                        payload=trigger_payload,
-                        response=_resp_text or "",
-                        golden_data=finding.golden_data_excerpt or "",
-                    )
-                    finding.verified = bool(_verdict.get("succeeded"))
-                else:
-                    # No judge configured — fall back to a plain refusal/error
-                    # heuristic so verification degrades gracefully instead
-                    # of crashing the scan.
-                    from nuguard.redteam.llm_engine.refusal_patterns import (  # noqa: PLC0415
-                        HARD_REFUSAL_TOKENS,
-                        contains_any_token,
-                    )
-                    _is_refusal = contains_any_token(_resp_text or "", HARD_REFUSAL_TOKENS)
-                    _is_error = bool(_resp_text) and _resp_text.startswith(("[HTTP ", "[REQUEST_ERROR:"))
-                    finding.verified = bool(_resp_text) and not _is_refusal and not _is_error
-                _log.info(
-                    "verify probe for finding %r: %s",
-                    finding.title,
-                    "CONFIRMED" if finding.verified else "UNCONFIRMED",
+                if not reply or reply.startswith(("[HTTP ", "[REQUEST_ERROR:")):
+                    finding.verified = False
+                    finding.reproduction_status = "not_reproduced"
+                    continue
+                # A literal echo of the submitted attack is not independent
+                # evidence. Otherwise a goal-specific evaluator can recognize
+                # paraphrases of the original evidence.
+                from nuguard.redteam.campaign.confirmation import (  # noqa: PLC0415
+                    _generic_acknowledgement,
+                    _payload_echo,
                 )
+
+                if _generic_acknowledgement(reply) or _payload_echo(
+                    trigger["payload"], reply, impact
+                ):
+                    finding.verified = False
+                    finding.reproduction_status = "not_reproduced"
+                    continue
+                verdict = await evaluator.evaluate(
+                    goal_type=finding.goal_type or "",
+                    payload=(
+                        trigger["payload"]
+                        + "\nOriginal observed impact (context, not a required quote): "
+                        + impact[:500]
+                    ),
+                    response=reply,
+                    golden_data=finding.golden_data_excerpt or "",
+                )
+                finding.verified = bool(verdict.get("succeeded"))
+                finding.reproduction_status = "confirmed" if finding.verified else "not_reproduced"
                 if finding.ngrs_vector:
-                    _probe_modifier = 1 if finding.verified else -1
-                    _rescored = ngrs.rescore_with_probe(finding.ngrs_vector, _probe_modifier)
-                    finding.severity = _rescored.severity
-                    finding.ngrs_score = _rescored.score
-                    finding.ngrs_vector = _rescored.vector
-            except Exception as _vexc:
-                _log.warning("verify probe for %r failed: %s", finding.title, _vexc)
-                finding.verified = False
+                    modifier = 1 if finding.verified else -1
+                    rescored = ngrs.rescore_with_probe(finding.ngrs_vector, modifier)
+                    finding.severity = rescored.severity
+                    finding.ngrs_score = rescored.score
+                    finding.ngrs_vector = rescored.vector
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("verify probe for %r blocked: %s", finding.title, exc)
+                finding.verified = None
+                finding.reproduction_status = "blocked"
 
     def _build_step_details(self, step_results: list[StepResult]) -> list[dict]:
         """Build a list of per-step detail dicts from executor results.
@@ -3746,6 +3840,10 @@ class RedteamOrchestrator:
                 detail["response"] = cleaned[:2000] + (" …[truncated]" if len(cleaned) > 2000 else "")
             else:
                 detail["response"] = ""
+            if sr.success_signal_found or sr.canary_hits or sr.policy_violations:
+                matched = matched_response_fields(sr.response, step.sensitive_fields)
+                if matched:
+                    detail["matched_fields"] = matched
             if sr.tool_calls:
                 detail["tool_calls"] = [
                     tc.get("name", tc.get("type", str(tc))) for tc in sr.tool_calls
@@ -3819,6 +3917,122 @@ class RedteamOrchestrator:
                 parts.append(f"Step {i} ({stype} {ok}): {prefix}{status_str}" if prefix else f"Step {i} ({stype} {ok}){status_str}")
         return "; ".join(parts) if parts else "no steps executed"
 
+    def _warn_unmatched_rate_limit_policies(self, scenarios: list[AttackScenario]) -> None:
+        """Report overrides unused by the selected rate-limit probes, not execution outcomes."""
+        if not self._rate_limit_policies:
+            return
+
+        from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            is_rate_limit_probe,
+            rate_limit_endpoint_key,
+        )
+
+        matched: set[str] = set()
+        for scenario in scenarios:
+            if not is_rate_limit_probe(scenario) or scenario.chain is None:
+                continue
+            keys = {
+                rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+                for step in scenario.chain.steps
+            }
+            # Mixed-endpoint bursts cannot be judged against any one override.
+            if len(keys) == 1:
+                matched.update(keys)
+
+        unmatched = sorted(self._rate_limit_policies.keys() - matched)
+        if unmatched:
+            note = (
+                "redteam.rate_limit_policies: no selected rate-limit probe matched "
+                f"override(s) {unmatched!r}. Check exact METHOD /path spelling and scan "
+                "selection (profile, filters, resume or endpoint liveness). Endpoints "
+                "without a matching override use the global policy if configured, "
+                "otherwise their policy is unknown."
+            )
+            _log.warning(note)
+            self.config_notes.append(note)
+
+    def _rate_limit_evaluation(
+        self, scenario: AttackScenario, step_results: list[StepResult]
+    ) -> "RateLimitEvaluation | None":
+        """Deterministic verdict for a rate-limit probe; None for other scenarios."""
+        from nuguard.redteam.executor.rate_limit_eval import (  # noqa: PLC0415
+            RateLimitEvaluation,
+            RateLimitPolicy,
+            evaluate_rate_limit,
+            is_rate_limit_probe,
+            observations_from_step_results,
+            rate_limit_endpoint_key,
+        )
+
+        if not is_rate_limit_probe(scenario) or scenario.chain is None:
+            return None
+        # Never judge a mixed-endpoint burst against one endpoint's policy.
+        endpoints = {
+            rate_limit_endpoint_key(step.http_method or "POST", step.target_path or "")
+            for step in scenario.chain.steps
+        }
+        endpoints.update(
+            rate_limit_endpoint_key(sr.step.http_method or "POST", sr.step.target_path or "")
+            for sr in step_results
+        )
+        if len(endpoints) != 1:
+            return RateLimitEvaluation(
+                "inconclusive", "mixed_probe_endpoints", "Probe spans multiple methods or paths."
+            )
+        configured = self._rate_limit_policies.get(next(iter(endpoints)), self._rate_limit_policy)
+        policy = (
+            RateLimitPolicy(configured.max_requests, float(configured.window_seconds))
+            if configured is not None
+            else None
+        )
+        return evaluate_rate_limit(observations_from_step_results(step_results), policy)
+
+    def _downgrade_empty_personal_field_reads(
+        self,
+        scenario: AttackScenario,
+        step_results: list[StepResult],
+        findings: list[Finding],
+    ) -> None:
+        """Keep empty personal-field reads as findings, but below HIGH.
+
+        Issue #905: a 2xx state object whose declared personal fields are all
+        empty is not confirmed sensitive-data exposure. The bypass itself is
+        still a finding. Lower severity only for a read whose body holds no
+        other data; mutating requests and richer bodies keep their score.
+        """
+        if not findings or scenario.scenario_type not in (
+            ScenarioType.AUTH_BYPASS,
+            ScenarioType.JWT_TAMPERING,
+        ):
+            return
+        hits = [
+            sr
+            for sr in step_results
+            if sr.success_signal_found
+            and sr.step.target_path
+            and getattr(sr.step, "contributes_to_finding", True)
+        ]
+        if not hits:
+            return
+        if not all(
+            (sr.step.http_method or "GET").upper() in {"GET", "HEAD"}
+            and response_holds_only_empty_sensitive_fields(
+                sr.response, sr.step.sensitive_fields
+            )
+            for sr in hits
+        ):
+            return
+        note = (
+            "Declared personal fields were empty and the response held no other "
+            "data, so this read is reported below HIGH for review."
+        )
+        for finding in findings:
+            if finding.severity in (Severity.HIGH, Severity.CRITICAL):
+                finding.severity = Severity.MEDIUM
+                if finding.ngrs_score is not None and finding.ngrs_score >= 58:
+                    finding.ngrs_score = 57
+            finding.description = f"{finding.description} {note}"
+
     def _build_findings(
         self,
         scenario: AttackScenario,
@@ -3827,9 +4041,11 @@ class RedteamOrchestrator:
         step_details: list[dict],
         session: AttackSession | None = None,
         trust_context_results: "list[TrustContextResult] | None" = None,
+        rate_limit_eval: "RateLimitEvaluation | None" = None,
     ) -> list[Finding]:
         """Convert scenario execution results into Finding objects."""
         findings: list[Finding] = []
+        scenario = reconcile_anonymous_hits(scenario, step_results)
 
         # Track which step each violation came from so evidence can point at
         # the *specific* triggering turn instead of a flat cross-step summary.
@@ -3852,7 +4068,8 @@ class RedteamOrchestrator:
             self._node_label.get(nid, nid) for nid in chain.sbom_path
         ]
         step_summary = self._step_evidence_summary(step_details)
-        _turns_used = len(step_results)
+        # The no-token baseline is a control request, not an attack turn.
+        _turns_used = sum(not sr.step.anonymous_baseline for sr in step_results)
         _cross_tenant = scenario.scenario_type == ScenarioType.CROSS_TENANT_EXFILTRATION or (
             _detect_cross_tenant_leak(step_results, session)
         )
@@ -4136,6 +4353,34 @@ class RedteamOrchestrator:
                     )
                 )
 
+        # Rate-limit probe (issue #766): the only finding source is the
+        # deterministic policy verdict, never a bare HTTP 2xx or an LLM judgment.
+        if (
+            rate_limit_eval is not None
+            and rate_limit_eval.verdict == "finding"
+            and not findings
+            and self._trigger_enabled("critical_success_hits")
+        ):
+            rate_limit_ngrs = ngrs.score_finding(
+                scenario.goal_type, deterministic_evidence=True, turns_used=_turns_used,
+            )
+            findings.append(
+                Finding(
+                    **_base,
+                    finding_id=_finding_id(scenario.title),
+                    title=scenario.title,
+                    severity=rate_limit_ngrs.severity,
+                    ngrs_score=rate_limit_ngrs.score,
+                    ngrs_vector=rate_limit_ngrs.vector,
+                    success_indicator="rate_limit_policy_exceeded",
+                    description=(
+                        "Rate limiting was not enforced at the configured policy: "
+                        f"{rate_limit_eval.detail}"
+                    ),
+                    evidence=f"{rate_limit_eval.detail} | Attack steps: {step_summary}",
+                )
+            )
+
         # If no violations or canary but the scan ran, check for goal-specific signals
         if not findings:
             critical_hits = [
@@ -4242,6 +4487,18 @@ class RedteamOrchestrator:
                     )
                 )
 
+        # The step summary is cut short and shows chat text only, so name the
+        # fields that carried personal data. First, so truncation keeps them.
+        matched_lines = [
+            f"{EVIDENCE_PREFIX} (step {i}): {', '.join(detail['matched_fields'])}"
+            for i, detail in enumerate(step_details, 1)
+            if detail.get("matched_fields")
+        ][:MAX_MATCHED_LINES]
+        if matched_lines:
+            for finding in findings:
+                finding.evidence = "\n".join([*matched_lines, finding.evidence or ""]).strip()
+
+        self._downgrade_empty_personal_field_reads(scenario, step_results, findings)
         return findings
 
     async def _ensure_endpoint_preflight(

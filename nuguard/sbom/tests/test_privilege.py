@@ -572,11 +572,11 @@ class TestNetworkOut:
 class TestNegatives:
     """Ensure adapters don't fire on clearly unrelated code."""
 
-    @pytest.mark.parametrize("canon", list(_ALL_CANON))
+    @pytest.mark.parametrize("canon", sorted(_ALL_CANON))
     def test_empty_string(self, canon: str) -> None:
         assert _detect(canon, "") is None
 
-    @pytest.mark.parametrize("canon", list(_ALL_CANON))
+    @pytest.mark.parametrize("canon", sorted(_ALL_CANON))
     def test_hello_world(self, canon: str) -> None:
         assert _detect(canon, 'print("Hello, world!")') is None
 

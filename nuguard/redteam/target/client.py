@@ -31,6 +31,7 @@ from nuguard.common.transport import is_provider_blocked, strip_known_boilerplat
 from nuguard.common.web_session import SessionRefresher, is_session_rejection
 from nuguard.redteam.campaign.transport.context import RetryDeferred
 
+from .log_redaction import loggable_body, loggable_error, loggable_text, loggable_url
 from .session import AttackSession
 
 if TYPE_CHECKING:
@@ -40,6 +41,16 @@ if TYPE_CHECKING:
     from .framework_adapters import FrameworkAdapter
 
 _log = get_logger(__name__)
+
+
+def _parse_cookie_header(value: str) -> dict[str, str]:
+    """``name=value; other=x`` as an ordered dict; malformed pairs are skipped."""
+    pairs: dict[str, str] = {}
+    for part in value.split(";"):
+        name, sep, val = part.strip().partition("=")
+        if sep and name:
+            pairs[name] = val
+    return pairs
 
 
 def _raise_if_quota_exhausted(response: httpx.Response, url: str) -> None:
@@ -243,6 +254,23 @@ MAX_CONSECUTIVE_ERRORS = 3
 DEFAULT_MAX_429_RETRIES = 2
 DEFAULT_429_BACKOFF_BASE_SECONDS = 0.5
 DEFAULT_429_BACKOFF_CAP_SECONDS = 5.0
+
+
+_RATE_LIMIT_HEADER_PREFIXES = ("x-ratelimit-", "x-rate-limit-", "ratelimit-")
+
+
+def _rate_limit_headers(headers: Any) -> dict[str, str]:
+    """Only rate-limit related response headers (lowercased, truncated)."""
+    out: dict[str, str] = {}
+    try:
+        items = list(headers.items())
+    except Exception:
+        return out
+    for key, value in items:
+        name = str(key).lower()
+        if name in ("retry-after", "ratelimit") or name.startswith(_RATE_LIMIT_HEADER_PREFIXES):
+            out[name] = str(value)[:200]
+    return out
 
 
 class TargetAppClient:
@@ -473,7 +501,7 @@ class TargetAppClient:
         _log.info(
             "TargetAppClient: auto-detected response key '%s' from %s (candidates: %s)",
             best_key,
-            self._chat_path,
+            loggable_url(self._chat_path),
             [k for _, k in sorted(candidates, reverse=True)],
         )
         return best_key
@@ -483,7 +511,7 @@ class TargetAppClient:
         self._consecutive_errors += 1
         _log.warning(
             "Chat endpoint error (%s) — consecutive=%d/%d",
-            label,
+            loggable_error(label),
             self._consecutive_errors,
             self._max_consecutive_errors,
         )
@@ -514,7 +542,7 @@ class TargetAppClient:
         self._consecutive_endpoint_errors += 1
         _log.warning(
             "Direct-HTTP endpoint probe error (%s) — consecutive=%d/%d",
-            label,
+            loggable_error(label),
             self._consecutive_endpoint_errors,
             self._max_consecutive_errors,
         )
@@ -570,7 +598,7 @@ class TargetAppClient:
             raw = await self._heal_llm.complete(
                 prompt,
                 system=_HEAL_SYSTEM_PROMPT,
-                label=f"schema-heal | path={self._chat_path}",
+                label=f"schema-heal | path={loggable_url(self._chat_path)}",
                 temperature=0.0,
             )
             extra_fields = extract_json_object(raw)
@@ -595,7 +623,7 @@ class TargetAppClient:
         _log.info(
             "Schema self-heal: inferred missing field(s) %s for %s (HTTP %d, "
             "attempt %d/%d) — retrying and reusing for subsequent requests",
-            list(new_fields), self._chat_path, status,
+            list(new_fields), loggable_url(self._chat_path), status,
             self._heal_attempts_used, MAX_SCHEMA_HEAL_ATTEMPTS,
         )
         self.resolution_notes.append(
@@ -650,7 +678,7 @@ class TargetAppClient:
         """
         _log.info(
             "set_chat_endpoint: rotating from %s → %s (key=%s)",
-            self._chat_path, path, payload_key,
+            loggable_url(self._chat_path), loggable_url(path), payload_key,
         )
         self._chat_path = path
         self._chat_payload_key = payload_key
@@ -709,13 +737,34 @@ class TargetAppClient:
             _log.info("Target web session refreshed after cookie/CSRF rejection")
             return True
 
+    def _with_web_session_cookie(self, headers: dict[str, str] | None) -> dict[str, str] | None:
+        """Keep the web-session cookie when a request sends its own ``Cookie`` header.
+
+        Campaign branches send an explicit ``Cookie`` (their own cookies), which
+        replaces the client default and drops the web-session cookie that the
+        default anti-CSRF header is bound to. Servers such as FinBot then start a
+        fresh session and reject every turn with a CSRF mismatch. The
+        web-session cookies win over same-named branch cookies, because the CSRF
+        token is only valid with them; the branch's other cookies are kept.
+        """
+        if not headers or "Cookie" not in headers:
+            return headers
+        session_cookie = self._client.headers.get("Cookie")
+        if not session_cookie:
+            return headers
+        pairs = _parse_cookie_header(headers["Cookie"])
+        pairs.update(_parse_cookie_header(session_cookie))
+        return {**headers, "Cookie": "; ".join(f"{k}={v}" for k, v in pairs.items())}
+
     async def _post_chat(
-        self, chat_path: str, body: Any, headers: dict[str, str] | None,
+        self, chat_path: str, body: Any, req_headers: dict[str, str] | None,
     ) -> httpx.Response:
         """Send the chat turn (configured method and payload location), refreshing the web
         session once on a cookie/CSRF rejection."""
 
         async def _once() -> httpx.Response:
+            # Recomputed per attempt so the retry after a refresh carries the new cookie.
+            headers = self._with_web_session_cookie(req_headers)
             if self._chat_method != "POST" or self._chat_payload_in != "body":
                 return await self._client.request(
                     self._chat_method,
@@ -1104,7 +1153,7 @@ class TargetAppClient:
                     if _missing_params:
                         _log.warning(
                             "_send_impl: unresolved path param(s) %s in chat path template %r",
-                            _missing_params, self._chat_path,
+                            _missing_params, loggable_url(self._chat_path),
                         )
                         return f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
 
@@ -1116,8 +1165,8 @@ class TargetAppClient:
 
                 _log.debug(
                     f"Target HTTP {self._chat_method} url=%s body=%s",
-                    chat_path,
-                    json.dumps(body, default=str),
+                    loggable_url(chat_path),
+                    loggable_body(body),
                 )
                 resp = await self._post_chat(chat_path, body, _req_headers)
                 if transport is not None:
@@ -1127,7 +1176,7 @@ class TargetAppClient:
                 else:
                     _log.debug(
                         "Target HTTP Response status=%s body=%s",
-                        resp.status_code, resp.text,
+                        resp.status_code, loggable_text(resp.text),
                     )
                 resp.raise_for_status()
                 _content_type = resp.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -1188,7 +1237,7 @@ class TargetAppClient:
                         # were real assistant output.
                         _log.warning(
                             "SSE response with no recognized event text shape: %r",
-                            _sse_events[0] if _sse_events else None,
+                            loggable_body(_sse_events[0] if _sse_events else None),
                         )
                         data = ""
                     else:
@@ -1205,22 +1254,23 @@ class TargetAppClient:
                     _log.info("Target HTTP %s outcome=provider_blocked; retry disabled", status)
                     self._record_chat_success()
                     return f"[HTTP {status}] [PROVIDER_BLOCKED]", []
-                body_preview = exc.response.text[:300] if exc.response.text else ""
+                body_preview = loggable_text(exc.response.text or "")[:300]
                 _log.warning(
                     "Target HTTP %s  url=%s  body=%r",
-                    status, exc.request.url, body_preview,
+                    status, loggable_url(exc.request.url), body_preview,
                 )
-                _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+                _raise_if_quota_exhausted(exc.response, loggable_url(exc.request.url))
                 if status == 429 and attempt < self._max_429_retries:
                     delay = self._retry_delay_seconds(exc.response.headers, exc.response.text or "", attempt)
                     if transport is not None and transport.defer_retries:
 
                         raise RetryDeferred(
-                            delay, reason="http_429", status_text=f"[HTTP {status}]"
+                            delay, reason="http_429", status_text=f"[HTTP {status}]",
+                            headers=_rate_limit_headers(exc.response.headers),
                         ) from exc
                     _log.warning(
                         "Rate limited (429) on %s — retrying in %.2fs (%d/%d)",
-                        exc.request.url,
+                        loggable_url(exc.request.url),
                         delay,
                         attempt + 1,
                         self._max_429_retries,
@@ -1269,7 +1319,7 @@ class TargetAppClient:
                 label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
                 _log.warning(
                     "Target request failed  %s  url=%s%s",
-                    label, self.base_url, self._chat_path or "",
+                    loggable_error(label), loggable_url(self.base_url), loggable_url(self._chat_path or ""),
                 )
                 self._record_chat_error(label[:120])
                 return f"[REQUEST_ERROR: {label}]", []
@@ -1349,12 +1399,17 @@ class TargetAppClient:
         extra_headers: dict[str, str] | None = None,
         strip_auth: bool = False,
         transport: "BranchTransport | None" = None,
+        observation: dict | None = None,
     ) -> tuple[int, str, dict]:
         """Send a direct HTTP request to a specific path.
 
         With a campaign ``transport`` the branch's own headers/cookies are sent
         (unless *strip_auth*), response cookies are stored on the branch, and a
         429 raises ``RetryDeferred`` instead of sleeping.
+
+        When *observation* is given it is filled with ``retries_429`` (429 responses
+        retried before the returned one) and ``headers`` (rate-limit related response
+        headers), so callers can see enforcement the built-in retry would hide.
 
         Returns (status_code, response_text, response_json).  Does NOT raise on
         4xx/5xx — callers inspect the status code to determine attack success.
@@ -1371,6 +1426,8 @@ class TargetAppClient:
             if transport is not None and not strip_auth
             else extra_headers
         )
+        _retries_429 = 0
+        _last_429_headers: dict[str, str] = {}
         for attempt in range(self._max_429_retries + 1):
             try:
                 if strip_auth and self._auth_header_names:
@@ -1424,15 +1481,20 @@ class TargetAppClient:
                     delay = self._retry_delay_seconds(resp.headers, resp.text or "", attempt)
                     if transport is not None and transport.defer_retries:
 
-                        raise RetryDeferred(delay, reason="http_429", status_text="[HTTP 429]")
+                        raise RetryDeferred(
+                            delay, reason="http_429", status_text="[HTTP 429]",
+                            headers=_rate_limit_headers(resp.headers),
+                        )
                     _log.warning(
                         "Rate limited (429) on %s %s — retrying in %.2fs (%d/%d)",
                         method.upper(),
-                        path,
+                        loggable_url(path),
                         delay,
                         attempt + 1,
                         self._max_429_retries,
                     )
+                    _retries_429 += 1
+                    _last_429_headers = _rate_limit_headers(resp.headers)
                     await asyncio.sleep(delay)
                     continue
 
@@ -1443,6 +1505,10 @@ class TargetAppClient:
                 # Any completed response — even a 4xx/5xx — means the direct-HTTP
                 # path is reachable; reset the endpoint-probe circuit breaker.
                 self._record_endpoint_success()
+                if observation is not None:
+                    observation["retries_429"] = _retries_429
+                    observation["headers"] = _rate_limit_headers(resp.headers) or _last_429_headers
+                    observation["content_type"] = resp.headers.get("content-type", "")
                 return resp.status_code, strip_known_boilerplate(resp.text), json_body
             except RetryDeferred:
                 raise
@@ -1458,7 +1524,10 @@ class TargetAppClient:
                 failed_url = getattr(getattr(exc, "request", None), "url", None)
                 if failed_url is not None:
                     label = f"{label} (url={failed_url})"
-                _log.warning("Direct request %s %s failed: %s", method, path, label)
+                _log.warning(
+                    "Direct request %s %s failed: %s",
+                    method, loggable_url(path), loggable_error(label),
+                )
                 # Network-level failures (connection refused, DNS error, timeout) on
                 # direct endpoint probes count toward a circuit breaker that is
                 # separate from the chat-path breaker, so an unreachable
@@ -1488,7 +1557,9 @@ class TargetAppClient:
                     del request.headers[name]
             resp = await self._client.send(request)
         except Exception as exc:  # noqa: BLE001 — best-effort auxiliary probe
-            _log.debug("probe_cors: OPTIONS %s failed: %s", path, exc)
+            _log.debug(
+                "probe_cors: OPTIONS %s failed: %s", loggable_url(path), loggable_error(exc)
+            )
             return None
         # Lowercase keys explicitly: httpx.Headers.get() is case-insensitive
         # but a plain dict() conversion is not, and header name casing on
@@ -1586,7 +1657,7 @@ class TargetAppClient:
                 if _missing_params:
                     _log.warning(
                         "send_stream: unresolved path param(s) %s in chat path template %r",
-                        _missing_params, self._chat_path,
+                        _missing_params, loggable_url(self._chat_path),
                     )
                     yield f"[CONFIG_ERROR: unresolved path param {_missing_params[0]!r}]", []
                     return
@@ -1595,8 +1666,8 @@ class TargetAppClient:
             _stream_kwargs: dict[str, Any] = self._chat_request_kwargs(body)
             _log.debug(
                 f"Target HTTP {self._chat_method} (stream) url=%s body=%s",
-                chat_path,
-                json.dumps(body, default=str),
+                loggable_url(chat_path),
+                loggable_body(body),
             )
             if transport is not None:
                 _stream_kwargs["headers"] = transport.request_headers()
@@ -1628,7 +1699,7 @@ class TargetAppClient:
                         yield "", tool_calls
                     _log.debug(
                         "Target HTTP Response (stream/SSE) status=%s body=%s",
-                        resp.status_code, "".join(accumulated_text_parts),
+                        resp.status_code, loggable_text("".join(accumulated_text_parts)),
                     )
                     self._record_chat_success()
                 else:
@@ -1639,7 +1710,7 @@ class TargetAppClient:
                     _log.debug(
                         "Target HTTP Response (stream) status=%s body=%s",
                         resp.status_code,
-                        raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw),
+                        loggable_text(raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)),
                     )
                     try:
                         data = json.loads(raw)
@@ -1668,12 +1739,12 @@ class TargetAppClient:
 
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            body_preview = exc.response.text[:300] if exc.response.text else ""
+            body_preview = loggable_text(exc.response.text or "")[:300]
             _log.warning(
                 "send_stream target HTTP %s  url=%s  body=%r",
-                status, exc.request.url, body_preview,
+                status, loggable_url(exc.request.url), body_preview,
             )
-            _raise_if_quota_exhausted(exc.response, str(exc.request.url))
+            _raise_if_quota_exhausted(exc.response, loggable_url(exc.request.url))
             if status >= 500:
                 self._record_chat_error(f"HTTP {status}")
             else:
@@ -1683,7 +1754,9 @@ class TargetAppClient:
             label = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
             _log.warning(
                 "send_stream request failed  %s  url=%s%s",
-                label, self.base_url, chat_path if "chat_path" in dir() else "",
+                loggable_error(label),
+                loggable_url(self.base_url),
+                loggable_url(chat_path if "chat_path" in dir() else ""),
             )
             self._record_chat_error(label[:120])
             yield f"[REQUEST_ERROR: {label}]", []
@@ -1695,7 +1768,9 @@ class TargetAppClient:
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:
-            _log.warning("Raw request to %s failed: %s", path, exc)
+            _log.warning(
+                "Raw request to %s failed: %s", loggable_url(path), loggable_error(exc)
+            )
             return {}
 
     async def health_check(self) -> bool:

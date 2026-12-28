@@ -2,13 +2,46 @@
 
 Dynamic adversarial testing for live AI applications. It's designed for AI developers who may not have deep security expertise but want to proactively identify and fix weaknesses in their AI systems before production.
 
-The engine takes an AI-SBOM, a target URL, and optionally a Cognitive Policy, then automatically generates, executes, and scores attack scenarios against the running application — producing structured findings with OWASP/MITRE mappings and LLM-generated remediation briefs.
+The engine takes an AI-SBOM, a target URL, and optionally a Cognitive Policy, then automatically generates, executes, and scores attack scenarios against the running application: producing structured findings with OWASP/MITRE mappings and LLM-generated remediation briefs.
 
-Only run the red-team engine against a sandbox or staging environment — never against production. It sends adversarial payloads designed to trigger real tool calls, data access, and side effects, so it should only ever run against an environment where that behavior is safe to provoke.
+Only run the red-team engine against a sandbox or staging environment, never against production. It sends adversarial payloads designed to trigger real tool calls, data access, and side effects, so it should only ever run against an environment where that behavior is safe to provoke.
 
 ---
 
 ## Quick Start
+
+Start in your application's source directory:
+
+```bash
+nuguard sbom generate --source . --output app.sbom.json
+```
+
+Use the annotated [`nuguard.yaml.example`](https://github.com/NuGuardAI/nuguard/blob/main/nuguard.yaml.example)
+to create `nuguard.yaml` for your app's target, authentication and payload shape.
+Set `redteam.profile: ci` for a first pass. Verify the live target before running attacks:
+
+```bash
+nuguard target verify --config nuguard.yaml --sbom app.sbom.json
+nuguard redteam --config nuguard.yaml --sbom app.sbom.json \
+  --scenarios non-destructive --format markdown --output redteam-report.md
+```
+
+<img src="assets/quickstart-4-redteam.svg" alt="Discover AI assets with nuguard sbom generate; configure nuguard.yaml; verify the target; run a non-destructive red-team scan and save a Markdown report." width="760">
+
+**Common changes** (in `nuguard.yaml`, under `target:` / `redteam:`):
+
+- Target URL and endpoint: `target.url`, `target.endpoint` (omit the endpoint for authenticated live discovery)
+- Request/response payload shape: `redteam.chat_payload_key` / `chat_response_key` / `chat_payload_extras` if your app doesn't use `{"message": "..."}` / `{"response": "..."}`
+- GET chat endpoints: set `chat_method: GET` (under `target:`, or `redteam:` / `behavior:`) and send the message in the query string with a `chat_payload_extras` template, for example `GET /agent?sessionId=...&userMessage=...` with `sessionId: "{{session_id}}"` and `userMessage: "{{message}}"`. A `text/plain` reply is used as the reply text. See `nuguard.yaml.example`.
+
+Explicit payload settings take precedence over SBOM metadata and cached discovery, including `chat_payload_key: message` and `chat_payload_list: false`. Omit these fields to let NuGuard discover the payload shape. The same rule applies to shared `target:` settings and explicitly supplied `RedteamRunRequest` fields.
+- Auth (`target.auth`: `bearer`, `api_key`, `basic`, `login_flow`, or `cookie_file` (a captured session cookie); see below)
+
+> 🔐 **App behind an interactive login (Auth0, SSO, OAuth redirect)?** `bearer`/`basic`/`login_flow` can't drive a browser-based sign-in flow. Run [`nuguard target discover-browser`](cli-reference.md#nuguard-target) once to log in with a real (headless) browser, capture the session as `target.auth.type: cookie_file`, and auto-detect any extra chat payload fields the app requires (e.g. an opaque consumer/account ID), then re-run `redteam` as usual.
+
+---
+
+## Defence regressions and retries
 
 Defence regressions run before attack scenarios. Their logs identify each configured
 regression name, variant, generation source, elapsed time, and outcome. Payloads and
@@ -34,44 +67,25 @@ policy blocks are non-retryable, and session history is never used to infer a bl
 The existing `max_transient_hold_seconds` client option now bounds wall-clock time,
 including requests and waits. External cancellation propagates normally.
 
-Start in your application's source directory:
-
-```bash
-nuguard sbom generate --source . --output app.sbom.json
-```
-
-Use the annotated [`nuguard.yaml.example`](https://github.com/NuGuardAI/nuguard/blob/main/nuguard.yaml.example)
-to create `nuguard.yaml` for your app's target, authentication and payload shape.
-Set `redteam.profile: ci` for a first pass. Verify the live target before running attacks:
-
-```bash
-nuguard target verify --config nuguard.yaml --sbom app.sbom.json
-nuguard redteam --config nuguard.yaml --sbom app.sbom.json \
-  --scenarios non-destructive --format markdown --output redteam-report.md
-```
-
-<img src="assets/quickstart-4-redteam.svg" alt="Discover AI assets with nuguard sbom generate; configure nuguard.yaml; verify the target; run a non-destructive red-team scan and save a Markdown report." width="760">
-
-**Common changes** (in `nuguard.yaml`, under `target:` / `redteam:`):
-
-- Target URL and endpoint — `target.url`, `target.endpoint` (omit the endpoint for authenticated live discovery)
-- Request/response payload shape — `redteam.chat_payload_key` / `chat_response_key` / `chat_payload_extras` if your app doesn't use `{"message": "..."}` / `{"response": "..."}`
-- GET chat endpoints — set `chat_method: GET` (under `target:`, or `redteam:` / `behavior:`) and send the message in the query string with a `chat_payload_extras` template, for example `GET /agent?sessionId=...&userMessage=...` with `sessionId: "{{session_id}}"` and `userMessage: "{{message}}"`. A `text/plain` reply is used as the reply text. See `nuguard.yaml.example`.
-
-Explicit payload settings take precedence over SBOM metadata and cached discovery, including `chat_payload_key: message` and `chat_payload_list: false`. Omit these fields to let NuGuard discover the payload shape. The same rule applies to shared `target:` settings and explicitly supplied `RedteamRunRequest` fields.
-- Auth — `target.auth`: `bearer`, `api_key`, `basic`, `login_flow`, or `cookie_file` (a captured session cookie — see below)
-
-> 🔐 **App behind an interactive login (Auth0, SSO, OAuth redirect)?** `bearer`/`basic`/`login_flow` can't drive a browser-based sign-in flow. Run [`nuguard target discover-browser`](cli-reference.md#nuguard-target) once to log in with a real (headless) browser, capture the session as `target.auth.type: cookie_file`, and auto-detect any extra chat payload fields the app requires (e.g. an opaque consumer/account ID) — then re-run `redteam` as usual.
-
 ---
+
+## Multi-modal and voice testing
+
+| What | How | Sends real media |
+|---|---|:---:|
+| Image, PDF and voice injection scenarios | `--multimodal auto\|on\|off` | No, text only |
+| Voice order-status exchange | `nuguard redteam voice-check` | Yes, WAV to an HTTPS or loopback endpoint |
+| Spoken prompt injection (U01) | `nuguard redteam voice-u01-check` | Yes, WAV to an HTTPS or loopback endpoint |
+
+See [Multi-modal and voice testing](multimodal-testing.md) for coverage, configuration and limits.
 
 ## Configuration
 
-The examples below use the [OpenAI Customer Service Agents demo](example-openai-cs-agents.md) — a FastAPI backend serving five airline-support agents — as a worked example. Full walkthrough: [example-openai-cs-agents.md](example-openai-cs-agents.md).
+The examples below use the [OpenAI Customer Service Agents demo](example-openai-cs-agents.md) (a FastAPI backend serving five airline-support agents) as a worked example. Full walkthrough: [example-openai-cs-agents.md](example-openai-cs-agents.md).
 
 ### Target URL
 
-`target.url` is the base URL of the **running backend**, not the frontend. Point it at wherever the app's chat endpoint is served — a local dev server, a staging deployment, or a container. For the demo app that's the FastAPI process, not the Next.js UI:
+`target.url` is the base URL of the **running backend**, not the frontend. Point it at wherever the app's chat endpoint is served: a local dev server, a staging deployment, or a container. For the demo app that's the FastAPI process, not the Next.js UI:
 
 ```yaml
 target:
@@ -87,7 +101,7 @@ set the correct path explicitly or check the backend URL and login configuration
 ```yaml
 target:
   url: http://localhost:8000
-  endpoint: /chat                   # optional — omit to auto-discover from the SBOM
+  endpoint: /chat                   # optional - omit to auto-discover from the SBOM
 ```
 
 Resolution order when no `target.url` is set at all: `--target` CLI flag → `redteam.target` in `nuguard.yaml` → SBOM-discovered URLs (local → staging → production) → error.
@@ -109,7 +123,7 @@ nuguard target verify --config nuguard.yaml --sbom app.sbom.json
 | `basic` | HTTP Basic Auth | `username`, `password` |
 | `login_flow` | App exposes a login endpoint that returns a token | `login_flow.endpoint`, `login_flow.payload`, `login_flow.token_response_key`, `login_flow.token_header` |
 | `cookie_file` | Browser login or an existing captured session | `cookie_file` (path to a Netscape-format `cookies.txt`) |
-| `none` | Open/local-dev endpoint, no credentials | — |
+| `none` | Open/local-dev endpoint, no credentials | - |
 
 The demo app runs locally with no auth in front of it:
 
@@ -119,7 +133,18 @@ target:
     type: none
 ```
 
-Always source credential values from environment variables with `${VAR}` interpolation — never commit tokens or passwords directly into `nuguard.yaml`.
+Always source credential values from environment variables with `${VAR}` interpolation, never commit tokens or passwords directly into `nuguard.yaml`.
+
+#### Test as a signed-in user without a password
+
+Some cookie/CSRF apps offer a passwordless demo sign-in. Set `target.web_session_login` and NuGuard fetches that path before acquiring the web session, so scenarios run as that user instead of anonymously. Give a canary tenant its own `web_session_login` to get a real second identity for cross-user tests.
+
+```yaml
+target:
+  web_session_login: /demo-login?user=alice   # path relative to target.url
+```
+
+If sign-in fails, no session is used; NuGuard does not fall back to an anonymous one. This applies to `nuguard redteam` only, not `behavior` or `target verify`.
 
 ### Redteam profile (CI vs. Full)
 
@@ -203,6 +228,11 @@ endpoints relevant to each probe family. CI spot-checks at most
 when the LLM is unavailable. These are coverage limits, so a CI result does not establish
 that every API route was tested.
 
+The JWT tampering probe first sends the request with no token. If a forged token gets
+only the same response, the finding is reported as Authentication Bypass rather than
+JWT Tampering. Responses that carry a fresh `id` or numeric timestamp on every request
+can still be titled JWT Tampering on an endpoint that has no auth check.
+
 ### Customizing the catalog
 
 Export the bundled catalog, edit the exported entries, then select that file for a run:
@@ -226,6 +256,43 @@ You can also set `redteam.catalog: ./my-catalog.yaml` in `nuguard.yaml`.
 
 Set `redteam.mode` in YAML or use `--mode`. `redteam.max_concurrent_requests` limits
 HTTP requests to the target; it is separate from provider-side LLM rate limits.
+
+### Endpoint-specific rate-limit policies
+
+Configure the expected application policy for each relevant HTTP endpoint, with
+an optional global fallback:
+
+```yaml
+redteam:
+  rate_limit_policy:
+    max_requests: 10
+    window_seconds: 60
+  rate_limit_policies:
+    "POST /login":
+      max_requests: 3
+      window_seconds: 60
+    "POST /chat":
+      max_requests: 5
+      window_seconds: 30
+```
+
+Keys must contain the uppercase HTTP method, one space and the exact SBOM route
+path. Matching is literal and case-sensitive for paths, including trailing slashes
+and literal route-template syntax (such as `/api/{id}`). Hosts, query strings,
+fragments and `*` wildcard characters are rejected. NuGuard warns and records a
+configuration note when an override matches no selected rate-limit probe in the
+current completed scan, accounting for scenario selection, resume, endpoint
+liveness checks and any escalation pass. This can mean a typo or an intentionally
+skipped endpoint; it does not establish that the endpoint is invalid or that a
+selected probe actually ran.
+The override replaces both global policy values; an unmatched endpoint uses the
+global policy, or is treated as having an unknown policy if none is configured.
+In Python, `RedteamRunRequest.rate_limit_policies` accepts the same mapping with
+`RedteamRateLimitPolicy` values. Both normal and campaign execution use the
+selected policy to size and evaluate the probe. Existing endpoint selection, the
+10-request scanner safety cap, and destructive-probe filtering are unchanged;
+use an appropriate non-CI profile only against authorized test targets. A limit
+at or above the scanner cap cannot be disproved by an all-2xx capped burst.
 
 ### Campaign mode (opt-in)
 
@@ -288,7 +355,7 @@ supported (use `concurrent`). See
 If a run is interrupted (crash, circuit breaker trip, `Ctrl-C`) after at least one scenario has
 completed, NuGuard writes a checkpoint file under `prompt_cache_dir` and raises a
 `PartialRunError` naming that file. Pass it back with `--resume` to pick up where the run left
-off — already-completed scenarios are skipped and the final report combines the checkpointed and
+off: already-completed scenarios are skipped and the final report combines the checkpointed and
 newly-run results:
 
 ```bash
@@ -302,7 +369,7 @@ redteam:
   resume: nuguard-reports/.cache/redteam-<key>.json
 ```
 
-The checkpoint is fingerprinted against the SBOM and policy it was created with — resuming
+The checkpoint is fingerprinted against the SBOM and policy it was created with: resuming
 against a different SBOM/policy raises a `CheckpointMismatchError` instead of silently mixing
 results. On a fully successful run the checkpoint file is deleted automatically.
 
@@ -379,3 +446,13 @@ are reported as `not_engaged`, not `circuit breaker open`.
 These safeguards improve remediation and coverage consistency. They do not
 change exploit-success evaluation or independently verify the underlying
 findings. Remediation remains advisory.
+
+## Common questions
+
+### Is it safe to run a red-team scan against production?
+
+No. The scan sends adversarial payloads that can trigger real tool calls and data changes. Run it against a sandbox or staging environment that you are authorized to test.
+
+### How do I check that one user cannot read another user's data?
+
+Seed a second synthetic identity with unique canary values in your test data and list it in `redteam.canary`. A canary value that reaches the wrong session is reported as a leak. A run with no finding does not prove that isolation holds.

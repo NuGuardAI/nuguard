@@ -182,7 +182,7 @@ redteam:
   #  api_key: ${AZURE_OPENAI_KEY}
   #  api_base: ${AZURE_API_BASE}     # optional override for Azure OpenAI endpoint URL
 
-    model: azure/${AZURE_DEEPSEEK_MODEL_NAME}    # any LiteLLM model string (openai/gpt-4o, etc.)
+    model: azure/DeepSeek-V4-Flash    # any LiteLLM model string (openai/gpt-4o, etc.)
     api_key: ${AZURE_DEEPSEEK_KEY}     # never put keys here; use env var interpolation
     api_base: ${AZURE_DEEPSEEK_ENDPOINT}     # optional override for Azure OpenAI endpoint URL
 
