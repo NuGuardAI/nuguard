@@ -2,6 +2,16 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
+## Unreleased
+
+### Added
+
+- **Controlled IDOR ownership evidence (#917):** Direct HTTP IDOR scans can use an explicitly configured synthetic two-account loopback fixture. Without a matching fixture, ordinary read-only IDOR probes still execute, but HTTP success remains unverified (inconclusive), not confirmed. With a matching fixture the two-account check replaces the guesses. Campaigns reserve seven requests only for matching fixtures.
+
+### Changed
+
+- **IDOR reporting change:** Previously, a successful direct-IDOR probe could produce a high-severity finding without verified ownership. Without a matching ownership fixture, the probe still runs but its apparent hit is now inconclusive rather than confirmed. This can reduce reported finding counts.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).
@@ -11,7 +21,6 @@ Two opt-in voice checks send real audio to a synthetic test fixture. See the [mu
 
 ### Added
 
-- **Controlled IDOR ownership evidence (#917):** Direct HTTP IDOR scans can use an explicitly configured synthetic two-account loopback fixture. Without a matching fixture, ordinary read-only IDOR probes still execute, but HTTP success remains unverified (inconclusive), not confirmed. With a matching fixture the two-account check replaces the guesses. Campaigns reserve seven requests only for matching fixtures.
 - **Multi-modal red-team scenarios (#449):** image and PDF injection scenarios are now also generated when the AI-SBOM reports image support, and text-level voice scenarios (dictated input and multilingual voice messages) when it reports voice support. Control this with `--multimodal auto|on|off` or `redteam.multimodal_scenarios`. Voice and image detection now covers more Python and JS/TS APIs, scans all collected files, and no longer counts Markdown or lockfiles.
 - **GraphQL chat endpoint detection (#760):** the live probe now recognises GraphQL endpoints. Testing them is not supported yet, and NuGuard stops with a configuration error instead of sending REST-shaped requests.
 - **Combined remediation report (#373):** `nuguard report remediation` merges the remediation advice from `analyze`, `behavior` and `redteam` JSON reports into one Markdown or JSON report, grouped by severity and component.
