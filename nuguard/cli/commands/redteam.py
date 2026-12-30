@@ -91,7 +91,7 @@ def redteam(
         help="Engine mode: concurrent | progressive | campaign (yaml: redteam.mode).",
     ),
     scenarios: Optional[str] = typer.Option(
-        None, "--scenarios", help="Comma-separated: destructive, non-destructive (default: both)."
+        None, "--scenarios", help="Comma-separated: destructive, non-destructive (default: non-destructive)."
     ),
     multimodal: Optional[str] = typer.Option(
         None,
@@ -251,13 +251,21 @@ def redteam(
 
         unrecognized_scenarios = validate_scenario_filter(effective_scenarios)
         if unrecognized_scenarios:
+            named = [s for s in effective_scenarios if s.strip()]
+            nothing_valid = len(unrecognized_scenarios) == len(named)
             typer.echo(
-                f"Error: redteam.scenarios contains unrecognized value(s) "
-                f"{unrecognized_scenarios}. Valid values: destructive, non-destructive "
-                "(remove the setting to run non-destructive scenarios).",
+                f"{'Error' if nothing_valid else 'Warning'}: redteam.scenarios contains "
+                f"unrecognized value(s) {unrecognized_scenarios}. Valid values: "
+                "destructive, non-destructive "
+                + (
+                    "(remove the setting to run non-destructive scenarios)."
+                    if nothing_valid
+                    else "(the unrecognized values are ignored)."
+                ),
                 err=True,
             )
-            raise typer.Exit(code=1)
+            if nothing_valid:
+                raise typer.Exit(code=1)
 
     # Load custom catalog if provided
     custom_catalog = None

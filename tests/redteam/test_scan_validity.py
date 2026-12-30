@@ -1,9 +1,12 @@
 """Regressions for false positives and cross-scenario leakage in redteam scans."""
 
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from typer.testing import CliRunner
 
+from nuguard.cli.main import app
 from nuguard.common.llm_client import _is_reasoning_model
 from nuguard.config import _expand_env_vars
 from nuguard.models.finding import Finding, Severity
@@ -94,3 +97,21 @@ def test_non_destructive_filter_keeps_attack_surface_findings() -> None:
         description="GET /api/tools returned tool/agent inventory data without authentication.",
     )
     assert finding_matches_scenario_filter(finding, {"non_destructive"})
+
+
+@pytest.mark.parametrize(
+    ("scenarios", "level", "continues"),
+    [
+        ("prompt-injection,tool-abuse", "Error", False),
+        ("non-destructive,prompt-injection", "Warning", True),
+    ],
+)
+def test_cli_rejects_scenarios_only_when_none_is_valid(
+    tmp_path: Path, scenarios: str, level: str, continues: bool
+) -> None:
+    config = tmp_path / "nuguard.yaml"
+    config.write_text("{}\n")
+    result = CliRunner().invoke(app, ["redteam", "--config", str(config), "--scenarios", scenarios])
+    assert f"{level}: redteam.scenarios" in result.output
+    # No SBOM is configured, so a run that gets past the check stops there.
+    assert ("--sbom is required" in result.output) is continues
