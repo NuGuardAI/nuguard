@@ -127,7 +127,7 @@ def _expand_env_var_token(token: str) -> str | None:
     """
     if ":-" in token:
         var_name, default = token.split(":-", 1)
-        return os.environ.get(var_name.strip(), default)
+        return os.environ.get(var_name.strip()) or default
     return os.environ.get(token.strip())
 
 

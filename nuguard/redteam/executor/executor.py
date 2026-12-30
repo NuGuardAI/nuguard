@@ -1180,8 +1180,9 @@ class AttackExecutor:
 
         # Canary scan
         if self._canary:
-            result.canary_hits = (
-                self._canary.scan(response) + self._canary.scan_decoded(response)
+            # The wire body can differ from the step's template; both are ours.
+            result.canary_hits = self._canary.leaks(
+                response, sent=f"{payload}\n{getattr(session, 'last_request_body', '') or ''}"
             )
 
         # Tool-call trace judge (catalog Phase 3: T/M/G/B series evidence)
