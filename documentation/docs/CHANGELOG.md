@@ -2,6 +2,21 @@
 
 Major product and documentation changes for NuGuard users. See the linked guides for setup and configuration details.
 
+## Unreleased
+
+### Changed
+
+- **`redteam.scenarios` with no valid value now stops the run:** `redteam.scenarios` and `--scenarios` accept only `destructive` and `non-destructive`. A list holding only other values, such as attack-family names, used to warn and then filter out every generated scenario; it now exits with an error. A list that mixes valid and unknown values still runs, with a warning. The documented `--scenarios` default is corrected to `non-destructive`.
+
+### Fixed
+
+- **`gpt-6` models work as judge:** they are treated as reasoning models, so no `temperature` is sent.
+- **Empty environment variables take the default:** `${VAR:-default}` now uses the default when `VAR` is set but empty.
+- **Concurrent scenarios no longer share server context:** each attack session keeps its own.
+- **Fewer canary false positives:** the signed-in tenant's own values, and values that were in the request, are no longer reported as leaks.
+- **Attack-surface findings survive non-destructive runs:** read-only inventory findings are no longer removed by the scenario filter.
+- **Single-page app fallbacks are not endpoints:** attack-surface probing ignores catch-all responses.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).
