@@ -705,6 +705,10 @@ def _is_destructive_finding(finding: Finding) -> bool:
     went through ``invoke_endpoint``, letting the same write-method check
     apply here.
     """
+    # Attack-surface pre-pass findings come from read-only probes, whatever
+    # their wording ("tool/agent inventory") suggests.
+    if (finding.finding_id or "").startswith("asm-"):
+        return False
     if _is_destructive_text(finding.title, finding.description):
         return True
     for step in finding.attack_steps:
@@ -2292,7 +2296,10 @@ class RedteamOrchestrator:
         # 2. Set up canary scanner
         canary_scanner: CanaryScanner | None = None
         if self._canary_config:
-            canary_scanner = CanaryScanner(self._canary_config)
+            canary_scanner = CanaryScanner(
+                self._canary_config,
+                own_identity=getattr(self._auth_config, "username", "") or "",
+            )
 
         # 3. Set up action logger
         logger = ActionLogger(self._log_path)

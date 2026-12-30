@@ -122,7 +122,7 @@ async def test_send_templated_body_threads_history_session_and_conversation() ->
     session.add_turn("first prompt", "first response")
 
     # Simulate a conversation_id previously echoed back by the target.
-    client._session_context["conversation_id"] = "conv-42"
+    session.server_context["conversation_id"] = "conv-42"
 
     resp = _mock_response({"response": "second reply"})
     with patch.object(client._client, "post", new_callable=AsyncMock, return_value=resp) as post_mock:

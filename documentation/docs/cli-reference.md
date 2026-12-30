@@ -637,7 +637,7 @@ nuguard redteam --sbom app.sbom.json --target $APP_URL \
 | `--canary` | - | from `nuguard.yaml` | Canary JSON file path |
 | `--catalog` | - | built-in catalog | Path to a custom scenario catalog YAML. Replaces the built-in catalog. Generate with `nuguard redteam catalog-export` |
 | `--profile` | - | `ci` | `ci` (high-signal only) or `full` (all scenarios) |
-| `--scenarios` | - | both | Comma-separated filter: `destructive`, `non-destructive` |
+| `--scenarios` | - | `non-destructive` | Comma-separated filter: `destructive`, `non-destructive` |
 | `--multimodal` | - | `auto` (`redteam.multimodal_scenarios`) | Image, PDF and voice scenarios: `auto`, `on` or `off`. Media is described in text; see [multi-modal testing](multimodal-testing.md) |
 | `--mode` | - | `concurrent` (`redteam.mode`) | Engine: `concurrent`, `progressive`, or `campaign` (conversation-reuse, coverage-first; see [redteam-guide](redteam-guide.md#campaign-mode-opt-in)) |
 | `--min-impact-score` | - | `0.0` | Exclude scenarios below this pre-score [0–10] |
