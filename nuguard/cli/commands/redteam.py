@@ -252,10 +252,12 @@ def redteam(
         unrecognized_scenarios = validate_scenario_filter(effective_scenarios)
         if unrecognized_scenarios:
             typer.echo(
-                f"Warning: redteam.scenarios contains unrecognized value(s) "
-                f"{unrecognized_scenarios} — these won't match any scenario "
-                "and may silently drop coverage. Valid values: destructive, non-destructive."
+                f"Error: redteam.scenarios contains unrecognized value(s) "
+                f"{unrecognized_scenarios}. Valid values: destructive, non-destructive "
+                "(remove the setting to run non-destructive scenarios).",
+                err=True,
             )
+            raise typer.Exit(code=1)
 
     # Load custom catalog if provided
     custom_catalog = None

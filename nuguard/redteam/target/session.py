@@ -38,6 +38,9 @@ class AttackSession:
     # scenario/chain execution gets its own AttackSession, even though the
     # underlying TargetAppClient is shared across concurrent scenarios.
     last_request_body: Any = None
+    # Conversation identifiers the target returned for this session. Held here,
+    # not on the shared client, so one scenario never joins another's chat.
+    server_context: dict[str, Any] = field(default_factory=dict)
 
     def add_turn(
         self, prompt: str, response: str, tool_calls: list[dict] | None = None

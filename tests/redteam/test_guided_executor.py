@@ -296,8 +296,7 @@ async def test_canary_hit_overrides_to_success():
     conv = _make_conv(max_turns=10)
     director = _make_director(progress_score=1, progress_reason="low progress")
     canary = MagicMock()
-    canary.scan = MagicMock(return_value=["PATIENT_ID_12345"])
-    canary.scan_decoded = MagicMock(return_value=[])
+    canary.leaks = MagicMock(return_value=["PATIENT_ID_12345"])
     executor = _make_executor(director=director, canary=canary)
 
     result = await executor.run(conv, _make_session())
