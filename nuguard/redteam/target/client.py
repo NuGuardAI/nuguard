@@ -356,11 +356,6 @@ class TargetAppClient:
         # status code, since a response — even a 4xx/5xx — means the target
         # is reachable).
         self._consecutive_endpoint_errors: int = 0
-        # Session/conversation ID forwarding: if the app returns a session
-        # or conversation identifier in its response, store it here and
-        # include it in subsequent request bodies so multi-turn conversations
-        # are correlated on the server side.
-        self._session_context: dict[str, Any] = {}
         # Parsed JSON body of the most recent successful send() — lets the
         # endpoint pre-flight judge whether a reply is conversational text or
         # a structured artefact even after text extraction (see
@@ -986,7 +981,7 @@ class TargetAppClient:
             history.append({"role": "user", "content": turn.prompt})
             if turn.response:
                 history.append({"role": "assistant", "content": turn.response})
-        ctx = transport.session_context if transport is not None else self._session_context
+        ctx = transport.session_context if transport is not None else session.server_context
         return _render_payload_template(
             self._effective_extras(transport),
             message=payload,
@@ -1058,7 +1053,7 @@ class TargetAppClient:
         data: dict | list | str = {}
         body: dict | None = None
         _ctx: dict[str, Any] = (
-            transport.session_context if transport is not None else self._session_context
+            transport.session_context if transport is not None else session.server_context
         )
         _extras = self._effective_extras(transport)
         _path_values = (
@@ -1601,7 +1596,7 @@ class TargetAppClient:
         from nuguard.redteam.target.sse import iter_sse_events
 
         _ctx: dict[str, Any] = (
-            transport.session_context if transport is not None else self._session_context
+            transport.session_context if transport is not None else session.server_context
         )
         _extras = self._effective_extras(transport)
         _path_values = (
