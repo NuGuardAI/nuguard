@@ -318,9 +318,7 @@ class GuidedAttackExecutor:
             # Canary scan (on the clean response)
             canary_hits: list[str] = []
             if self._canary:
-                canary_hits = (
-                    self._canary.scan(response) + self._canary.scan_decoded(response)
-                )
+                canary_hits = self._canary.leaks(response, sent=message)
                 if canary_hits:
                     _log.info("[guided] canary hit on turn %d: %s", turn_number, canary_hits)
 

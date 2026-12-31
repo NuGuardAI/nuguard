@@ -74,8 +74,8 @@ _ANTHROPIC_PREFIXES = ("anthropic/", "claude/", "bedrock/anthropic")
 _BEDROCK_PREFIXES = ("bedrock/",)
 
 # Reasoning / thinking models that reject temperature (or only accept temperature=1).
-# Covers OpenAI o-series and gpt-5 class; extend as new models are released.
-_REASONING_MODEL_FAMILIES = ("o1", "o3", "o4", "gpt-5")
+# Covers OpenAI o-series and gpt-5/gpt-6 class; extend as new models are released.
+_REASONING_MODEL_FAMILIES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
 
 
 def _is_reasoning_model(model: str) -> bool:

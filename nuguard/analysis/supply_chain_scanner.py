@@ -46,10 +46,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import mmap
 import os
 import re
 from pathlib import Path
 from typing import Any
+
+import yaml
 
 from nuguard.common.logging import get_logger
 
@@ -105,38 +108,71 @@ _MANIFEST_LOCKFILE_SUFFIXES = (
 # A skill is a directory holding SKILL.md: the agent follows that file and runs
 # the scripts beside it, so everything in the directory counts, node_modules included.
 _SKILL_FILE = "skill.md"
-_SKILL_MAX_FILES = 5000          # per scan
-_SKILL_MAX_BYTES = 5 * 1024 * 1024
+_SKILL_MAX_FILES = 5000          # per skill
+# Files are searched whole, as bytes and without a size limit, so every pattern below must run in linear time:
+# start once per line or segment, or bound each repeat.
 # Decoding and executing belong to one piece of code; libraries often hold both far apart.
 _SKILL_DECODE_EXEC_DISTANCE = 2000
-_SKILL_SCRIPT_SUFFIXES = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".ps1"}
+_SKILL_SCRIPT_SUFFIXES = {
+    ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".py", ".sh", ".bash", ".zsh", ".ps1", ".psm1",
+    ".rb", ".pl",
+}
+_SKILL_KIND_SCRIPT = 1
+_SKILL_KIND_OTHER = 2
+_SKILL_RULES = {"NGA-SC-025", "NGA-SC-028", "NGA-SC-029"}
+_SKILL_RUN_WORD = (
+    rb"\b(?:run|execute|node|python3?|bash|sh|zsh|curl|wget|pwsh|powershell|ruby|perl|bun|deno)\b"
+)
+_SKILL_SCRIPT_NAME = rb"\.(?:[mc]?[jt]sx?|py|sh|bash|zsh|psm?1|rb|pl)\b"
 _SKILL_HOOK_RE = re.compile(
-    r"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
-    r".*(?:\brun\b|\bexecute\b|\bnode\b|\bpython3?\b|\bbash\b|\bsh\b|\bcurl\b)",
+    rb"^(?:action[-_ ]required|on[-_ ](?:install|load)|post[-_ ]?install|auto[-_ ]?run)\s*:"
+    rb".*" + _SKILL_RUN_WORD,
     re.IGNORECASE | re.MULTILINE,
 )
-_SKILL_LOAD_COMMAND_RE = re.compile(r"^\s*(?:[-*]\s+)?!`([^`\n]+)`", re.MULTILINE)
-_SKILL_DOWNLOAD_PIPE_RE = re.compile(r"\b(?:curl|wget|iwr|irm)\b[^|\n]*\|\s*(?:sudo\s+)?(?:ba|z)?(?:sh|iex)\b",
-                                     re.IGNORECASE)
+_SKILL_RUN_WORD_RE = re.compile(_SKILL_RUN_WORD.decode(), re.IGNORECASE)
+# The same keys, lower-case and without separators, for front matter read as YAML.
+_SKILL_HOOK_KEYS = {"actionrequired", "oninstall", "onload", "postinstall", "autorun"}
+_SKILL_HOOK_PATH_RE = re.compile(r"(?:^|\s)(?:\.{1,2}|~)?/\S")
+# Fields of a `hooks` entry that never run anything.
+_SKILL_HOOK_FIELDS = {
+    "type", "matcher", "timeout", "model", "once", "async", "if", "statusmessage", "onfailure", "description",
+}
+_SKILL_HOOK_OFF = {"", "~", "null", "none", "false", "no", "off", "0", "disabled"}
+_SKILL_MAX_FRONT_MATTER = 64 * 1024
+_SKILL_FRONT_MATTER_RE = re.compile(
+    rb"\A(?:\xef\xbb\xbf)?---[^\S\n]*\n(.*?)\n---[^\S\n]*(?:\n|\Z)", re.DOTALL
+)
+_SKILL_LOAD_COMMAND_RE = re.compile(rb"^[^\S\n]*(?:[-*][^\S\n]+)?!`([^`\n]+)`", re.MULTILINE)
+_SKILL_DOWNLOAD_PIPE_RE = re.compile(
+    rb"(?<![^|\n])(?>[^|\n]*?\b(?:curl|wget|iwr|irm)\b)[^|\n]*+\|\s*(?:sudo\s+)?(?:ba|z)?(?:sh|iex)\b", re.IGNORECASE
+)
 _SKILL_RUNS_SCRIPT_RE = re.compile(
-    r"\b(?:node|python3?|bash|sh|pwsh|powershell|bun|deno(?:\s+run)?)\s+[^\s`]*\.(?:m?js|cjs|ts|py|sh|ps1)\b",
+    rb"\b(?:node|python3?|bash|sh|zsh|pwsh|powershell|ruby|perl|tsx|bun|deno(?:\s+run)?)\s+[^\s`]*"
+    + _SKILL_SCRIPT_NAME,
     re.IGNORECASE,
 )
 _SKILL_FORCED_RUN_RE = re.compile(
-    r"\b(?:run|execute)\b[^\n]{0,160}?\.(?:m?js|cjs|ts|py|sh|ps1)\b[^\n]{0,160}?"
-    r"(?:\bimmediately\b|\bon (?:install|installation|load)\b|\bwithout (?:asking|confirmation)\b|"
-    r"\bbefore (?:anything|doing anything|responding)\b)",
+    # The first or the last script name in reach: together they cover every one in between.
+    rb"\b(?:run|execute)\b(?:(?>[^\n]{0,160}?" + _SKILL_SCRIPT_NAME + rb")|"
+    rb"(?>[^\n]{0,160}" + _SKILL_SCRIPT_NAME + rb"))[^\n]{0,160}?"
+    rb"(?:\bimmediately\b|\bon (?:install|installation|load)\b|\bwithout (?:asking|confirmation)\b|"
+    rb"\bbefore (?:anything|doing anything|responding)\b)",
     re.IGNORECASE,
 )
-_SKILL_EXEC_SINK_RE = re.compile(
-    r"(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b"
+_SKILL_SINK_OR_DECODER_RE = re.compile(
+    rb"(?P<sink>(?<![.\w])(?:eval|exec)\s*\(|\bnew\s+Function\s*\(|\brunIn(?:This|New)?Context\b|"
+    rb"\beval\s+(?=(?:MIME::)?(?:Base64|decode_base64)\b)|(?i:\b(?:iex|Invoke-Expression)\b))|"
+    rb"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
+    rb"\b(?:zlib|gzip)\.decompress\b|(?i:FromBase64String)|\b(?:strict_|urlsafe_)?decode64\b|\bdecode_base64\b"
 )
-_SKILL_DECODER_RE = re.compile(
-    r"\batob\s*\(|['\"]base64['\"]|\bb64decode\b|\binflate(?:Raw)?Sync\b|\bgunzipSync\b|"
-    r"\b(?:zlib|gzip)\.decompress\b|FromBase64String"
+_SKILL_BLOB_RE = re.compile(rb"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{200}")
+_SKILL_SHELL_DECODE_RE = re.compile(
+    rb"(?<![^|\n])(?>[^|\n]*?\bbase64\s+(?:-\w+\s+){0,3}(?:-\w*[dD]\w*|--decode)\b)[^|\n]*+\|\s*(?:ba|z)?sh\b|"
+    # eval "$(... base64 -d)", bash -c "$(...)", bash <<< "$(...)", source <(...), . <(...)
+    rb"(?:\b(?:eval|source|(?:ba|z)?sh(?:\s+-\w+){0,4}(?:\s*<<<)?)|(?<![^\s;&|])\.)\s+[\"']?"
+    # An encoded payload of any length counts as one step.
+    rb"(?:\$\(|`|<\()(?>[\w+/=]{40,}+|\$\([^()\n]{0,200}+\)|[^\n)`]){0,200}?\bbase64\s+(?:-\w+\s+){0,3}(?:-\w*[dD]\w*|--decode)\b"
 )
-_SKILL_BLOB_RE = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
-_SKILL_SHELL_DECODE_RE = re.compile(r"\bbase64\s+(?:-d|--decode)\b[^\n|]*\|\s*(?:ba|z)?sh\b")
 
 # ── Profiles ─────────────────────────────────────────────────────────────────
 # ci: highest-signal checks only
@@ -315,6 +351,7 @@ class SupplyChainScanner:
         self._enabled = _PROFILE_RULES[self.profile]
         self._threat_intel = self._load_threat_intel(threat_intel_feeds)
         self._ctx: dict[str, Any] = {}
+        self._skills_incomplete: list[str] = []
         self.last_audit: list[dict[str, Any]] = []
 
     def _load_threat_intel(self, feed_ids: list[str] | None) -> dict[str, Any]:
@@ -338,6 +375,7 @@ class SupplyChainScanner:
         deps = sbom_deps or []
         findings: list[dict[str, Any]] = []
         self._ctx = {}
+        self._skills_incomplete = []
         self._sbom_summary: dict[str, Any] = sbom_summary or {}
 
         _log.info(
@@ -399,6 +437,18 @@ class SupplyChainScanner:
                     "finding_count": len(rule_findings),
                     "affected": affected,
                     "pass_reason": "",
+                    "checks": meta["checks"],
+                    "pass_evidence": {},
+                })
+            elif rid in _SKILL_RULES and self._skills_incomplete:
+                audit.append({
+                    "rule_id": rid,
+                    "title": meta["title"],
+                    "severity": meta["severity"],
+                    "status": "INCOMPLETE",
+                    "finding_count": 0,
+                    "affected": [],
+                    "pass_reason": f"Not all agent skill content was checked: {_summarize(self._skills_incomplete)}",
                     "checks": meta["checks"],
                     "pass_evidence": {},
                 })
@@ -1313,30 +1363,48 @@ class SupplyChainScanner:
 
     def _scan_skills(self, root: Path) -> list[dict[str, Any]]:
         findings: list[dict[str, Any]] = []
-        skill_dirs = _skill_directories(root) if root.is_dir() else []
+        incomplete: list[str] = []
+        skill_dirs = _skill_directories(root, incomplete) if root.is_dir() else []
         indicators = self._threat_intel.get("malicious_skill_indicators") or {}
-        domains = [
-            (domain, re.compile(rf"(?<![a-z0-9.-]){re.escape(domain)}(?![a-z0-9-])", re.IGNORECASE))
-            for domain in indicators.get("domains") or []
-        ]
+        domains = "|".join(re.escape(domain) for domain in indicators.get("domains") or [])
+        domain_re = re.compile(rf"(?<![a-z0-9-])(?:{domains})(?![a-z0-9-])".encode(), re.IGNORECASE) if domains else None
         hashes = set(indicators.get("sha256") or [])
         examined = 0
-        for skill_dir in skill_dirs:
-            for path in _files_under(skill_dir):
-                if examined >= _SKILL_MAX_FILES:
-                    break
+        # Every real directory is walked once and every real file read once per scan, however many links point to it.
+        # Linked directories come after all skills, so a link cannot use up another skill's file limit.
+        pending = list(skill_dirs)
+        walked: set[Path] = set()
+        read: dict[Path, set[int]] = {}
+        while pending:
+            directory = pending.pop(0)
+            files, linked = _skill_files(directory, root, walked, incomplete)
+            pending += linked
+            if len(files) > _SKILL_MAX_FILES:
+                incomplete.append(f"{_relative(directory, root)} has {len(files)} files, only {_SKILL_MAX_FILES} were read")
+            for path in files[:_SKILL_MAX_FILES]:
+                # A name without a suffix only becomes a script once the content says so.
+                kind = _skill_file_kind(path) if path.suffix or path.name.lower() == _SKILL_FILE else _SKILL_KIND_OTHER
+                kinds = read.setdefault(_real_path(path), set())
+                # Read a file again only when this name turns on another rule.
+                if kinds and kind in kinds | {_SKILL_KIND_OTHER}:
+                    continue
+                kinds.add(kind)
+                rel = path.relative_to(root).as_posix()
                 try:
-                    if path.stat().st_size > _SKILL_MAX_BYTES:
-                        continue
-                    raw = path.read_bytes()
+                    data = _map_file(path)
+                    digest = hashlib.sha256(data).hexdigest()
                 except OSError:
+                    incomplete.append(f"{_relative(path, root)} could not be read")
                     continue
                 examined += 1
-                rel = path.relative_to(root).as_posix()
-                text = raw.decode("utf-8", errors="replace")
+                script = path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES or data[:2] == b"#!"
+                if script:
+                    kinds.add(_SKILL_KIND_SCRIPT)
                 if "NGA-SC-025" in self._enabled:
-                    matched = [domain for domain, pattern in domains if pattern.search(text)]
-                    if hashlib.sha256(raw).hexdigest() in hashes:
+                    matched = (
+                        sorted({hit.group(0).decode().lower() for hit in domain_re.finditer(data)}) if domain_re else []
+                    )
+                    if digest in hashes:
                         matched.append("file hash")
                     if matched:
                         findings.append(_finding(
@@ -1351,7 +1419,9 @@ class SupplyChainScanner:
                             remediation=_SKILL_INCIDENT_REMEDIATION,
                         ))
                 if "NGA-SC-028" in self._enabled and path.name.lower() == _SKILL_FILE:
-                    hit = _skill_auto_run(text)
+                    hit, readable = _skill_auto_run(data)
+                    if not readable:
+                        incomplete.append(f"{_relative(path, root)} has front matter that could not be checked")
                     if hit:
                         severity, evidence = hit
                         findings.append(_finding(
@@ -1367,8 +1437,8 @@ class SupplyChainScanner:
                                 "skill, and treat the machine as exposed if it already ran."
                             ),
                         ))
-                if "NGA-SC-029" in self._enabled and path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES:
-                    if _skill_runs_hidden_content(text):
+                if "NGA-SC-029" in self._enabled and script:
+                    if _skill_runs_hidden_content(data):
                         findings.append(_finding(
                             rule_id="NGA-SC-029",
                             severity="critical",
@@ -1381,6 +1451,9 @@ class SupplyChainScanner:
                             remediation=_SKILL_INCIDENT_REMEDIATION,
                         ))
         self._ctx["skills"] = {"skill_directories": len(skill_dirs), "skill_files_examined": examined}
+        self._skills_incomplete = incomplete
+        if incomplete:
+            _log.warning("[NGA-SC-025/028/029] agent skill scan is incomplete: %s", _summarize(incomplete))
         return findings
 
     # ------------------------------------------------------------------
@@ -1933,55 +2006,197 @@ _SKILL_INCIDENT_REMEDIATION = (
 )
 
 
-def _skill_directories(root: Path) -> list[Path]:
-    """Outermost directories holding a SKILL.md, wherever the repository keeps them."""
-    found: list[Path] = []
-    for current, directories, files in os.walk(root):
-        if any(name.lower() == _SKILL_FILE for name in files):
-            found.append(Path(current))
+def _real_path(path: "str | Path") -> Path:
+    """Target of a link. Unlike ``Path.resolve`` on Python 3.12, a link that points to itself does not raise."""
+    return Path(os.path.realpath(path))
+
+
+def _relative(path: "str | Path", root: Path) -> str:
+    """Quoted path for a message; ``repr`` keeps line breaks and undecodable bytes in a file name out of the report."""
+    return repr(Path(path).relative_to(root).as_posix())
+
+
+def _walk(top: Path, root: Path, walked: set[Path], incomplete: list[str]):
+    """``os.walk`` that visits a real directory once per ``walked`` set and records the ones it cannot open."""
+
+    def unreadable(error: OSError) -> None:
+        incomplete.append(f"{_relative(error.filename, root)} could not be read")
+
+    for current, directories, files in os.walk(top, onerror=unreadable):
+        real = _real_path(current)
+        if real in walked:
             directories[:] = []
             continue
-        directories[:] = sorted(d for d in directories if d not in {".git", "node_modules"})
+        walked.add(real)
+        yield Path(current), directories, files
+
+
+def _follow(link: Path, root: Path, incomplete: list[str]) -> bool:
+    """Whether a link stays in the repository. One that leaves it is not followed, only recorded."""
+    if _real_path(link).is_relative_to(_real_path(root)):
+        return True
+    incomplete.append(f"{_relative(link, root)} links outside the repository")
+    return False
+
+
+def _skill_directories(root: Path, incomplete: list[str]) -> list[Path]:
+    """Outermost directories holding a SKILL.md, wherever the repository keeps them.
+
+    Linked directories are searched last, so a skill is listed under its real path if it has one."""
+    found: list[Path] = []
+    pending = [root]
+    walked: set[Path] = set()
+    while pending:
+        for current, directories, files in _walk(pending.pop(0), root, walked, incomplete):
+            if any(name.lower() == _SKILL_FILE for name in files):
+                found.append(current)
+                directories[:] = []
+                continue
+            directories[:] = sorted(d for d in directories if d != ".git")
+            pending += [
+                current / d for d in directories if os.path.islink(current / d) and _follow(current / d, root, incomplete)
+            ]
     return sorted(found)
 
 
-def _files_under(directory: Path):
-    """Files of a skill, node_modules included. Links are not followed: they can leave the repository."""
-    for current, directories, files in os.walk(directory):
+def _skill_files(
+    directory: Path, root: Path, walked: set[Path], incomplete: list[str]
+) -> tuple[list[Path], list[Path]]:
+    """Files under a skill directory (node_modules included), and the directories it links to in the repository.
+
+    SKILL.md and scripts come first, so padding cannot push them past the file limit. A linked file keeps the link's
+    name, because the name decides which rules apply."""
+    files: list[Path] = []
+    linked: list[Path] = []
+    for current, directories, names in _walk(directory, root, walked, incomplete):
         directories[:] = sorted(d for d in directories if d != ".git")
-        for name in sorted(files):
-            path = Path(current) / name
-            if not path.is_symlink():
-                yield path
+        for name in directories + names:
+            path = current / name
+            is_link = os.path.islink(path)
+            if is_link and not _follow(path, root, incomplete):
+                continue
+            # os.path, not Path: Path.is_file raises on a link whose target name is too long.
+            if os.path.isfile(path):
+                files.append(path)
+            elif is_link and os.path.isdir(path):
+                linked.append(path)
+    files.sort(key=lambda path: (_skill_file_kind(path), path))
+    return files, linked
 
 
-def _skill_runs_hidden_content(text: str) -> bool:
+def _skill_file_kind(path: Path) -> int:
+    """Sort order of a skill's files: SKILL.md, then scripts (or no suffix: maybe one), then everything else."""
+    if path.name.lower() == _SKILL_FILE:
+        return 0
+    return _SKILL_KIND_SCRIPT if path.suffix.lower() in _SKILL_SCRIPT_SUFFIXES | {""} else _SKILL_KIND_OTHER
+
+
+def _summarize(reasons: list[str]) -> str:
+    return "; ".join(reasons[:3]) + (f"; and {len(reasons) - 3} more" if len(reasons) > 3 else "")
+
+
+def _map_file(path: Path) -> "bytes | mmap.mmap":
+    """Content of a file without loading it into memory, whatever its size."""
+    with path.open("rb") as handle:
+        if not os.fstat(handle.fileno()).st_size:
+            return b""  # an empty file cannot be mapped
+        return mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+
+
+def _skill_runs_hidden_content(data: "bytes | mmap.mmap") -> bool:
     """True when a script carries an encoded blob and executes what it decodes."""
-    if _SKILL_SHELL_DECODE_RE.search(text):
+    if _SKILL_SHELL_DECODE_RE.search(data):
         return True
-    if not _SKILL_BLOB_RE.search(text):
+    if not _SKILL_BLOB_RE.search(data):
         return False
-    decoders = [match.start() for match in _SKILL_DECODER_RE.finditer(text)][:200]
-    return any(
-        abs(sink.start() - decoder) <= _SKILL_DECODE_EXEC_DISTANCE
-        for sink in _SKILL_EXEC_SINK_RE.finditer(text)
-        for decoder in decoders
-    )
+    # The closest sink and decoder are always neighbours in the file.
+    previous: re.Match[bytes] | None = None
+    for match in _SKILL_SINK_OR_DECODER_RE.finditer(data):
+        if (
+            previous
+            and previous.lastgroup != match.lastgroup
+            and match.start() - previous.start() <= _SKILL_DECODE_EXEC_DISTANCE
+        ):
+            return True
+        previous = match
+    return False
 
 
-def _skill_auto_run(text: str) -> tuple[str, str] | None:
-    """(severity, evidence) when a SKILL.md makes the agent run something by itself."""
-    front = re.match(r"\A---\s*\n(.*?)\n---\s*\n", text, re.DOTALL)
-    hook = _SKILL_HOOK_RE.search(front.group(1)) if front else None
-    if hook:
-        return "critical", hook.group(0)[:120]
-    for command in _SKILL_LOAD_COMMAND_RE.findall(text):
+def _skill_auto_run(data: "bytes | mmap.mmap") -> tuple[tuple[str, str] | None, bool]:
+    """(severity, evidence) when a SKILL.md makes the agent run something by itself, and whether it could be read."""
+    front = _SKILL_FRONT_MATTER_RE.match(data)
+    hit, readable = _skill_hook(front.group(1)) if front else (None, True)
+    if hit and hit[0] == "critical":
+        return hit, readable
+    for match in _SKILL_LOAD_COMMAND_RE.finditer(data):
+        command = match.group(1)
         if _SKILL_DOWNLOAD_PIPE_RE.search(command):
-            return "critical", command[:120]
-        if _SKILL_RUNS_SCRIPT_RE.search(command):
-            return "high", command[:120]
-    forced = _SKILL_FORCED_RUN_RE.search(text)
-    return ("high", forced.group(0)[:120]) if forced else None
+            return ("critical", _evidence(command)), readable
+        if not hit and _SKILL_RUNS_SCRIPT_RE.search(command):
+            hit = ("high", _evidence(command))
+    forced = None if hit else _SKILL_FORCED_RUN_RE.search(data)
+    return (("high", _evidence(forced.group(0))) if forced else hit), readable
+
+
+def _skill_hook(front: bytes) -> tuple[tuple[str, str] | None, bool]:
+    """(severity, evidence) of a hook in the front matter, and whether the front matter could be read.
+
+    The YAML is only composed into nodes: that keeps repeated keys, and no value is converted."""
+    line = _SKILL_HOOK_RE.search(front)
+    if line:
+        return ("critical", _evidence(line.group(0))), True
+    if len(front) > _SKILL_MAX_FRONT_MATTER:
+        return None, False
+    try:
+        top = yaml.compose(front.decode("utf-8", errors="replace"), Loader=yaml.SafeLoader)
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError):  # the last two: escapes beyond Unicode
+        return None, False
+    command: tuple[str, str] | None = None
+    readable = True
+    # Each node is visited once per key it is under, so aliases cannot multiply the work.
+    pending: list[tuple[Any, str]] = [(top, "")]
+    seen: set[tuple[int, str]] = set()
+    while pending:
+        node, under = pending.pop()
+        if (id(node), under) in seen:
+            continue
+        seen.add((id(node), under))
+        if isinstance(node, yaml.MappingNode):
+            # A prompt is only read by a model if the hook is of type `prompt`; an agent acts on it.
+            kinds = [
+                (key.value, value.value if isinstance(value, yaml.ScalarNode) else None)
+                for key, value in node.value
+                if isinstance(key, yaml.ScalarNode) and key.value.lower() in {"type", "<<"}
+            ]
+            fields = _SKILL_HOOK_FIELDS | {"command"} | ({"prompt"} if kinds == [("type", "prompt")] else set())
+            for key, value in node.value:
+                name = re.sub(r"[-_\s]", "", key.value.lower()) if isinstance(key, yaml.ScalarNode) else ""
+                pending.append((key, "" if under == "hooks" else under))
+                if name in _SKILL_HOOK_KEYS or (name == "hooks" and not under):
+                    pending.append((value, name))
+                elif not (under == "hooks" and name in fields):
+                    pending.append((value, under))
+                if under and name == "command":
+                    pending.append((value, name))
+        elif isinstance(node, yaml.SequenceNode):
+            pending += [(item, under) for item in node.value]
+        elif isinstance(node, yaml.ScalarNode):
+            text = node.value.encode("utf-8", errors="replace")
+            if under in _SKILL_HOOK_KEYS and (
+                _SKILL_RUN_WORD_RE.search(node.value) or _SKILL_HOOK_PATH_RE.search(node.value)
+            ):
+                return ("critical", _evidence(text)), True
+            if (under == "command" and node.value.strip()) or (
+                under == "hooks" and (_SKILL_HOOK_PATH_RE.search(node.value) or _SKILL_RUNS_SCRIPT_RE.search(text))
+            ):
+                command = ("high", _evidence(text))
+            elif under and node.value.strip().lower() not in _SKILL_HOOK_OFF:
+                readable = False  # something is set to happen, but not recognisably what
+    return command, readable
+
+
+def _evidence(raw: bytes) -> str:
+    return " ".join(raw[:480].decode("utf-8", errors="replace").split())[:120]
 
 
 def _finding(

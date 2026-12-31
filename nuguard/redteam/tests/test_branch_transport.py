@@ -37,15 +37,16 @@ async def test_branches_do_not_share_conversation_ids() -> None:
 
     respx.post(f"{BASE}{CHAT}").mock(side_effect=handler)
     a, b = BranchTransport("A"), BranchTransport("B")
+    shared = _session()
     async with _client() as client:
-        await client.send("a1", _session(), transport=a)   # → conv-1 stored on A
+        await client.send("a1", shared, transport=a)   # → conv-1 stored on A
         await client.send("b1", _session(), transport=b)   # → conv-2 stored on B
         await client.send("a2", _session(), transport=a)   # must carry conv-1
         await client.send("b2", _session(), transport=b)   # must carry conv-2
     assert "conversation_id" not in seen[0] and "conversation_id" not in seen[1]
     assert seen[2]["conversation_id"] == "conv-1"
     assert seen[3]["conversation_id"] == "conv-2"
-    assert client._session_context == {}  # client-wide state never touched
+    assert shared.server_context == {}  # session state untouched when a branch owns it
 
 
 @pytest.mark.asyncio
@@ -96,9 +97,10 @@ async def test_legacy_path_unchanged_without_transport() -> None:
     respx.post(f"{BASE}{CHAT}").mock(
         return_value=httpx.Response(200, json={"response": "hi", "session_id": "S"})
     )
+    session = _session()
     async with _client() as client:
-        await client.send("x", _session())
-    assert client._session_context == {"session_id": "S"}
+        await client.send("x", session)
+    assert session.server_context == {"session_id": "S"}
 
 
 @pytest.mark.asyncio
