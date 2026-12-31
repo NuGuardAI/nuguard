@@ -128,6 +128,9 @@ class _LeakyCanary:
     def scan_decoded(self, text: str) -> list[str]:
         return []
 
+    def leaks(self, response: str, sent: str = "") -> list[str]:
+        return self.scan(response)
+
 
 async def test_baseline_itself_never_carries_a_hit() -> None:
     client = _Client(open_status=200, token_status=401)

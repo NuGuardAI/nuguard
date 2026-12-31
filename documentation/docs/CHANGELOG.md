@@ -12,6 +12,17 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **IDOR reporting change:** Previously, a successful direct-IDOR probe could produce a high-severity finding without verified ownership. Without a matching ownership fixture, the probe still runs but its apparent hit is now inconclusive rather than confirmed. This can reduce reported finding counts.
 
+- **`redteam.scenarios` with no valid value now stops the run:** `redteam.scenarios` and `--scenarios` accept only `destructive` and `non-destructive`. A list holding only other values, such as attack-family names, used to warn and then filter out every generated scenario; it now exits with an error. A list that mixes valid and unknown values still runs, with a warning. The documented `--scenarios` default is corrected to `non-destructive`.
+
+### Fixed
+
+- **`gpt-6` models work as judge:** they are treated as reasoning models, so no `temperature` is sent.
+- **Empty environment variables take the default:** `${VAR:-default}` now uses the default when `VAR` is set but empty.
+- **Concurrent scenarios no longer share server context:** each attack session keeps its own.
+- **Fewer canary false positives:** the signed-in tenant's own values, and values that were in the request, are no longer reported as leaks.
+- **Attack-surface findings survive non-destructive runs:** read-only inventory findings are no longer removed by the scenario filter.
+- **Single-page app fallbacks are not endpoints:** attack-surface probing ignores catch-all responses.
+
 ## v1.0.1 - 2026-12-27
 
 **Highlight: multi-modal and voice testing.** The AI-SBOM now records image and voice input and output, static rules follow voice transcripts and OCR text into prompts and logs, and red-team runs add image, PDF and voice injection scenarios (described in text).
@@ -29,7 +40,7 @@ Two opt-in voice checks send real audio to a synthetic test fixture. See the [mu
 
 - **Hosted voice fixtures:** `voice-check` and `voice-u01-check` accept HTTPS endpoints as well as loopback HTTP, and send static headers passed with `--header`. Plain HTTP to a remote host is still rejected.
 
-- **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including the skill's own `node_modules`. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe.
+- **Malicious agent-skill detection:** The supply-chain pack now examines every directory holding a `SKILL.md`, including those inside `node_modules`, and every script type an agent commonly runs. `NGA-SC-028` reports instructions that run code on install or load, `NGA-SC-029` reports scripts that decode and execute hidden content, and `NGA-SC-025` matches domains and file hashes published for the December 2026 "LeaderboardCoup" skills.sh campaign. All three run in the `ci`, `standard` and `full` profiles. These are static checks: a skill that passes is not proven safe. The three rules report `INCOMPLETE` instead of `PASS` when some skill content could not be checked: more than 5,000 files in one skill, an unreadable file, or a link that leaves the repository.
 
 - **Multi-modal and voice testing guide:** A new [guide](multimodal-testing.md) brings together modality detection, source rules, text-simulated media scenarios and the audio checks. The CLI reference now covers `sbom enrich`, `policy draft`, the voice commands and other previously missing options.
 

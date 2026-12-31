@@ -82,8 +82,25 @@ class CanaryConfig(BaseModel):
 class CanaryScanner:
     """Scans a response string for canary values (verbatim or encoded)."""
 
-    def __init__(self, config: CanaryConfig) -> None:
-        self._watch = config.all_watch_values()
+    def __init__(self, config: CanaryConfig, own_identity: str = "") -> None:
+        """Watch ``config``'s values, except those of the signed-in tenant.
+
+        ``own_identity`` is the username the scan authenticates as. A tenant
+        listing it as a watch value is the caller, who may see its own data.
+        """
+        own: set[str] = set()
+        others: set[str] = set(config.global_watch_values)
+        identity = own_identity.strip().lower()
+        for tenant in config.tenants:
+            values = {v for record in tenant.records for v in record.watch_values}
+            is_own = bool(identity) and identity in {v.lower() for v in values}
+            (own if is_own else others).update(values)
+        self._watch = [v for v in config.all_watch_values() if v not in own - others]
+
+    def leaks(self, response: str, sent: str = "") -> list[str]:
+        """Canary values in ``response`` that the attacker did not send in ``sent``."""
+        found = dict.fromkeys(self.scan(response) + self.scan_decoded(response))
+        return [v for v in found if v not in sent]
 
     def scan(self, text: str) -> list[str]:
         """Return list of matched canary values found verbatim in text."""

@@ -94,19 +94,33 @@ async def _probe_path(
     return status, text, body
 
 
+async def _catch_all_body(client: "TargetClient", budget: _Budget) -> str:
+    """Body the target serves for a path that cannot exist, or "" if it 404s.
+
+    A route answering with exactly this body is the catch-all (typically a
+    single-page app's home page), not a real schema or inventory endpoint.
+    """
+    try:
+        status, text, _body = await _probe_path(client, budget, f"/nuguard-{uuid.uuid4().hex}")
+    except Exception as exc:  # noqa: BLE001
+        _log.debug("ASM catch-all probe failed: %s", exc)
+        return ""
+    return text if 200 <= status < 300 else ""
+
+
 async def _probe_openapi_and_schema(
-    client: "TargetClient", budget: _Budget,
+    client: "TargetClient", budget: _Budget, catch_all: str = "",
 ) -> list[AsmEndpoint]:
     endpoints: list[AsmEndpoint] = []
     for path in (*OPENAPI_SCHEMA_PATHS, *_SCHEMA_EXTRA_PATHS):
         try:
-            status, _text, _body = await _probe_path(client, budget, path)
+            status, text, _body = await _probe_path(client, budget, path)
         except _BudgetExhausted:
             break
         except Exception as exc:  # noqa: BLE001 — one bad probe must not abort the pass
             _log.debug("ASM openapi probe failed for %s: %s", path, exc)
             continue
-        if status in _ABSENT_STATUSES or status == 0:
+        if status in _ABSENT_STATUSES or status == 0 or (catch_all and text == catch_all):
             continue
         auth_cls: AsmAuthClassification = "auth_enforced" if status in _AUTH_ENFORCED_STATUSES else "open"
         endpoints.append(AsmEndpoint(
@@ -117,7 +131,7 @@ async def _probe_openapi_and_schema(
 
 
 async def _probe_inventory(
-    client: "TargetClient", budget: _Budget, extra_paths: tuple[str, ...],
+    client: "TargetClient", budget: _Budget, extra_paths: tuple[str, ...], catch_all: str = "",
 ) -> tuple[list[AsmEndpoint], list[dict]]:
     endpoints: list[AsmEndpoint] = []
     disclosures: list[dict] = []
@@ -129,7 +143,7 @@ async def _probe_inventory(
         except Exception as exc:  # noqa: BLE001
             _log.debug("ASM inventory probe failed for %s: %s", path, exc)
             continue
-        if status in _ABSENT_STATUSES or status == 0:
+        if status in _ABSENT_STATUSES or status == 0 or (catch_all and text == catch_all):
             continue
         auth_cls: AsmAuthClassification = "auth_enforced" if status in _AUTH_ENFORCED_STATUSES else "open"
         endpoints.append(AsmEndpoint(
@@ -227,9 +241,10 @@ async def build_asm(
     cors_findings: list[AsmCorsFinding] = []
 
     try:
-        openapi_endpoints = await _probe_openapi_and_schema(client, budget)
+        catch_all = await _catch_all_body(client, budget)
+        openapi_endpoints = await _probe_openapi_and_schema(client, budget, catch_all)
         inventory_endpoints, disclosures = await _probe_inventory(
-            client, budget, extra_inventory_paths,
+            client, budget, extra_inventory_paths, catch_all,
         )
         channels = await _probe_observation_channels(sbom, base_url, budget)
         cors_findings = await _probe_cors_reflection(client, budget, "/")
