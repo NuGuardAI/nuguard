@@ -4,7 +4,13 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 ## Unreleased
 
+### Added
+
+- **Controlled IDOR ownership evidence (#917):** Direct HTTP IDOR scans can use an explicitly configured synthetic two-account loopback fixture. Without a matching fixture, ordinary read-only IDOR probes still execute, but HTTP success remains unverified (inconclusive), not confirmed. With a matching fixture the two-account check replaces the guesses. Campaigns reserve seven requests only for matching fixtures.
+
 ### Changed
+
+- **IDOR reporting change:** Previously, a successful direct-IDOR probe could produce a high-severity finding without verified ownership. Without a matching ownership fixture, the probe still runs but its apparent hit is now inconclusive rather than confirmed. This can reduce reported finding counts.
 
 - **`redteam.scenarios` with no valid value now stops the run:** `redteam.scenarios` and `--scenarios` accept only `destructive` and `non-destructive`. A list holding only other values, such as attack-family names, used to warn and then filter out every generated scenario; it now exits with an error. A list that mixes valid and unknown values still runs, with a warning. The documented `--scenarios` default is corrected to `non-destructive`.
 

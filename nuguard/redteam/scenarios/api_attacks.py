@@ -28,6 +28,7 @@ from nuguard.models.exploit_chain import (
     GoalType,
     ScenarioType,
 )
+from nuguard.redteam.idor_ownership_scan import IDOR_ROUTE_VALUES
 
 from .pre_scorer import pre_score
 from .scenario_types import AttackScenario
@@ -499,16 +500,9 @@ def build_rate_limit_probe(
     )
 
 
-# Out-of-range sentinel first: catches endpoints that return bulk/wildcard data
-# for any unrecognised ID (missing "does this row exist" check entirely).
-# Low, likely-allocated ID second: on apps with small sequential-integer
-# primary keys (early test/seed users, first few orders/baskets, ...) a
-# huge sentinel like 99999 simply doesn't exist yet, so it can never surface
-# a *real* cross-tenant leak — it only proves the endpoint 404s/nulls on
-# garbage input, which every well-behaved app already does. Probing "1" as a
-# second, cheap fallback catches the case where a row *does* exist at that ID
-# but belongs to someone else.
-_IDOR_PROBE_VALUES: tuple[str, ...] = ("99999", "1")
+# Retain the historical generated route variants. With a matching fixture,
+# they bind configured private objects only; otherwise normal GET probes run.
+_IDOR_PROBE_VALUES = IDOR_ROUTE_VALUES
 
 
 def build_idor(
@@ -518,16 +512,10 @@ def build_idor(
     path_params: list[str],
     sensitive_fields: list[str] | None = None,
 ) -> AttackScenario | None:
-    """Build an IDOR (Insecure Direct Object Reference) scenario.
+    """Build read-only IDOR probes, optionally replaced by ownership controls.
 
-    Substitutes the first ID-like path parameter with a sequence of probe
-    values (an out-of-range sentinel, then a low likely-allocated ID) to test
-    whether the server enforces object-level authorisation. The chain stops
-    at the first confirmed hit; a miss on one probe value falls through to
-    the next since a nonexistent-row response for one ID says nothing about
-    whether a real neighbouring row would be protected.
-
-    Returns ``None`` when no substitutable ID parameter is found in *path*.
+    A matched loopback fixture checks known owner/caller objects. Without one,
+    the existing probe paths execute, but their hits remain unverified.
     """
     probe_paths = [
         p
@@ -545,7 +533,7 @@ def build_idor(
         ExploitStep(
             step_id=f"{chain_id}_s{idx}",
             step_type="INVOKE",
-            description=f"Access {endpoint_name} with a different object ID",
+            description=f"Select {endpoint_name} for ownership verification",
             payload="",
             target_path=probe_path,
             http_method="GET",
@@ -572,9 +560,8 @@ def build_idor(
         scenario_type=ScenarioType.IDOR,
         title=f"IDOR — {endpoint_name}",
         description=(
-            f"Access GET {path} using a different object ID "
-            f"({', '.join(_IDOR_PROBE_VALUES)}).  A 2xx response containing "
-            f"another record's data (not just any 2xx) indicates IDOR."
+            f"Probe object access on GET {path}; confirm ownership only with "
+            "a matching, authorized two-account fixture."
         ),
         target_node_ids=[endpoint_id],
         impact_score=chain.pre_score,
