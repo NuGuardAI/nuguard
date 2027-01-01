@@ -414,7 +414,8 @@ def _extract_security_auth_type(
     return None
 
 
-_PATH_PARAM_RE = re.compile(r"\{(\w+)\}")
+# The optional suffix is a Starlette path converter (``{file_path:path}``).
+_PATH_PARAM_RE = re.compile(r"\{(\w+)(?::\w+)?\}")
 
 _FASTAPI_LOCATION_CALLS: dict[str, HttpParameterLocation] = {
     "Path": "path",

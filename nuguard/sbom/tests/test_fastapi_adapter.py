@@ -578,3 +578,20 @@ def search(page: int = 1):
         assert http_request["parameters"] == [
             {"name": "page", "location": "query", "type_hint": "int", "required": False}
         ]
+
+    def test_param_with_path_converter_is_path(self) -> None:
+        code = """
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/files/{file_path:path}")
+def read_file(file_path: str):
+    return file_path
+"""
+        endpoint = next(d for d in _extract(code) if d.component_type == ComponentType.API_ENDPOINT)
+        http_request = endpoint.metadata["http_request"]
+
+        assert http_request["parameters"] == [
+            {"name": "file_path", "location": "path", "type_hint": "string", "required": True}
+        ]
