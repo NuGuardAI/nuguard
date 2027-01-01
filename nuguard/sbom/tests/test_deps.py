@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
+from nuguard.analysis import osv_client
 from nuguard.sbom.deps import DependencyScanner, PackageDep, _normalise, _to_npm_purl, _to_purl
 
 _APPS = Path(__file__).parent / "fixtures" / "apps"
@@ -436,6 +438,48 @@ class TestEdgeCases:
         deps = DependencyScanner().scan(tmp_path)
         # Extras marker stripped; only base name kept
         assert deps[0].name == "pydantic"
+        assert deps[0].version_spec == ">=2.7"
+
+    @pytest.mark.parametrize(
+        "requirement",
+        [
+            "uvicorn[standard]==0.11.0",
+            "uvicorn [standard] == 0.11.0",
+            'uvicorn[standard]==0.11.0; python_version >= "3.9"',
+        ],
+    )
+    def test_pin_kept_with_extras(self, tmp_path: Path, requirement: str) -> None:
+        (tmp_path / "requirements.txt").write_text(f"{requirement}\n")
+        deps = DependencyScanner().scan(tmp_path)
+        assert [d.purl for d in deps] == ["pkg:pypi/uvicorn@0.11.0"]
+        assert deps[0].version == "0.11.0"
+
+    def test_poetry_table_pin_kept(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            "[tool.poetry.dependencies]\n"
+            'uvicorn = {version = "0.11.0", extras = ["standard"]}\n'
+            'fastapi = {version = "^0.60.0", extras = ["all"]}\n'
+            'mylib = {path = "../mylib"}\n'
+        )
+        deps = {d.name: d for d in DependencyScanner().scan(tmp_path)}
+        assert deps["uvicorn"].purl == "pkg:pypi/uvicorn@0.11.0"
+        assert deps["fastapi"].version_spec == "^0.60.0"
+        assert deps["mylib"].version_spec == ""
+
+    @pytest.mark.parametrize(
+        "requirement", ["uvicorn[standard]==0.11.0", "uvicorn[standard]>=0.11.0"]
+    )
+    def test_dependency_with_extras_is_checked_by_osv(
+        self, tmp_path: Path, requirement: str
+    ) -> None:
+        (tmp_path / "requirements.txt").write_text(f"{requirement}\n")
+        deps = [d.model_dump(mode="json") for d in DependencyScanner().scan(tmp_path)]
+        with patch.object(osv_client, "_post_json", return_value={"results": [{}]}) as post:
+            osv_client.query_osv(deps)
+        post.assert_called_once()
+        assert post.call_args.args[1] == {
+            "queries": [{"package": {"purl": "pkg:pypi/uvicorn@0.11.0"}}]
+        }
 
     def test_pyproject_and_requirements_dedup(self, tmp_path: Path) -> None:
         """pyproject.toml wins over requirements.txt for same package."""

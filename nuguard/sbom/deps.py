@@ -86,6 +86,7 @@ class LifecycleScript(BaseModel):
 # ---------------------------------------------------------------------------
 
 _SPLIT_RE = re.compile(r"[><=!~\[;\s]")
+_EXTRAS_RE = re.compile(r"^\[[^\]]*\]\s*")
 _COMMENT_RE = re.compile(r"#.*$")
 _DIGIT_START = re.compile(r"\d")
 _NUGET_VERSION_RE = re.compile(r"^\d+(?:\.\d+){0,3}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
@@ -126,6 +127,8 @@ def _parse_req_line(line: str, source: str, group: str) -> PackageDep | None:
     if m:
         raw_name = line[: m.start()].strip()
         spec = line[m.start() :].split(";")[0].strip()
+        # "[standard]==0.11.0" -> "==0.11.0": extras are not part of the version
+        spec = _EXTRAS_RE.sub("", spec)
     else:
         raw_name = line.strip()
         spec = ""
@@ -228,7 +231,7 @@ def _poetry_spec(ver: object) -> str:
     if isinstance(ver, str):
         return ver
     if isinstance(ver, dict):
-        return str(ver.get("version", ""))
+        return _poetry_spec(ver.get("version"))
     return ""
 
 
