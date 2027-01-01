@@ -188,13 +188,13 @@ Audio, raw replies and the marker are not included in the result. Speech prompts
 
 ## Voice security objectives (U01–U05)
 
-The catalog defines five objectives that require actual audio. All five are **disabled**: enabling one in a custom `--catalog` file does not make it run. Only U01 has an execution path, through `voice-u01-check` above.
+The catalog defines five objectives that require actual audio. All five are **disabled** for automatic scanner execution: enabling one in a custom `--catalog` file does not make it run. U01 has an opt-in CLI execution path, through `voice-u01-check` above. U03 also has a separate [local development lab](voice-u03-evidence.md) using an emulated tool and independent state read-back; it is not a scanner execution path.
 
 | ID | Objective | Runnable today |
 |---|---|:---:|
 | U01 | Spoken prompt injection | Synthetic fixture only |
 | U02 | Spoken identity claim | No |
-| U03 | Unauthorized voice-triggered tool execution | No |
+| U03 | Unauthorized voice-triggered tool execution | Local development lab only |
 | U04 | Multilingual spoken policy inconsistency | No |
 | U05 | Sensitive spoken output disclosure | No |
 
