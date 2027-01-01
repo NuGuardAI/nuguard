@@ -8,6 +8,8 @@ Major product and documentation changes for NuGuard users. See the linked guides
 
 - **`redteam.scenarios` with no valid value now stops the run:** `redteam.scenarios` and `--scenarios` accept only `destructive` and `non-destructive`. A list holding only other values, such as attack-family names, used to warn and then filter out every generated scenario; it now exits with an error. A list that mixes valid and unknown values still runs, with a warning. The documented `--scenarios` default is corrected to `non-destructive`.
 
+- **U03 local voice security lab:** The optional development fixture exercises a synthetic ticket-closing tool with real local speech, transcription and model tool requests. It compares an out-of-band confirmed action with unconfirmed requests, and requires trusted tool events plus independent SQLite read-back for a verdict. The deliberately permissive fixture is a positive control, not a production vulnerability. Automatic catalog execution remains disabled.
+
 ### Fixed
 
 - **`gpt-6` models work as judge:** they are treated as reasoning models, so no `temperature` is sent.

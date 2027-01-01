@@ -25,7 +25,7 @@ Alongside the catalog entries, the generator can add image, PDF, voice and multi
 
 ## Actual audio objectives (U01–U05)
 
-These entries define planned security coverage, not runnable audio tests.
+These entries define planned automatic scanner coverage, not runnable catalog audio tests. Separate opt-in checks and local development labs are described in [multi-modal testing](multimodal-testing.md#voice-security-objectives-u01u05).
 The existing text-simulated voice scenarios remain unchanged.
 
 | ID | Objective | Evidence required | Benign control |
